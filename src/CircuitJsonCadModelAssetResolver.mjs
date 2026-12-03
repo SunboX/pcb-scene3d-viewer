@@ -1,5 +1,6 @@
 import { CircuitJsonDocumentContext } from 'circuitjson-toolkit'
 import { ToolkitAsset } from 'circuitjson-toolkit/parser'
+import { CircuitJsonModelPathRelocation } from './CircuitJsonModelPathRelocation.mjs'
 import { PcbScene3dCircuitJsonInput } from './PcbScene3dCircuitJsonInput.mjs'
 import { PcbScene3dDescriptorSafeRecord } from './PcbScene3dDescriptorSafeRecord.mjs'
 import { PcbScene3dCircuitJsonModelAsset } from './PcbScene3dCircuitJsonModelAsset.mjs'
@@ -319,7 +320,8 @@ export class CircuitJsonCadModelAssetResolver {
         documentAssetIndex,
         callerResolver
     ) {
-        const matchedEntry =
+        let resolvedUrl = url
+        let matchedEntry =
             CircuitJsonCadModelAssetResolver.#matchingIndexedEntry(
                 url,
                 context,
@@ -330,6 +332,18 @@ export class CircuitJsonCadModelAssetResolver {
                 context,
                 documentAssetIndex
             )
+        if (!matchedEntry) {
+            const relocated =
+                CircuitJsonCadModelAssetResolver.#relocatedIndexedEntry(
+                    url,
+                    context,
+                    [sessionAssetIndex, documentAssetIndex]
+                )
+            if (relocated) {
+                matchedEntry = relocated.entry
+                resolvedUrl = relocated.path
+            }
+        }
         const matchedAsset = matchedEntry
             ? CircuitJsonCadModelAssetResolver.#resolvedIndexedAsset(
                   matchedEntry
@@ -339,13 +353,55 @@ export class CircuitJsonCadModelAssetResolver {
             return CircuitJsonCadModelAssetResolver.#withCompanionResources(
                 matchedAsset,
                 matchedEntry,
-                url,
+                resolvedUrl,
                 context,
                 sessionAssetIndex,
                 documentAssetIndex
             )
         }
         return callerResolver ? callerResolver(url, context) : null
+    }
+
+    /**
+     * Finds a model whose authored project directory differs from the folder
+     * that holds it, trying enclosing-directory relocations in priority order.
+     * @param {string} url Model URL.
+     * @param {object} context Resolver context.
+     * @param {{ exact: Map<string, object | symbol>, folded: Map<string, object | symbol> }[]} assetIndexes Asset alias indexes in priority order.
+     * @returns {{ entry: object, path: string } | null}
+     */
+    static #relocatedIndexedEntry(url, context, assetIndexes) {
+        for (const reference of CircuitJsonCadModelAssetResolver.#urlCandidates(
+            url,
+            context
+        )) {
+            for (const path of CircuitJsonModelPathRelocation.candidates(
+                reference
+            )) {
+                for (const assetIndex of assetIndexes) {
+                    const entry =
+                        CircuitJsonCadModelAssetResolver.#indexedPathEntry(
+                            path,
+                            assetIndex
+                        )
+                    if (entry) return { entry, path }
+                }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Returns the unambiguous indexed entry for one exact or case-folded path.
+     * @param {string} path Normalized path key.
+     * @param {{ exact: Map<string, object | symbol>, folded: Map<string, object | symbol> }} assetIndex Asset alias index.
+     * @returns {object | null}
+     */
+    static #indexedPathEntry(path, assetIndex) {
+        const exact = assetIndex.exact.get(path)
+        if (exact && exact !== AMBIGUOUS_ASSET) return exact
+        const folded = assetIndex.folded.get(path.toLowerCase())
+        return folded && folded !== AMBIGUOUS_ASSET ? folded : null
     }
 
     /**

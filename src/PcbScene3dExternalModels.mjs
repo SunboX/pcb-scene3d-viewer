@@ -37,7 +37,8 @@ export class PcbScene3dExternalModels {
             return []
         }
 
-        const diagnostics = []
+        /** @type {Map<string, string[]>} */
+        const failures = new Map()
         const ownsStepLoader = !options?.stepLoader
         const stepLoader = options?.stepLoader || new PcbScene3dStepLoader()
         const cachedModelGroups = new Map()
@@ -93,11 +94,10 @@ export class PcbScene3dExternalModels {
                     ) {
                         continue
                     }
-                    diagnostics.push(
-                        'Could not load external model for ' +
-                            String(placement?.designator || 'component') +
-                            ': ' +
-                            String(error?.message || error || 'Unknown error.')
+                    PcbScene3dExternalModels.#recordFailure(
+                        failures,
+                        placement,
+                        error
                     )
                 }
             }
@@ -107,7 +107,42 @@ export class PcbScene3dExternalModels {
             }
         }
 
-        return diagnostics
+        return PcbScene3dExternalModels.#failureDiagnostics(failures)
+    }
+
+    /**
+     * Groups one placement failure with other placements failing identically.
+     * @param {Map<string, string[]>} failures Failure message to designators.
+     * @param {object} placement External-model placement.
+     * @param {unknown} error Model loading failure.
+     * @returns {void}
+     */
+    static #recordFailure(failures, placement, error) {
+        const message = String(error?.message || error || 'Unknown error.')
+        const designators = failures.get(message) || []
+        designators.push(String(placement?.designator || 'component'))
+        failures.set(message, designators)
+    }
+
+    /**
+     * Builds one compact diagnostic per distinct failure so a model shared by
+     * many components is reported once instead of once per placement.
+     * @param {Map<string, string[]>} failures Failure message to designators.
+     * @returns {string[]}
+     */
+    static #failureDiagnostics(failures) {
+        const visibleDesignatorLimit = 5
+        return [...failures].map(([message, designators]) => {
+            const visible = designators.slice(0, visibleDesignatorLimit)
+            const hiddenCount = designators.length - visible.length
+            return (
+                'Could not load external model for ' +
+                visible.join(', ') +
+                (hiddenCount > 0 ? ' (+' + hiddenCount + ' more)' : '') +
+                ': ' +
+                message
+            )
+        })
     }
 
     /**

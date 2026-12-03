@@ -123,11 +123,17 @@ export class PcbScene3dStepLoader {
                 )
             }
         } catch (error) {
+            // Keep missing-content failures typed so callers can still defer
+            // them instead of reporting them as STEP import failures.
+            if (PcbScene3dModelContent.isUnavailableError(error)) {
+                throw error
+            }
             throw new Error(
                 'STEP import failed for ' +
                     modelName +
                     ': ' +
-                    String(error?.message || error || 'Unknown error.')
+                    String(error?.message || error || 'Unknown error.'),
+                { cause: error }
             )
         }
     }
