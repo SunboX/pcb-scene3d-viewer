@@ -541,6 +541,7 @@ export class PcbScene3dExternalModels {
      * @returns {{ x: number, y: number, z: number }}
      */
     static #resolveSourceFrameScale(placement) {
+        if (placement?.sourceFrameScale) return placement.sourceFrameScale
         if (!PcbScene3dExternalModels.#isEmbeddedExternalModel(placement)) {
             return { x: 1, y: 1, z: 1 }
         }
@@ -554,6 +555,7 @@ export class PcbScene3dExternalModels {
      * @returns {{ x?: boolean, y?: boolean, z?: boolean }}
      */
     static #resolveViewCompensationAxes(placement) {
+        if (placement?.sourceFrameScale) return { x: false, y: false, z: false }
         if (!PcbScene3dExternalModels.#isEmbeddedExternalModel(placement)) {
             return {}
         }
@@ -589,6 +591,9 @@ export class PcbScene3dExternalModels {
         modelGroup,
         modelRotation
     ) {
+        if (placement?.externalModel?.preserveSourceOrigin) {
+            return PcbScene3dExternalModels.#emptySourceOriginAdjustment()
+        }
         const bounds = modelGroup?.userData?.scene3dSourceBoundsMil || null
         const centerX = Number(bounds?.centerX || 0)
         const centerZ = Number(bounds?.centerZ || 0)
@@ -651,6 +656,7 @@ export class PcbScene3dExternalModels {
      * @returns {{ x?: number, y?: number, z?: number }}
      */
     static #resolveEmbeddedModelRotation(placement, modelGroup, modelRotation) {
+        if (placement?.externalModel?.preserveSourceOrigin) return modelRotation
         const sourceBounds = modelGroup?.userData?.scene3dSourceBoundsMil || {}
         const projectionBounds = placement?.projection?.boundsMil || {}
         const sourceY = Math.abs(Number(sourceBounds.sizeY || 0))

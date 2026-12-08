@@ -167,7 +167,12 @@ export class PcbScene3dStaticBodyFactory {
             return null
         }
 
-        return new THREE.CylinderGeometry(radiusMil, radiusMil, heightMil, 32)
+        return new THREE.CylinderGeometry(
+            radiusMil,
+            radiusMil,
+            heightMil,
+            32
+        ).rotateX(Math.PI / 2)
     }
 
     /**
@@ -184,10 +189,14 @@ export class PcbScene3dStaticBodyFactory {
         }
 
         if (typeof THREE.ConeGeometry === 'function') {
-            return new THREE.ConeGeometry(radiusMil, heightMil, 32)
+            return new THREE.ConeGeometry(radiusMil, heightMil, 32).rotateX(
+                Math.PI / 2
+            )
         }
 
-        return new THREE.CylinderGeometry(0, radiusMil, heightMil, 32)
+        return new THREE.CylinderGeometry(0, radiusMil, heightMil, 32).rotateX(
+            Math.PI / 2
+        )
     }
 
     /**

@@ -21,6 +21,7 @@ export class PcbScene3dModelBounds {
      */
     static seatOnMountPlane(THREE, modelGroup, options = {}) {
         if (
+            options.placement?.externalModel?.preserveSourceOrigin ||
             PcbScene3dModelSeatingPolicy.shouldSkipGenericSeating(
                 options?.sceneDescription
             )

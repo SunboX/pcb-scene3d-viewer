@@ -238,3 +238,9 @@ Filled `contours` may contain point loops or line/arc segment loops. Segment
 records are recognized by their type or start endpoint before point conversion;
 arc `x`/`y` fields describe centers, not vertices. Arc segments can provide an
 explicit signed `sweepAngle` to preserve direction and sweeps across zero.
+
+For an external model with `preserveSourceOrigin: true`, the geometry retains
+its native coordinates through loading and placement. The viewer applies the
+authored rotation and signed offset about that origin, including pin geometry
+below the mounting face. A placement may supply `sourceFrameScale` to map
+its local axes into the board coordinate system.

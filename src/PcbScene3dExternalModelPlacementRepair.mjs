@@ -34,6 +34,7 @@ export class PcbScene3dExternalModelPlacementRepair {
         if (
             !THREE ||
             !placementGroup ||
+            placement?.externalModel?.preserveSourceOrigin ||
             !PcbScene3dExternalModelPlacementRepair.#isAltiumScene(
                 sceneDescription
             )

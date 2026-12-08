@@ -8,6 +8,17 @@ export class PcbScene3dModelIdentity {
      * @returns {string}
      */
     static resolve(model) {
+        const key = PcbScene3dModelIdentity.#assetKey(model)
+        return PcbScene3dModelIdentity.#ownData(
+            model,
+            'preserveSourceOrigin'
+        ) === true
+            ? 'source-origin::' + key
+            : key
+    }
+
+    /** Resolves the asset portion of the mesh cache identity. */
+    static #assetKey(model) {
         const format = PcbScene3dModelIdentity.#text(
             PcbScene3dModelIdentity.#ownData(model, 'format')
         ).toLowerCase()

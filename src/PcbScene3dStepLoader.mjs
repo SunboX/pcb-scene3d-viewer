@@ -550,7 +550,10 @@ export class PcbScene3dStepLoader {
      * @returns {boolean}
      */
     static #shouldNormalizeModelOrigin(model) {
-        return String(model?.origin || '').toLowerCase() === 'embedded'
+        return (
+            !model?.preserveSourceOrigin &&
+            String(model?.origin || '').toLowerCase() === 'embedded'
+        )
     }
 
     /**

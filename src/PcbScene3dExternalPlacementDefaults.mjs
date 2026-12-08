@@ -62,6 +62,7 @@ export class PcbScene3dExternalPlacementDefaults {
      */
     static applyPlacement(placement) {
         if (
+            placement?.externalModel?.preserveSourceOrigin ||
             !PcbScene3dExternalPlacementDefaults.#isComponentModelPlacement(
                 placement
             )

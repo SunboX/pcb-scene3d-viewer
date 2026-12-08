@@ -23,12 +23,13 @@ export class PcbScene3dMountRig {
         )
         orientationGroup.rotation.z =
             (Number(placement?.rotationDeg || 0) * Math.PI) / 180
-        if (PcbScene3dMountRig.#isBottomSide(placement?.mountSide)) {
+        const bottom = PcbScene3dMountRig.#isBottomSide(placement?.mountSide)
+        if (bottom) {
             sideGroup.rotation.y = Math.PI
             sideGroup.rotation.z = Math.PI
         }
 
-        faceGroup.position.z = Math.abs(Number(positionMil.z || 0))
+        faceGroup.position.z = (bottom ? -1 : 1) * Number(positionMil.z || 0)
 
         sideGroup.add(faceGroup)
         orientationGroup.add(sideGroup)
