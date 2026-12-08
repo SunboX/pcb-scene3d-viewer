@@ -23,7 +23,7 @@ export class PcbScene3dCopperDetailGroupBuilder {
      * @param {(x: number, y: number) => { x: number, y: number }} normalizePoint
      * @returns {any}
      */
-    static build(THREE, sceneDescription, topZ, normalizePoint) {
+    static build(THREE, sceneDescription, topZ, normalizePoint, onProgress) {
         const group = new THREE.Group()
         const drillCutouts = [
             ...PcbScene3dCopperDrillCutoutBuilder.resolve(
@@ -39,7 +39,8 @@ export class PcbScene3dCopperDetailGroupBuilder {
                 sceneDescription,
                 topZ,
                 normalizePoint,
-                drillCutouts
+                drillCutouts,
+                onProgress
             )
         const coveredViaGroup =
             PcbScene3dCopperDetailGroupBuilder.#buildCoveredViaGroup(
@@ -53,7 +54,8 @@ export class PcbScene3dCopperDetailGroupBuilder {
                 sceneDescription,
                 topZ,
                 normalizePoint,
-                drillCutouts
+                drillCutouts,
+                onProgress
             )
         const viaGroup = PcbScene3dCopperDetailGroupBuilder.#buildViaGroup(
             THREE,
@@ -82,7 +84,8 @@ export class PcbScene3dCopperDetailGroupBuilder {
         sceneDescription,
         topZ,
         normalizePoint,
-        drillCutouts
+        drillCutouts,
+        onProgress
     ) {
         return PcbScene3dCopperFactory.buildMaskCoveredGroup(
             THREE,
@@ -95,6 +98,7 @@ export class PcbScene3dCopperDetailGroupBuilder {
                     sceneDescription
                 ),
                 drillCutouts,
+                onProgress,
                 drillDetail: sceneDescription?.detail,
                 unionCoveredLayerPrimitives:
                     PcbScene3dCopperDetailGroupBuilder.#usesGerberLayerUnion(
@@ -166,7 +170,8 @@ export class PcbScene3dCopperDetailGroupBuilder {
         sceneDescription,
         topZ,
         normalizePoint,
-        drillCutouts
+        drillCutouts,
+        onProgress
     ) {
         return PcbScene3dCopperFactory.buildGroup(
             THREE,
@@ -177,6 +182,7 @@ export class PcbScene3dCopperDetailGroupBuilder {
             {
                 coordinateSystem: sceneDescription?.coordinateSystem,
                 drillCutouts,
+                onProgress,
                 drillDetail: sceneDescription?.detail
             }
         )

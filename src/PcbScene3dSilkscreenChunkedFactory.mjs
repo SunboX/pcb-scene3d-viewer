@@ -30,14 +30,31 @@ export class PcbScene3dSilkscreenChunkedFactory {
         normalizeBoardPoint,
         options = {}
     ) {
+        const keys = PcbScene3dSilkscreenChunkedFactory.#RECORD_KEYS
+        const total = options.onProgress
+            ? ['top', 'bottom'].reduce(
+                  (sum, side) =>
+                      sum +
+                      keys.reduce(
+                          (count, key) =>
+                              count + (silkscreen?.[side]?.[key]?.length || 0),
+                          0
+                      ),
+                  0
+              )
+            : 0
+        let completed = 0
+        options.onProgress?.(0, total)
         if (!PcbScene3dSilkscreenChunkedFactory.#needsChunking(silkscreen)) {
-            return PcbScene3dSilkscreenFactory.buildGroup(
+            const result = PcbScene3dSilkscreenFactory.buildGroup(
                 THREE,
                 silkscreen,
                 topZ,
                 bottomZ,
                 normalizeBoardPoint
             )
+            options.onProgress?.(total, total)
+            return result
         }
 
         const group = new THREE.Group()
@@ -55,7 +72,10 @@ export class PcbScene3dSilkscreenChunkedFactory {
                     bottomZ,
                     normalizeBoardPoint,
                     options,
-                    cutoutContexts
+                    cutoutContexts,
+                    options.onProgress &&
+                        ((count) =>
+                            options.onProgress((completed += count), total))
                 )
             }
         }
@@ -87,7 +107,8 @@ export class PcbScene3dSilkscreenChunkedFactory {
         bottomZ,
         normalizeBoardPoint,
         options,
-        cutoutContexts
+        cutoutContexts,
+        onBatch
     ) {
         const sideSilkscreen = silkscreen?.[side] || {}
         const records = Array.isArray(sideSilkscreen[recordKey])
@@ -125,6 +146,7 @@ export class PcbScene3dSilkscreenChunkedFactory {
             if (chunkGroup.children.length) {
                 group.add(chunkGroup)
             }
+            onBatch?.(Math.min(batchSize, records.length - index))
             await PcbScene3dSilkscreenChunkedFactory.#yieldToMain(options)
         }
     }

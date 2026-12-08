@@ -69,6 +69,14 @@ export class PcbScene3dRuntimeSurfaceArtworkLoader {
             options.bottomZ,
             options.normalizePoint,
             {
+                onProgress:
+                    options.onProgress &&
+                    ((completed, total) =>
+                        options.onProgress({
+                            stage: options.stage,
+                            completed,
+                            total
+                        })),
                 shouldContinue: options.shouldContinue,
                 yieldToMain: () =>
                     PcbScene3dRuntimeHelpers.yieldToNextFrame(globalThis)

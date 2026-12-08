@@ -1,3 +1,4 @@
+import { PcbScene3dWorkProgress } from './PcbScene3dWorkProgress.mjs'
 import { PcbScene3dArcUtils } from './PcbScene3dArcUtils.mjs'
 import { PcbScene3dCopperPrismBuilder } from './PcbScene3dCopperPrismBuilder.mjs'
 import { PcbScene3dPadFactory } from './PcbScene3dPadFactory.mjs'
@@ -202,6 +203,7 @@ export class PcbScene3dCopperFactory {
         mirrorY,
         options = {}
     ) {
+        const measure = PcbScene3dWorkProgress.forDetail(detail, options)
         const group = new THREE.Group()
         const drillCutouts =
             PcbScene3dCopperDrillCutoutBuilder.resolveFromOptions(
@@ -212,14 +214,14 @@ export class PcbScene3dCopperFactory {
             )
         const trackMesh = PcbScene3dCopperFactory.#buildTrackMesh(
             THREE,
-            detail?.tracks || [],
+            measure('tracks'),
             z,
             normalizeBoardPoint,
             mirrorY
         )
         const arcMesh = PcbScene3dCopperFactory.#buildArcMesh(
             THREE,
-            detail?.arcs || [],
+            measure('arcs'),
             z,
             normalizeBoardPoint,
             mirrorY
@@ -241,6 +243,7 @@ export class PcbScene3dCopperFactory {
             normalizeBoardPoint,
             {
                 side: mirrorY ? 'bottom' : 'top',
+                onProgress: options.onProgress,
                 mirrorY
             }
         )
@@ -288,9 +291,10 @@ export class PcbScene3dCopperFactory {
         occlusionCutouts,
         options = {}
     ) {
+        const measure = PcbScene3dWorkProgress.forDetail(detail, options)
         const fills = detail?.fills || []
         const loopSets = PcbScene3dCopperFillLoopSetResolver.resolve(
-            fills,
+            measure('fills'),
             normalizeBoardPoint,
             mirrorY
         )
@@ -299,7 +303,7 @@ export class PcbScene3dCopperFactory {
         let coverageContext = null
         let trackMesh = PcbScene3dCopperFactory.#buildTrackMesh(
             THREE,
-            detail?.tracks || [],
+            measure('tracks'),
             z,
             normalizeBoardPoint,
             mirrorY,
@@ -308,7 +312,7 @@ export class PcbScene3dCopperFactory {
         )
         let arcMesh = PcbScene3dCopperFactory.#buildArcMesh(
             THREE,
-            detail?.arcs || [],
+            measure('arcs'),
             z,
             normalizeBoardPoint,
             mirrorY,

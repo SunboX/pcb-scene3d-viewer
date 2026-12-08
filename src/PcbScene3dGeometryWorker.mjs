@@ -16,7 +16,15 @@ export class PcbScene3dGeometryWorker {
             root = PcbScene3dGeneratedGeometryBuilder.build(
                 THREE,
                 payload.kind,
-                payload.sceneDescription
+                payload.sceneDescription,
+                payload.reportProgress
+                    ? (progress) =>
+                          globalThis.postMessage({
+                              type: 'scene3d:geometry-progress',
+                              requestId: payload.requestId,
+                              progress
+                          })
+                    : undefined
             )
             const { payload: geometry, transferables } =
                 PcbScene3dGeometryTransfer.serialize(root)

@@ -74,3 +74,33 @@ test('PcbScene3dExternalModels loads small embedded STEP payloads before large p
     assert.deepEqual(loadOrder, ['small-resistor.step', 'large-module.step'])
     assert.equal(externalModelsGroup.children.length, 2)
 })
+
+test('model progress counts each settled placement including failed imports', async () => {
+    const progress = []
+    const group = new THREE.Group()
+    const diagnostics = await PcbScene3dExternalModels.loadIntoScene({
+        three: THREE,
+        externalModelsGroup: group,
+        sceneDescription: {
+            externalPlacements: [
+                createPlacement('U1', 'body.step', 300),
+                createPlacement('U2', 'unreadable.step', 400)
+            ]
+        },
+        onProgress: (completed, total) => progress.push([completed, total]),
+        stepLoader: {
+            async loadModel(model) {
+                if (model.name === 'unreadable.step')
+                    throw new Error('Invalid model')
+                return createImportedModel()
+            }
+        }
+    })
+    assert.deepEqual(progress, [
+        [0, 2],
+        [1, 2],
+        [2, 2]
+    ])
+    assert.equal(group.children.length, 1)
+    assert.equal(diagnostics.length, 1)
+})

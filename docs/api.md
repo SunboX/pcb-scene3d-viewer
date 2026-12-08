@@ -66,6 +66,8 @@ offset controls in the inspector. Edits are kept in memory for the mounted
 controller only and are forwarded to the runtime through
 `setComponentAdjustment()`.
 
+The optional `onProgress(row)` callback reports actual processed records during scene preparation, generated geometry, surface artwork and model placement. Measured operations provide `stage`, `completed` and `total`. External models can load concurrently with board geometry. Their progress carries `background: true` while the initial board is being built. The terminal `complete` event follows deferred work.
+
 ## CircuitJSON Input
 
 ### `PcbScene3dBoardMaterialPalette`

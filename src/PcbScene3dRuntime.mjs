@@ -1,3 +1,4 @@
+import { PcbScene3dWorkProgress } from './PcbScene3dWorkProgress.mjs'
 import { PcbScene3dCameraRig } from './PcbScene3dCameraRig.mjs'
 import { PcbScene3dCircuitJsonAdapter } from './PcbScene3dCircuitJsonAdapter.mjs'
 import { PcbScene3dComponentVisibility } from './PcbScene3dComponentVisibility.mjs'
@@ -72,13 +73,14 @@ export class PcbScene3dRuntime {
     #readyPromise
     #resolveReadyPromise
     #hasSettledReady
+    #modelProgress
     #renderScheduler
     #visibilityGraph
     #geometryWorker
     /**
      * @param {HTMLElement} viewportNode
      * @param {any} sceneDescription Scene description or CircuitJSON model.
-     * @param {{ setDiagnostics?: (messages: string[]) => void, setSelection?: (selection: any | null) => void, loadRuntimeModules?: () => Promise<{ THREE: any, OrbitControls: any }>, translate?: ((key: string) => string) | null, modelLoaderOptions?: object, geometryWorkerOptions?: object }} [hooks]
+     * @param {{ setDiagnostics?: (messages: string[]) => void, setSelection?: (selection: any | null) => void, loadRuntimeModules?: () => Promise<{ THREE: any, OrbitControls: any }>, translate?: ((key: string) => string) | null, onProgress?: (row: { stage: string, completed?: number, total?: number }) => void, modelLoaderOptions?: object, geometryWorkerOptions?: object }} [hooks]
      */
     constructor(viewportNode, sceneDescription, hooks = {}) {
         const renderModel =
@@ -276,14 +278,16 @@ export class PcbScene3dRuntime {
             return
         }
         try {
+            this.#hooks.onProgress?.({
+                stage: 'board',
+                work: PcbScene3dWorkProgress.estimate(this.#sceneDescription)
+            })
             const { THREE, OrbitControls } =
                 (await this.#hooks.loadRuntimeModules?.()) ||
                 (await PcbScene3dRuntime.#loadThreeRuntimeModules())
             this.#three = THREE
             this.#orbitControlsClass = OrbitControls
-            if (this.#isDisposed || !this.#viewportNode) {
-                return
-            }
+            if (this.#isDisposed || !this.#viewportNode) return
             this.#createRenderer()
             this.#createSceneGraph()
             this.#createControls()
@@ -293,8 +297,12 @@ export class PcbScene3dRuntime {
             await this.#loadGeneratedGeometry('board')
             if (this.#isDisposed) return
             this.#render()
-            await this.#loadDeferredDetail()
+            const success = await this.#loadDeferredDetail()
             this.#settleReady()
+            if (!this.#isDisposed)
+                this.#hooks.onProgress?.({
+                    stage: success === false ? 'error' : 'complete'
+                })
         } catch (error) {
             if (this.#isDisposed) return
             this.#hooks.setDiagnostics?.([
@@ -302,6 +310,7 @@ export class PcbScene3dRuntime {
                     String(error?.message || error || 'Unknown error.')
             ])
             this.#settleReady()
+            this.#hooks.onProgress?.({ stage: 'error' })
         }
     }
     /**
@@ -478,9 +487,7 @@ export class PcbScene3dRuntime {
         let hasDeferredStageFailure = false
         try {
             await PcbScene3dRuntimeHelpers.yieldToNextFrame(globalThis)
-            if (this.#isDisposed) {
-                return
-            }
+            if (this.#isDisposed) return
             externalModels = new PcbScene3dDeferredModelFinalizer(
                 this.#loadExternalModels(),
                 {
@@ -503,33 +510,35 @@ export class PcbScene3dRuntime {
                     }
                 }
             )
+            this.#hooks.onProgress?.({ stage: 'artwork' })
             await this.#loadDeferredSurfaceArtwork()
             this.#render()
             await PcbScene3dRuntimeHelpers.yieldToNextFrame(globalThis)
-            if (this.#isDisposed) {
-                return
-            }
+            if (this.#isDisposed) return
+            this.#hooks.onProgress?.({ stage: 'copper' })
             await this.#loadGeneratedGeometry('copper')
             if (this.#isDisposed) return
             this.#applyToggleVisibility()
             this.#render()
             this.#settleReady()
+            if (this.#modelProgress)
+                this.#hooks.onProgress?.(this.#modelProgress)
             await PcbScene3dRuntimeHelpers.yieldToNextFrame(globalThis)
-            if (this.#isDisposed) {
-                return
-            }
+            if (this.#isDisposed) return
             await externalModels.release()
         } catch (error) {
-            if (this.#isDisposed) {
-                return
-            }
+            if (this.#isDisposed) return
             hasDeferredStageFailure = true
-            externalModels?.release({ reportError: false }).catch(() => {})
             this.#hooks.setDiagnostics?.([
                 'Deferred 3D detail could not finish loading: ' +
                     String(error?.message || error || 'Unknown error.')
             ])
             this.#render()
+            this.#settleReady()
+            await externalModels
+                ?.release({ reportError: false })
+                .catch(() => {})
+            return false
         }
     }
     /**
@@ -545,9 +554,7 @@ export class PcbScene3dRuntime {
             ['paste', this.#sceneDescription.detail.paste, Z_MIL.paste, false]
         ]
         for (const [groupName, artwork, z, prepareFonts] of overlays) {
-            if (artwork == null) {
-                continue
-            }
+            if (artwork == null) continue
             const loaded = PcbScene3dRuntimeSurfaceArtworkLoader.load({
                 three: this.#three,
                 group: this.#groups.get(groupName),
@@ -557,12 +564,11 @@ export class PcbScene3dRuntime {
                 normalizePoint: (x, y) => this.#normalizeDetailPoint(x, y),
                 shouldContinue: () => !this.#isDisposed,
                 prepareFonts,
+                stage: groupName,
+                onProgress: this.#hooks.onProgress,
                 embeddedFonts: this.#sceneDescription.detail.embeddedFonts
             })
-            didLoad =
-                (loaded && typeof loaded.then === 'function'
-                    ? await loaded
-                    : loaded) || didLoad
+            didLoad = (await loaded) || didLoad
         }
         if (didLoad) {
             this.#applyViewScale(this.#presetState.get())
@@ -582,7 +588,8 @@ export class PcbScene3dRuntime {
         const detailGroup = await this.#geometryWorker.build(
             this.#three,
             kind,
-            this.#sceneDescription
+            this.#sceneDescription,
+            this.#hooks.onProgress
         )
         if (this.#isDisposed) {
             PcbScene3dGeometryTransfer.dispose(detailGroup)
@@ -605,7 +612,7 @@ export class PcbScene3dRuntime {
             return []
         }
 
-        const diagnostics = await PcbScene3dExternalModels.loadIntoScene({
+        return PcbScene3dExternalModels.loadIntoScene({
             three: this.#three,
             sceneDescription: this.#placementSceneDescription,
             externalModelsGroup,
@@ -615,6 +622,15 @@ export class PcbScene3dRuntime {
                 this.#sceneDescription
             ),
             isDisposed: () => this.#isDisposed,
+            onProgress: (completed, total) => {
+                if (this.#isDisposed) return
+                this.#modelProgress = { stage: 'models', completed, total }
+                this.#hooks.onProgress?.(
+                    this.#hasSettledReady
+                        ? this.#modelProgress
+                        : { ...this.#modelProgress, background: true }
+                )
+            },
             onPlacementGroup: (placement, placementGroup) => {
                 PcbScene3dExternalModels.applyViewCompensation(
                     placementGroup,
@@ -654,7 +670,6 @@ export class PcbScene3dRuntime {
                 this.#applyToggleVisibility()
             }
         })
-        return diagnostics
     }
     /**
      * Creates and configures orbit/pan/zoom controls using Three's standard

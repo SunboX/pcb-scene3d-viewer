@@ -41,7 +41,9 @@ test('PcbScene3dRuntime starts model import before deferred board detail complet
     const surfaceRelease = createDeferred()
     const modelRelease = createDeferred()
     const events = []
+    const progress = []
     const harness = createRuntimeHarness({
+        onProgress: (row) => progress.push(row),
         loadSurface: async () => {
             events.push('surface-start')
             await surfaceRelease.promise
@@ -52,9 +54,11 @@ test('PcbScene3dRuntime starts model import before deferred board detail complet
             events.push('copper-complete')
             return new FakeGroup()
         },
-        loadModels: async () => {
+        loadModels: async (options) => {
             events.push('model-start')
+            options.onProgress(0, 1)
             await modelRelease.promise
+            options.onProgress(1, 1)
             events.push('model-complete')
             return []
         }
@@ -88,12 +92,30 @@ test('PcbScene3dRuntime starts model import before deferred board detail complet
             events.join(' -> ')
         )
         assert.equal(events.includes('model-complete'), false)
+        assert.deepEqual(
+            progress.filter((row) => !row.background).map((row) => row.stage),
+            ['board', 'artwork', 'copper', 'models']
+        )
+        assert.deepEqual(progress.at(-1), {
+            stage: 'models',
+            completed: 0,
+            total: 1
+        })
 
         modelRelease.resolve()
         await waitForCondition(
             () => events.includes('model-complete'),
             'model completion'
         )
+        await waitForCondition(
+            () => progress.at(-1)?.stage === 'complete',
+            'final frame'
+        )
+        assert.deepEqual(progress.at(-2), {
+            stage: 'models',
+            completed: 1,
+            total: 1
+        })
     } finally {
         surfaceRelease.resolve()
         modelRelease.resolve()
@@ -575,4 +597,22 @@ test('PcbScene3dRuntime renders after successful deferred model import', async (
         modelRelease.resolve()
         harness.restore()
     }
+})
+
+test('geometry record progress reports intermediate hole counts and stops on cancellation', async () => {
+    const { PcbScene3dWorkProgress } =
+        await import('../src/PcbScene3dWorkProgress.mjs')
+    const rows = Array.from({ length: 250 }, (_, index) => index)
+    const events = []
+    let finished = 0
+    for (const index of PcbScene3dWorkProgress.items(rows, 'drills', (row) =>
+        events.push(row)
+    )) {
+        if (index === 105) break
+        ++finished
+    }
+    assert.ok(events.length > 2)
+    assert.equal(events[0].completed, 0)
+    assert.equal(events.at(-1).total, 250)
+    assert.equal(events.at(-1).completed, finished)
 })

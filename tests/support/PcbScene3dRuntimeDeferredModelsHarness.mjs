@@ -641,6 +641,7 @@ export async function waitForCondition(predicate, description) {
  *     onDiagnostics?: (messages: string[]) => void,
  *     applyViewCompensation?: (group: FakeGroup | undefined, scale: { x?: number, y?: number, z?: number }) => void,
  *     requestAnimationFrame?: (callback: () => void) => number,
+ *     onProgress?: (row: object) => void,
  *     sceneDescription?: object
  * }} [options]
  * @returns {{ runtime: PcbScene3dRuntime, restore: () => void }}
@@ -698,7 +699,8 @@ export function createRuntimeHarness(options = {}) {
         options.sceneDescription || createSceneDescription(),
         {
             loadRuntimeModules: async () => createFakeRuntimeModules(),
-            setDiagnostics: options.onDiagnostics
+            setDiagnostics: options.onDiagnostics,
+            onProgress: options.onProgress
         }
     )
 

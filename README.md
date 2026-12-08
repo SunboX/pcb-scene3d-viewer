@@ -47,6 +47,9 @@ second quarter-turn when the imported assembly envelope proves that its depth
 and height axes are already exchanged. See the
 [1.3.3 release notes](docs/release-notes-v1.3.3.md).
 
+Version 1.3.9 reports progress within board geometry, artwork and model loads.
+See the [1.3.9 release notes](docs/release-notes-v1.3.9.md).
+
 Version 1.3.8 preserves authored 3D body origins and mirrored overlay text
 placement. See the [1.3.8 release notes](docs/release-notes-v1.3.8.md).
 
@@ -169,6 +172,7 @@ const controller = new PcbScene3dController(viewportNode, document)
 - [CircuitJSON usage](docs/circuitjson.md)
 - [1.3.5 release notes](docs/release-notes-v1.3.5.md)
 - [1.3.6 release notes](docs/release-notes-v1.3.6.md)
+- [1.3.9 release notes](docs/release-notes-v1.3.9.md)
 - [1.3.8 release notes](docs/release-notes-v1.3.8.md)
 - [1.3.7 release notes](docs/release-notes-v1.3.7.md)
 - [1.3.3 release notes](docs/release-notes-v1.3.3.md)

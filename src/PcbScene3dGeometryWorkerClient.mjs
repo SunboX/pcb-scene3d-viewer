@@ -25,12 +25,17 @@ export class PcbScene3dGeometryWorkerClient {
      * @param {object} sceneDescription Normalized scene description.
      * @returns {Promise<any>}
      */
-    async build(THREE, kind, sceneDescription) {
+    async build(THREE, kind, sceneDescription, onProgress) {
         this.#assertActive()
         const worker = this.#ensureWorker()
         if (worker) {
             try {
-                const data = await this.#request(worker, kind, sceneDescription)
+                const data = await this.#request(
+                    worker,
+                    kind,
+                    sceneDescription,
+                    onProgress
+                )
                 this.#assertActive()
                 return PcbScene3dGeometryTransfer.deserialize(THREE, data)
             } catch (error) {
@@ -44,7 +49,8 @@ export class PcbScene3dGeometryWorkerClient {
         return PcbScene3dGeneratedGeometryBuilder.build(
             THREE,
             kind,
-            sceneDescription
+            sceneDescription,
+            onProgress
         )
     }
 
@@ -106,20 +112,26 @@ export class PcbScene3dGeometryWorkerClient {
      * @param {object} sceneDescription Normalized scene.
      * @returns {Promise<object>}
      */
-    #request(worker, kind, sceneDescription) {
+    #request(worker, kind, sceneDescription, onProgress) {
         return new Promise((resolve, reject) => {
             const requestId = 'geometry-' + ++this.#sequence
             const timeout = setTimeout(
                 () => this.#fail(new Error('Geometry worker timed out.')),
                 this.#options.requestTimeoutMs ?? 120000
             )
-            this.#requests.set(requestId, { resolve, reject, timeout })
+            this.#requests.set(requestId, {
+                resolve,
+                reject,
+                timeout,
+                onProgress
+            })
             try {
                 const version = new URL(import.meta.url).search
                 worker.postMessage({
                     type: 'scene3d:geometry-build',
                     requestId,
                     kind,
+                    reportProgress: Boolean(onProgress),
                     threeModuleUrl:
                         this.#options.threeModuleUrl ||
                         '/node_modules/three/build/three.module.js' + version,
@@ -142,6 +154,10 @@ export class PcbScene3dGeometryWorkerClient {
     #receive(payload) {
         const pending = this.#requests.get(payload?.requestId)
         if (!pending) return
+        if (payload.type === 'scene3d:geometry-progress') {
+            pending.onProgress?.(payload.progress)
+            return
+        }
         this.#requests.delete(payload.requestId)
         clearTimeout(pending.timeout)
         if (payload.type === 'scene3d:geometry-success')

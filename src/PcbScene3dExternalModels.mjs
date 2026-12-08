@@ -20,7 +20,7 @@ import { PcbScene3dViewCompensation } from './PcbScene3dViewCompensation.mjs'
 export class PcbScene3dExternalModels {
     /**
      * Loads all available external models into the supplied group.
-     * @param {{ three: any, sceneDescription: any, externalModelsGroup: any, modelViewScale?: { x?: number, y?: number, z?: number }, isDisposed?: () => boolean, onPlacementGroup?: (placement: any, placementGroup: any) => void, stepLoader?: PcbScene3dStepLoader, modelLoaderOptions?: object }} options
+     * @param {{ three: any, sceneDescription: any, externalModelsGroup: any, modelViewScale?: { x?: number, y?: number, z?: number }, isDisposed?: () => boolean, onProgress?: (completed: number, total: number) => void, onPlacementGroup?: (placement: any, placementGroup: any) => void, stepLoader?: PcbScene3dStepLoader, modelLoaderOptions?: object }} options
      * @returns {Promise<string[]>}
      */
     static async loadIntoScene(options) {
@@ -43,6 +43,8 @@ export class PcbScene3dExternalModels {
         const stepLoader = options?.stepLoader || new PcbScene3dStepLoader()
         const cachedModelGroups = new Map()
         let processedPlacements = 0
+        let completed = 0
+        options.onProgress?.(0, placements.length)
 
         try {
             for (const placement of placements) {
@@ -99,6 +101,9 @@ export class PcbScene3dExternalModels {
                         placement,
                         error
                     )
+                } finally {
+                    if (!options.isDisposed?.())
+                        options.onProgress?.(++completed, placements.length)
                 }
             }
         } finally {

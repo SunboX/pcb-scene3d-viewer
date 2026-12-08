@@ -13,7 +13,7 @@ export class PcbScene3dGeneratedGeometryBuilder {
      * @param {object} sceneDescription Normalized scene description.
      * @returns {any}
      */
-    static build(THREE, kind, sceneDescription) {
+    static build(THREE, kind, sceneDescription, onProgress) {
         const normalizePoint =
             PcbScene3dDetailCoordinateNormalizer.create(sceneDescription)
         const board = sceneDescription.board
@@ -22,7 +22,8 @@ export class PcbScene3dGeneratedGeometryBuilder {
                 THREE,
                 sceneDescription,
                 board.thicknessMil / 2 + 0.05,
-                normalizePoint
+                normalizePoint,
+                onProgress
             )
         }
         if (kind !== 'board')
@@ -51,6 +52,7 @@ export class PcbScene3dGeneratedGeometryBuilder {
                 normalizePoint,
                 {
                     enabled: true,
+                    onProgress,
                     board,
                     hasBoardAssemblyModel: Boolean(
                         sceneDescription.boardAssemblyModel

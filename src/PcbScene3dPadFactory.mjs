@@ -1,3 +1,4 @@
+import { PcbScene3dWorkProgress } from './PcbScene3dWorkProgress.mjs'
 import { PcbScene3dDrillPathFactory } from './PcbScene3dDrillPathFactory.mjs'
 import { PcbScene3dBoardEdgeCutoutBuilder } from './PcbScene3dBoardEdgeCutoutBuilder.mjs'
 import { PcbScene3dCutoutGeometryFilter } from './PcbScene3dCutoutGeometryFilter.mjs'
@@ -37,15 +38,15 @@ export class PcbScene3dPadFactory {
         const geometryCache = new Map()
         const side = PcbScene3dPadFactory.#normalizeSide(options?.side)
         const mirrorY = Boolean(options?.mirrorY)
-        const normalizedPads = pads || []
-        const boardDrills = PcbScene3dDrillPathFactory.resolveBoardDrillSpecs({
-            pads: normalizedPads
-        })
+        const detail = { pads: pads || [] }
+        const boardDrills =
+            PcbScene3dDrillPathFactory.resolveBoardDrillSpecs(detail)
         const surfaceStack = []
 
-        ;(normalizedPads || []).forEach((pad) => {
+        const measure = PcbScene3dWorkProgress.forDetail(detail, options)
+        for (const pad of measure('pads')) {
             if (!PcbScene3dPadFactory.#hasVisibleSurface(pad, side)) {
-                return
+                continue
             }
 
             const spec = PcbScene3dPadFactory.resolvePadSurfaceSpec(pad, side)
@@ -88,7 +89,7 @@ export class PcbScene3dPadFactory {
             }
             root.add(mesh)
             group.add(root)
-        })
+        }
 
         return group
     }

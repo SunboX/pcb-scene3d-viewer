@@ -31,7 +31,7 @@ export class PcbScene3dWorkerClient {
      * @param {any[]} [sessionAssets]
      * @returns {Promise<any>}
      */
-    prepareScene(documentModel, sessionAssets = []) {
+    prepareScene(documentModel, sessionAssets = [], onProgress) {
         return new Promise((resolve, reject) => {
             if (!this.#worker) {
                 reject(new Error('3D scene worker is unavailable.'))
@@ -39,13 +39,18 @@ export class PcbScene3dWorkerClient {
             }
 
             const requestId = 'scene3d-request-' + this.#requestSequence++
-            this.#pendingRequests.set(requestId, { resolve, reject })
+            this.#pendingRequests.set(requestId, {
+                resolve,
+                reject,
+                onProgress
+            })
             try {
                 this.#worker.postMessage({
                     type: 'scene3d:prepare',
                     requestId,
                     documentModel,
-                    sessionAssets
+                    sessionAssets,
+                    reportProgress: Boolean(onProgress)
                 })
             } catch (error) {
                 // A synchronous clone failure will never receive a response.
@@ -104,6 +109,10 @@ export class PcbScene3dWorkerClient {
             return
         }
 
+        if (payload.type === 'scene3d:progress') {
+            pendingRequest.onProgress?.(payload.progress)
+            return
+        }
         this.#pendingRequests.delete(requestId)
         if (payload?.type === 'scene3d:success') {
             pendingRequest.resolve(payload.sceneDescription || {})

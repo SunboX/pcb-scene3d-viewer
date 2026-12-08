@@ -1,3 +1,4 @@
+import { PcbScene3dWorkProgress } from './PcbScene3dWorkProgress.mjs'
 import { PcbScene3dBoardShapeFactory } from './PcbScene3dBoardShapeFactory.mjs'
 import { PcbScene3dBoardMaterialPalette } from './PcbScene3dBoardMaterialPalette.mjs'
 import { PcbScene3dDrillPathFactory } from './PcbScene3dDrillPathFactory.mjs'
@@ -48,31 +49,34 @@ export class PcbScene3dDrillVoidFactory {
             options
         )
 
-        PcbScene3dDrillPathFactory.resolveBoardDrillSpecs(detail).forEach(
-            (drillSpec) => {
-                if (
-                    PcbScene3dDrillVoidFactory.#isNonCircularDrill(drillSpec) ||
-                    edgeDrillKeys.has(
-                        PcbScene3dDrillVoidFactory.#drillKey(drillSpec)
-                    )
-                ) {
-                    return
-                }
-
-                const mesh = PcbScene3dDrillVoidFactory.#buildInteriorMesh(
-                    THREE,
-                    geometryCache,
-                    drillSpec,
-                    depth,
-                    centerZ,
-                    material,
-                    normalizeBoardPoint
+        const drills = PcbScene3dDrillPathFactory.resolveBoardDrillSpecs(detail)
+        for (const drillSpec of PcbScene3dWorkProgress.items(
+            drills,
+            'drills',
+            options.onProgress
+        )) {
+            if (
+                PcbScene3dDrillVoidFactory.#isNonCircularDrill(drillSpec) ||
+                edgeDrillKeys.has(
+                    PcbScene3dDrillVoidFactory.#drillKey(drillSpec)
                 )
-                if (mesh) {
-                    group.add(mesh)
-                }
+            ) {
+                continue
             }
-        )
+
+            const mesh = PcbScene3dDrillVoidFactory.#buildInteriorMesh(
+                THREE,
+                geometryCache,
+                drillSpec,
+                depth,
+                centerZ,
+                material,
+                normalizeBoardPoint
+            )
+            if (mesh) {
+                group.add(mesh)
+            }
+        }
 
         return group
     }
