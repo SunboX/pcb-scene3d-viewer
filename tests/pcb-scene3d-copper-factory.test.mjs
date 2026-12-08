@@ -863,3 +863,70 @@ test('PcbScene3dCopperTextFactory rotates left-anchored mirrored text in its loc
     assert.ok((bounds.minY + bounds.maxY) / 2 < anchor.y)
     assert.ok(bounds.maxY < anchor.y + 15)
 })
+
+test('board-relative stroke text rotates both glyph handednesses around its authored anchor', () => {
+    const anchor = { x: 107, y: 91 }
+    const label = {
+        ...anchor,
+        value: 'II',
+        sizeX: 24,
+        sizeY: 24,
+        thickness: 3,
+        hAlign: 'left',
+        vAlign: 'bottom',
+        rotationFrame: 'board'
+    }
+    /** Returns the centroid of the triangle vertices for the rendered lettering. */
+    function centroidAt(mirrored, rotation) {
+        const group = PcbScene3dCopperTextFactory.buildGroup(
+            THREE,
+            [{ ...label, mirrored, rotation }],
+            7,
+            (x, y) => ({ x, y }),
+            { filterSide: false }
+        )
+        const mesh = findObjectByName(group, 'copper-text')
+        const positions = mesh.geometry.attributes.position
+        const center = new THREE.Vector2()
+        for (let i = 0; i < positions.count; i++) {
+            center.x += positions.getX(i)
+            center.y += positions.getY(i)
+        }
+        return center.divideScalar(positions.count)
+    }
+
+    for (const mirrored of [true, false]) {
+        const expected = centroidAt(mirrored, 0).rotateAround(
+            anchor,
+            -THREE.MathUtils.degToRad(32)
+        )
+        assert.ok(centroidAt(mirrored, 32).distanceTo(expected) < 0.001)
+    }
+})
+
+test('measured stroke bounds preserve the insertion point, pen width and cached natural lettering', () => {
+    const text = {
+        x: 70,
+        y: 80,
+        value: 'II',
+        hAlign: 'left',
+        vAlign: 'bottom',
+        sizeX: 16,
+        sizeY: 16,
+        thickness: 4
+    }
+    const natural = PcbScene3dCopperTextFactory.strokeCutouts(text)
+    for (const [mirrored, expected] of [
+        [false, [68, 96]],
+        [true, [44, 72]]
+    ]) {
+        const points = PcbScene3dCopperTextFactory.strokeCutouts({
+            ...text,
+            mirrored,
+            strokeSpanMil: 24
+        }).flat()
+        const xs = points.map((point) => point.x)
+        assert.deepEqual([Math.min(...xs), Math.max(...xs)], expected)
+    }
+    assert.deepEqual(PcbScene3dCopperTextFactory.strokeCutouts(text), natural)
+})

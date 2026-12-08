@@ -209,6 +209,12 @@ format-specific layer mapping, solder-mask interpretation, text layout, or
 model matching, the source toolkit should encode those decisions in the scene
 description.
 
+Stroke text with `rotationFrame: 'board'` applies its clockwise `rotation`
+around the insertion point after mirroring the glyphs in local X. The default
+glyph-relative rotation follows the handedness of the text. A left-aligned
+single line may provide `strokeSpanMil`, the distance between its outer stroke
+centerlines, with the first centerline at the insertion X coordinate.
+
 Through-hole pads can describe offset or slotted drills with `holeOffsetX`,
 `holeOffsetY`, `holeSlotLength`, and board-space `holeRotation`; pad `rotation`
 is not added to the drill angle. Board substrate export uses

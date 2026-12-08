@@ -245,11 +245,26 @@ export class PcbScene3dCopperTextFactory {
             sizeX,
             sizeY
         })
-        const x = PcbScene3dCopperTextFactory.#textLineX(
-            text,
-            layout.width,
-            alignmentStrokeWidth
-        )
+        // A measured run starts at the insertion point and supplies its own
+        // bearings. Other text uses the stroke font's advance and justification.
+        const measured =
+            lineCount === 1 &&
+            Number.isFinite(text.strokeSpanMil) &&
+            text.strokeSpanMil >= 0 &&
+            text.hAlign === 'left'
+        if (measured) {
+            PcbScene3dCopperTextFactory.#fitStrokeSpan(
+                layout.strokes,
+                text.strokeSpanMil
+            )
+        }
+        const x = measured
+            ? Number(text.x || 0)
+            : PcbScene3dCopperTextFactory.#textLineX(
+                  text,
+                  layout.width,
+                  alignmentStrokeWidth
+              )
         const y = PcbScene3dCopperTextFactory.#textLineY(
             text,
             index,
@@ -267,6 +282,29 @@ export class PcbScene3dCopperTextFactory {
                 )
             )
         )
+    }
+
+    /**
+     * Fits one glyph run's horizontal centerline extents about its left anchor.
+     * layoutLine returns fresh point lists for each call.
+     * @param {{x:number, y:number}[][]} strokes Local glyph strokes.
+     * @param {number} span Authored distance between the outside centerlines.
+     */
+    static #fitStrokeSpan(strokes, span) {
+        let left = Infinity
+        let right = -Infinity
+        for (const stroke of strokes) {
+            for (const point of stroke) {
+                left = Math.min(left, point.x)
+                right = Math.max(right, point.x)
+            }
+        }
+        const scale = right > left ? span / (right - left) : 0
+        for (const stroke of strokes) {
+            for (const point of stroke) {
+                point.x = (point.x - left) * scale
+            }
+        }
     }
 
     /**
@@ -443,7 +481,7 @@ export class PcbScene3dCopperTextFactory {
     }
 
     /**
-     * Applies KiCad text rotation and mirrored text transforms.
+     * Rotates stroke points about their insertion anchor in the authored frame.
      * @param {object} text
      * @param {{ x: number, y: number }} point
      * @param {boolean} glyphYUp
@@ -458,22 +496,19 @@ export class PcbScene3dCopperTextFactory {
             ? PcbScene3dCopperTextFactory.#mirrorPointY(point, origin)
             : point
 
-        if (text?.mirrored) {
-            const mirroredPoint = PcbScene3dCopperTextFactory.#mirrorPointX(
-                sourcePoint,
-                origin
-            )
-            return PcbScene3dCopperTextFactory.#rotatePoint(
-                mirroredPoint,
-                origin,
-                Number(text?.rotation || 0)
-            )
-        }
-
+        const glyphPoint = text?.mirrored
+            ? PcbScene3dCopperTextFactory.#mirrorPointX(sourcePoint, origin)
+            : sourcePoint
+        // A board-relative angle is independent of the glyph's handedness.
+        const rotation = Number(text?.rotation || 0)
+        const angle =
+            text?.mirrored && text?.rotationFrame !== 'board'
+                ? rotation
+                : -rotation
         return PcbScene3dCopperTextFactory.#rotatePoint(
-            sourcePoint,
+            glyphPoint,
             origin,
-            -Number(text?.rotation || 0)
+            angle
         )
     }
 
