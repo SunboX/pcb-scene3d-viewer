@@ -1,8 +1,12 @@
 /**
  * Tracks measured progress while PCB assembly meshes are built.
+ *
+ * Every event carries the integer percentage `value` and an English `message`.
+ * Build steps may also pass a machine-readable `stage` id with `completed` and
+ * `total` item counts, so hosts can present their own translated text.
  */
 export class PcbAssemblyGeometryBuildProgress {
-    /** @type {((progress: { value: number, message: string }) => void) | null} */
+    /** @type {((progress: { value: number, message: string, stage?: string, completed?: number, total?: number }) => void) | null} */
     #onProgress
 
     /** @type {number} */
@@ -21,7 +25,7 @@ export class PcbAssemblyGeometryBuildProgress {
     #endValue
 
     /**
-     * @param {{ totalUnits?: number, onProgress?: (progress: { value: number, message: string }) => void, startValue?: number, endValue?: number }} options Progress options.
+     * @param {{ totalUnits?: number, onProgress?: (progress: { value: number, message: string, stage?: string, completed?: number, total?: number }) => void, startValue?: number, endValue?: number }} options Progress options.
      */
     constructor(options = {}) {
         this.#onProgress =
@@ -43,7 +47,7 @@ export class PcbAssemblyGeometryBuildProgress {
     /**
      * Creates a progress tracker sized to the prepared scene detail.
      * @param {{ detail?: object, externalPlacements?: object[] }} sceneDescription Prepared scene description.
-     * @param {((progress: { value: number, message: string }) => void) | undefined} onProgress Progress callback.
+     * @param {((progress: { value: number, message: string, stage?: string, completed?: number, total?: number }) => void) | undefined} onProgress Progress callback.
      * @param {{ startValue?: number, endValue?: number }} [options] Progress range options.
      * @returns {PcbAssemblyGeometryBuildProgress}
      */
@@ -72,37 +76,41 @@ export class PcbAssemblyGeometryBuildProgress {
     /**
      * Advances progress by measured build units.
      * @param {number} units Completed units.
-     * @param {string} message Progress message.
+     * @param {string} message English progress message.
+     * @param {{ stage?: string, completed?: number, total?: number }} [detail] Machine-readable stage id, 1-based index of the item just built, and length of its list.
      * @returns {Promise<void>}
      */
-    async advance(units, message) {
+    async advance(units, message, detail = {}) {
         this.#completedUnits += Math.max(Number(units || 0), 0)
         await this.#emit(
             Math.min(
                 this.#scaledValue(this.#completedUnits / this.#totalUnits),
                 this.#endValue - 1
             ),
-            message
+            message,
+            detail
         )
     }
 
     /**
      * Marks geometry building complete.
-     * @param {string} message Completion message.
+     * @param {string} message English completion message.
+     * @param {{ stage?: string, completed?: number, total?: number }} [detail] Machine-readable completion stage.
      * @returns {Promise<void>}
      */
-    async finish(message) {
+    async finish(message, detail = {}) {
         this.#completedUnits = this.#totalUnits
-        await this.#emit(this.#endValue, message)
+        await this.#emit(this.#endValue, message, detail)
     }
 
     /**
      * Emits progress when the visible integer value changes.
      * @param {number} value Progress value.
-     * @param {string} message Progress message.
+     * @param {string} message English progress message.
+     * @param {{ stage?: string, completed?: number, total?: number } | null | undefined} detail Machine-readable stage detail.
      * @returns {Promise<void>}
      */
-    async #emit(value, message) {
+    async #emit(value, message, detail) {
         if (!this.#onProgress || value === this.#lastValue) {
             return
         }
@@ -110,9 +118,29 @@ export class PcbAssemblyGeometryBuildProgress {
         this.#lastValue = value
         this.#onProgress({
             value,
-            message
+            message,
+            ...PcbAssemblyGeometryBuildProgress.#stageFields(detail)
         })
         await PcbAssemblyGeometryBuildProgress.#yieldToBrowser()
+    }
+
+    /**
+     * Copies the stage fields that were given, so events never carry keys
+     * whose value is undefined or of the wrong type.
+     * @param {{ stage?: string, completed?: number, total?: number } | null | undefined} detail Machine-readable stage detail.
+     * @returns {{ stage?: string, completed?: number, total?: number }}
+     */
+    static #stageFields(detail) {
+        const fields = {}
+        if (typeof detail?.stage === 'string' && detail.stage) {
+            fields.stage = detail.stage
+        }
+        for (const key of ['completed', 'total']) {
+            if (Number.isFinite(detail?.[key])) {
+                fields[key] = detail[key]
+            }
+        }
+        return fields
     }
 
     /**

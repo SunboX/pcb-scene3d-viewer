@@ -35,6 +35,8 @@ The test suite covers:
   pad-local, plating, drill-void, and assembly-export boundaries;
 - disjoint multi-board and multi-panel substrate, outline, solder-mask, and
   export geometry, plus the real Gerber project-to-viewer path in ECAD Forge.
+- assembly export progress stages, item counts, and unchanged English progress
+  messages.
 
 Tests use fake scene descriptions and fake model payloads only. Do not add
 customer, vendor, or source-derived fixture identifiers.

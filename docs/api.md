@@ -286,7 +286,56 @@ model loading, and `options.renderFallbackBodies: false` disables procedural
 component bodies for unresolved models. Placements with `renderAsBoundingBox:
 true` are exported as procedural component bodies instead of loading the
 referenced model. Optional solder-paste detail exports as distinct paste meshes
-when present in `sceneDescription.detail.paste`.
+when present in `sceneDescription.detail.paste`. `options.progress` accepts a
+`PcbAssemblyGeometryBuildProgress` or any object with the same `advance` and
+`finish` methods.
+
+### `PcbAssemblyGeometryBuildProgress.create(sceneDescription, onProgress, options?)`
+
+Creates a progress tracker sized to the prepared scene. Pass it to
+`PcbAssemblyGeometryBuilder.build()` as `options.progress`. `options.startValue`
+and `options.endValue` (defaults `10` and `75`) set the percentage range.
+`onProgress(event)` is called only when the integer `value` changes, so a stage
+with few items can pass without an event. Each event has these fields:
+
+- `value`: integer percentage within the configured range.
+- `message`: English status text, for example `Building copper tracks 3/120`.
+- `stage`: machine-readable id of the build step.
+- `completed`: 1-based index of the item just built.
+- `total`: number of items in the list that item belongs to.
+
+`stage`, `completed`, and `total` are present only when the build step supplies
+them; events never contain keys with `undefined` values. `completed` and `total`
+are the numbers shown in `message`, so hosts can translate the progress text
+from these fields and fall back to `message` for a stage they do not know.
+
+| `stage`             | Counted list                                  | `message`                        |
+| ------------------- | --------------------------------------------- | -------------------------------- |
+| `board`             | none                                          | `Building board substrate`       |
+| `copper-tracks`     | copper tracks                                 | `Building copper tracks n/N`     |
+| `copper-arcs`       | copper arcs                                   | `Building copper arcs n/N`       |
+| `copper-fills`      | copper fills and copper polygons, as one list | `Building copper fills n/N`      |
+| `pads`              | pads; each pad reports its top and bottom     | `Building pads n/N`              |
+| `vias`              | vias                                          | `Building vias n/N`              |
+| `copper-texts`      | copper text                                   | `Building copper labels n/N`     |
+| `silkscreen-tracks` | silkscreen tracks of one side                 | `Building silkscreen tracks n/N` |
+| `silkscreen-arcs`   | silkscreen arcs of one side                   | `Building silkscreen arcs n/N`   |
+| `silkscreen-fills`  | silkscreen fills of one side                  | `Building silkscreen fills n/N`  |
+| `silkscreen-texts`  | silkscreen text of one side                   | `Building silkscreen labels n/N` |
+| `paste`             | solder-paste fills of one side                | `Building solder paste n/N`      |
+| `models`            | external component models                     | `Loading component models n/N`   |
+| `complete`          | none                                          | `Geometry meshes ready`          |
+
+Stages run in table order and lists without items report nothing. The four
+silkscreen stages run for the top side and then for the bottom side; `paste`
+does the same. Their counts restart at 1 for the bottom side. `models` is
+reported only when `options.modelMeshLoader` is supplied and
+`options.includeModels` is not `false`.
+
+Hosts can also drive a tracker directly with `advance(units, message, detail?)`
+and `finish(message, detail?)`. The optional `detail` object takes `stage`,
+`completed`, and `total`: `stage` is forwarded when it is a non-empty string,
+`completed` and `total` when they are finite numbers.
 
 ### `PcbAssemblyGltfWriter.write(options?)`
 

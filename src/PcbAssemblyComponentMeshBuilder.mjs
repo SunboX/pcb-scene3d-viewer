@@ -12,7 +12,7 @@ export class PcbAssemblyComponentMeshBuilder {
      * Builds component meshes and component-model diagnostics.
      * @param {{ components?: object[], externalPlacements?: object[] }} sceneDescription Prepared scene description.
      * @param {{ modelMeshLoader?: (placement: object) => Promise<object | object[]>, includeModels?: boolean, renderFallbackBodies?: boolean }} [options] Build options.
-     * @param {{ advance?: (units: number, message: string) => Promise<void> } | null} [progress] Progress tracker.
+     * @param {{ advance?: (units: number, message: string, detail?: { stage?: string, completed?: number, total?: number }) => Promise<void> } | null} [progress] Progress tracker.
      * @returns {Promise<{ meshes: object[], diagnostics: object[] }>}
      */
     static async build(sceneDescription, options = {}, progress = null) {
@@ -55,7 +55,7 @@ export class PcbAssemblyComponentMeshBuilder {
      * @param {{ externalPlacements?: object[] }} sceneDescription Prepared scene description.
      * @param {(placement: object) => Promise<object | object[]>} loader Model mesh loader.
      * @param {object[]} diagnostics Mutable diagnostics list.
-     * @param {{ advance?: (units: number, message: string) => Promise<void> } | null} progress Progress tracker.
+     * @param {{ advance?: (units: number, message: string, detail?: { stage?: string, completed?: number, total?: number }) => Promise<void> } | null} progress Progress tracker.
      * @returns {Promise<object[]>}
      */
     static async #buildModelMeshes(
@@ -114,7 +114,12 @@ export class PcbAssemblyComponentMeshBuilder {
                 'Loading component models ' +
                     (placementIndex + 1) +
                     '/' +
-                    placements.length
+                    placements.length,
+                {
+                    stage: 'models',
+                    completed: placementIndex + 1,
+                    total: placements.length
+                }
             )
         }
 

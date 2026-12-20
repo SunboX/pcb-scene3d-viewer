@@ -20,7 +20,7 @@ export class PcbAssemblyGeometryBuilder {
     /**
      * Builds assembly meshes and diagnostics.
      * @param {{ board?: object, detail?: object, components?: object[], externalPlacements?: object[] }} sceneDescription Prepared scene description.
-     * @param {{ modelMeshLoader?: (placement: object) => Promise<object | object[]>, includeModels?: boolean, renderFallbackBodies?: boolean, progress?: { advance?: (units: number, message: string) => Promise<void>, finish?: (message: string) => Promise<void> } }} [options] Build options.
+     * @param {{ modelMeshLoader?: (placement: object) => Promise<object | object[]>, includeModels?: boolean, renderFallbackBodies?: boolean, progress?: { advance?: (units: number, message: string, detail?: { stage?: string, completed?: number, total?: number }) => Promise<void>, finish?: (message: string, detail?: { stage?: string, completed?: number, total?: number }) => Promise<void> } }} [options] Build options.
      * @returns {Promise<{ meshes: object[], diagnostics: object[] }>}
      */
     static async build(sceneDescription, options = {}) {
@@ -31,7 +31,9 @@ export class PcbAssemblyGeometryBuilder {
         const boardMeshes = PcbAssemblyGeometryBuilder.#buildBoardMeshes(
             renderSceneDescription
         )
-        await progress?.advance?.(1, 'Building board substrate')
+        await progress?.advance?.(1, 'Building board substrate', {
+            stage: 'board'
+        })
         const copperMeshes =
             await PcbAssemblyGeometryBuilder.#buildCopperMeshes(
                 renderSceneDescription,
@@ -68,7 +70,7 @@ export class PcbAssemblyGeometryBuilder {
             ...componentResult.meshes
         ]
 
-        await progress?.finish?.('Geometry meshes ready')
+        await progress?.finish?.('Geometry meshes ready', { stage: 'complete' })
         return {
             meshes: meshes.filter((mesh) => mesh?.vertices?.length),
             diagnostics
@@ -133,7 +135,7 @@ export class PcbAssemblyGeometryBuilder {
     /**
      * Builds copper, pads, and via meshes.
      * @param {{ board?: object, detail?: object }} sceneDescription Prepared scene description.
-     * @param {{ advance?: (units: number, message: string) => Promise<void> } | null} progress Progress tracker.
+     * @param {{ advance?: (units: number, message: string, detail?: { stage?: string, completed?: number, total?: number }) => Promise<void> } | null} progress Progress tracker.
      * @returns {Promise<object[]>}
      */
     static async #buildCopperMeshes(sceneDescription, progress = null) {
@@ -156,9 +158,12 @@ export class PcbAssemblyGeometryBuilder {
                 COPPER_COLOR
             )
             if (mesh) meshes.push(mesh)
-            await progress?.advance?.(
-                1,
-                'Building copper tracks ' + (index + 1) + '/' + tracks.length
+            await PcbAssemblyGeometryBuilder.#advanceItem(
+                progress,
+                'copper-tracks',
+                'Building copper tracks',
+                index,
+                tracks.length
             )
         }
 
@@ -174,9 +179,12 @@ export class PcbAssemblyGeometryBuilder {
                 COPPER_COLOR
             )
             if (mesh) meshes.push(mesh)
-            await progress?.advance?.(
-                1,
-                'Building copper arcs ' + (index + 1) + '/' + arcs.length
+            await PcbAssemblyGeometryBuilder.#advanceItem(
+                progress,
+                'copper-arcs',
+                'Building copper arcs',
+                index,
+                arcs.length
             )
         }
 
@@ -195,9 +203,12 @@ export class PcbAssemblyGeometryBuilder {
                 COPPER_COLOR
             )
             meshes.push(...fillMeshes)
-            await progress?.advance?.(
-                1,
-                'Building copper fills ' + (index + 1) + '/' + fills.length
+            await PcbAssemblyGeometryBuilder.#advanceItem(
+                progress,
+                'copper-fills',
+                'Building copper fills',
+                index,
+                fills.length
             )
         }
 
@@ -221,14 +232,20 @@ export class PcbAssemblyGeometryBuilder {
                 COPPER_COLOR
             )
             if (topMesh) meshes.push(topMesh)
-            await progress?.advance?.(
-                1,
-                'Building pads ' + (index + 1) + '/' + pads.length
+            await PcbAssemblyGeometryBuilder.#advanceItem(
+                progress,
+                'pads',
+                'Building pads',
+                index,
+                pads.length
             )
             if (bottomMesh) meshes.push(bottomMesh)
-            await progress?.advance?.(
-                1,
-                'Building pads ' + (index + 1) + '/' + pads.length
+            await PcbAssemblyGeometryBuilder.#advanceItem(
+                progress,
+                'pads',
+                'Building pads',
+                index,
+                pads.length
             )
         }
 
@@ -241,9 +258,12 @@ export class PcbAssemblyGeometryBuilder {
                 Number(board.thicknessMil || 63) + COPPER_THICKNESS_MIL
             )
             if (mesh) meshes.push(mesh)
-            await progress?.advance?.(
-                1,
-                'Building vias ' + (index + 1) + '/' + vias.length
+            await PcbAssemblyGeometryBuilder.#advanceItem(
+                progress,
+                'vias',
+                'Building vias',
+                index,
+                vias.length
             )
         }
 
@@ -261,12 +281,12 @@ export class PcbAssemblyGeometryBuilder {
                 COPPER_THICKNESS_MIL
             )
             if (mesh) meshes.push(mesh)
-            await progress?.advance?.(
-                1,
-                'Building copper labels ' +
-                    (index + 1) +
-                    '/' +
-                    copperTexts.length
+            await PcbAssemblyGeometryBuilder.#advanceItem(
+                progress,
+                'copper-texts',
+                'Building copper labels',
+                index,
+                copperTexts.length
             )
         }
 
@@ -276,7 +296,7 @@ export class PcbAssemblyGeometryBuilder {
     /**
      * Builds silkscreen meshes.
      * @param {{ board?: object, detail?: object }} sceneDescription Prepared scene description.
-     * @param {{ advance?: (units: number, message: string) => Promise<void> } | null} progress Progress tracker.
+     * @param {{ advance?: (units: number, message: string, detail?: { stage?: string, completed?: number, total?: number }) => Promise<void> } | null} progress Progress tracker.
      * @returns {Promise<object[]>}
      */
     static async #buildSilkscreenMeshes(sceneDescription, progress = null) {
@@ -304,12 +324,12 @@ export class PcbAssemblyGeometryBuilder {
                     SILKSCREEN_COLOR
                 )
                 if (mesh) meshes.push(mesh)
-                await progress?.advance?.(
-                    1,
-                    'Building silkscreen tracks ' +
-                        (index + 1) +
-                        '/' +
-                        tracks.length
+                await PcbAssemblyGeometryBuilder.#advanceItem(
+                    progress,
+                    'silkscreen-tracks',
+                    'Building silkscreen tracks',
+                    index,
+                    tracks.length
                 )
             }
 
@@ -323,12 +343,12 @@ export class PcbAssemblyGeometryBuilder {
                     SILKSCREEN_COLOR
                 )
                 if (mesh) meshes.push(mesh)
-                await progress?.advance?.(
-                    1,
-                    'Building silkscreen arcs ' +
-                        (index + 1) +
-                        '/' +
-                        arcs.length
+                await PcbAssemblyGeometryBuilder.#advanceItem(
+                    progress,
+                    'silkscreen-arcs',
+                    'Building silkscreen arcs',
+                    index,
+                    arcs.length
                 )
             }
 
@@ -342,12 +362,12 @@ export class PcbAssemblyGeometryBuilder {
                     SILKSCREEN_COLOR
                 )
                 if (mesh) meshes.push(mesh)
-                await progress?.advance?.(
-                    1,
-                    'Building silkscreen fills ' +
-                        (index + 1) +
-                        '/' +
-                        fills.length
+                await PcbAssemblyGeometryBuilder.#advanceItem(
+                    progress,
+                    'silkscreen-fills',
+                    'Building silkscreen fills',
+                    index,
+                    fills.length
                 )
             }
 
@@ -362,12 +382,12 @@ export class PcbAssemblyGeometryBuilder {
                         SILKSCREEN_THICKNESS_MIL
                     )
                 )
-                await progress?.advance?.(
-                    1,
-                    'Building silkscreen labels ' +
-                        (index + 1) +
-                        '/' +
-                        texts.length
+                await PcbAssemblyGeometryBuilder.#advanceItem(
+                    progress,
+                    'silkscreen-texts',
+                    'Building silkscreen labels',
+                    index,
+                    texts.length
                 )
             }
         }
@@ -378,7 +398,7 @@ export class PcbAssemblyGeometryBuilder {
     /**
      * Builds solder-paste overlay meshes.
      * @param {{ board?: object, detail?: object }} sceneDescription Prepared scene description.
-     * @param {{ advance?: (units: number, message: string) => Promise<void> } | null} progress Progress tracker.
+     * @param {{ advance?: (units: number, message: string, detail?: { stage?: string, completed?: number, total?: number }) => Promise<void> } | null} progress Progress tracker.
      * @returns {Promise<object[]>}
      */
     static async #buildPasteMeshes(sceneDescription, progress = null) {
@@ -407,14 +427,36 @@ export class PcbAssemblyGeometryBuilder {
                         PASTE_COLOR
                     )
                 )
-                await progress?.advance?.(
-                    1,
-                    'Building solder paste ' + (index + 1) + '/' + fills.length
+                await PcbAssemblyGeometryBuilder.#advanceItem(
+                    progress,
+                    'paste',
+                    'Building solder paste',
+                    index,
+                    fills.length
                 )
             }
         }
 
         return meshes.filter(Boolean)
+    }
+
+    /**
+     * Reports one built item of a counted build stage. The English message and
+     * the machine-readable counts are derived from the same index and length.
+     * @param {{ advance?: (units: number, message: string, detail?: { stage?: string, completed?: number, total?: number }) => Promise<void> } | null} progress Progress tracker.
+     * @param {string} stage Machine-readable stage id.
+     * @param {string} label English message prefix.
+     * @param {number} index Zero-based index of the item just built.
+     * @param {number} total Length of the list the item belongs to.
+     * @returns {Promise<void>}
+     */
+    static async #advanceItem(progress, stage, label, index, total) {
+        const completed = index + 1
+        await progress?.advance?.(1, label + ' ' + completed + '/' + total, {
+            stage,
+            completed,
+            total
+        })
     }
 
     /**
