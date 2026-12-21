@@ -239,12 +239,17 @@ export class PcbScene3dController {
     /**
      * Updates the selected component on the mounted runtime.
      * @param {string} componentKey Selected component key.
+     * @param {{ center?: boolean }} [options] Whether to move a component that was not selected yet to the middle of the view.
      * @returns {void}
      */
-    setSelectedComponent(componentKey) {
+    setSelectedComponent(componentKey, options = {}) {
         const designator = String(componentKey || '').trim()
+        const isNew = designator !== this.#selectedComponentKey
         this.#selectedComponentKey = designator
         this.#applySelectedComponent()
+        if (isNew && options?.center) {
+            this.#runtime?.centerSelectedComponent?.()
+        }
     }
 
     /**
@@ -280,16 +285,7 @@ export class PcbScene3dController {
 
         this.#adjustmentHostNode = nextHost
         this.#adjustmentControls?.setHost(this.#adjustmentHostNode)
-        this.#setSelection(
-            this.#selectedComponentKey
-                ? {
-                      designator: this.#selectedComponentKey,
-                      sourceType: this.#resolveSelectionSourceType(
-                          this.#selectedComponentKey
-                      )
-                  }
-                : null
-        )
+        this.#refreshSelection()
     }
 
     /**
@@ -553,11 +549,7 @@ export class PcbScene3dController {
             }
 
             toggle.addEventListener?.('change', listener)
-            this.#listeners.push({
-                node: toggle,
-                type: 'change',
-                listener
-            })
+            this.#listeners.push({ node: toggle, type: 'change', listener })
         })
     }
 
@@ -738,6 +730,14 @@ export class PcbScene3dController {
      */
     #applySelectedComponent() {
         this.#runtime?.setSelectedDesignator?.(this.#selectedComponentKey)
+        this.#refreshSelection()
+    }
+
+    /**
+     * Shows the stored selected component in the inspector.
+     * @returns {void}
+     */
+    #refreshSelection() {
         this.#setSelection(
             this.#selectedComponentKey
                 ? {

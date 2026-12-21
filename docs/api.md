@@ -58,7 +58,11 @@ adapter and asset options.
 Methods:
 
 - `getDocumentModel()`: returns the mounted document model.
-- `setSelectedComponent(componentKey)`: highlights and inspects a component.
+- `setSelectedComponent(componentKey, options?)`: highlights and inspects a
+  component. With `{ center: true }` a component that was not selected yet also
+  moves to the middle of the view, at the same direction and zoom. Passing the
+  current selection again, or a pick reported by `onComponentSelectionChange`,
+  does not move the view.
 - `dispose()`: releases event listeners, worker clients, and runtime resources.
 
 When a component is selected, the controller renders live scale, rotation, and
@@ -247,6 +251,8 @@ Methods:
 - `setToggle(toggleName, enabled)`: updates `external-models`,
   `fallback-bodies`, or `copper`.
 - `setSelectedDesignator(designator)`: updates highlighted component.
+- `centerSelectedComponent()`: moves the highlighted component to the middle of
+  the view, at the same direction and zoom.
 - `setComponentAdjustment(designator, adjustment)`: applies a live,
   model-local transform adjustment. `adjustment` uses `{ scale, rotationDeg,
 offsetMil }` with X/Y/Z objects in scene units.

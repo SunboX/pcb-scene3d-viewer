@@ -1,0 +1,264 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import * as THREE from 'three'
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { PcbScene3dController } from '../src/PcbScene3dController.mjs'
+import { PcbScene3dRuntime } from '../src/PcbScene3dRuntime.mjs'
+
+/**
+ * Creates one chip on the top side of the board.
+ * @param {string} designator Component designator.
+ * @param {number} x Horizontal position.
+ * @param {number} y Vertical position.
+ * @returns {object}
+ */
+function createChip(designator, x, y) {
+    return {
+        designator,
+        mountSide: 'top',
+        rotationDeg: 0,
+        positionMil: { x, y, z: 46 },
+        boardPositionMil: { x, y, z: 46 },
+        body: {
+            family: 'chip',
+            sizeMil: { width: 60, depth: 40, height: 30 }
+        }
+    }
+}
+
+const SCENE = {
+    board: {
+        widthMil: 2400,
+        heightMil: 1600,
+        centerX: 0,
+        centerY: 0,
+        thicknessMil: 62,
+        segments: []
+    },
+    components: [createChip('R1', 700, 400), createChip('R2', -900, -300)],
+    detail: { silkscreen: {}, tracks: [], arcs: [], pads: [], vias: [] },
+    externalPlacements: []
+}
+
+/**
+ * Canvas stand-in with everything the real OrbitControls ask for.
+ */
+class FakeCanvas extends EventTarget {
+    style = {}
+    clientWidth = 960
+    clientHeight = 560
+    ownerDocument = new EventTarget()
+
+    /** @returns {EventTarget} */
+    getRootNode() {
+        return this.ownerDocument
+    }
+
+    /** @returns {{ left: number, top: number, width: number, height: number }} */
+    getBoundingClientRect() {
+        return { left: 0, top: 0, width: 960, height: 560 }
+    }
+
+    /** @returns {void} */
+    remove() {}
+}
+
+/**
+ * Renderer stand-in without WebGL.
+ */
+class FakeRenderer {
+    domElement = new FakeCanvas()
+
+    /** @returns {void} */
+    setPixelRatio() {}
+
+    /** @returns {void} */
+    setSize() {}
+
+    /** @returns {void} */
+    render() {}
+
+    /** @returns {void} */
+    dispose() {}
+}
+
+/**
+ * Runs one test with the real Three.js camera, scene and controls.
+ * @param {(view: { runtime: PcbScene3dRuntime, controls: any, runFrame: () => void, settle: () => Promise<void> }) => Promise<void>} run Test body.
+ * @returns {Promise<void>}
+ */
+async function withRuntime(run) {
+    const { window: originalWindow, document: originalDocument } = globalThis
+    let frames = []
+    let time = 0
+    let controls = null
+
+    globalThis.window = Object.assign(new EventTarget(), {
+        devicePixelRatio: 1,
+        requestAnimationFrame: (callback) => frames.push(callback),
+        cancelAnimationFrame: () => {}
+    })
+    globalThis.document = {}
+    const runFrame = () => {
+        time += 40
+        frames.splice(0).forEach((frame) => frame(time))
+    }
+    const settle = async () => {
+        for (let round = 0; round < 40; round += 1) {
+            runFrame()
+            await new Promise((resolve) => setImmediate(resolve))
+        }
+    }
+    const runtime = new PcbScene3dRuntime(
+        {
+            getBoundingClientRect: () => ({ width: 960, height: 560 }),
+            replaceChildren() {}
+        },
+        SCENE,
+        {
+            geometryWorkerOptions: { workerFactory: null },
+            loadRuntimeModules: async () => ({
+                THREE: { ...THREE, WebGLRenderer: FakeRenderer },
+                OrbitControls: class extends OrbitControls {
+                    /** @param {any} camera @param {any} canvas */
+                    constructor(camera, canvas) {
+                        super(camera, canvas)
+                        controls = this
+                    }
+                }
+            })
+        }
+    )
+
+    try {
+        await settle()
+        runtime.setToggle('fallback-bodies', true)
+        await run({ runtime, controls, runFrame, settle })
+    } finally {
+        runtime.dispose()
+        globalThis.window = originalWindow
+        globalThis.document = originalDocument
+    }
+}
+
+/**
+ * Measures how far a scene point lies from the middle of the view.
+ * @param {any} camera Three.js camera.
+ * @param {[number, number, number]} point World position.
+ * @returns {number}
+ */
+function distanceFromMiddle(camera, point) {
+    camera.updateMatrixWorld(true)
+    const { x, y } = new THREE.Vector3(...point).project(camera)
+    return Math.hypot(x, y)
+}
+
+// Middle of the bodies. The scene mirrors the vertical axis.
+const R1 = [700, -400, 46]
+const R2 = [-900, 300, 46]
+
+test('The selected component glides to the middle at the same zoom', async () => {
+    await withRuntime(async ({ runtime, controls, runFrame, settle }) => {
+        const camera = controls.object
+        camera.position.multiplyScalar(0.4)
+        controls.update()
+        const height = camera.position.z
+
+        for (const [designator, position] of [
+            ['R1', R1],
+            ['R2', R2]
+        ]) {
+            const start = camera.position.clone()
+            runtime.setSelectedDesignator(designator)
+            assert.ok(camera.position.equals(start))
+
+            runtime.centerSelectedComponent()
+            runFrame()
+            runFrame()
+            assert.ok(!camera.position.equals(start))
+            assert.ok(distanceFromMiddle(camera, position) > 0.05)
+
+            await settle()
+            assert.ok(distanceFromMiddle(camera, position) < 1e-6)
+            assert.ok(Math.abs(camera.position.z - height) < 1e-6)
+        }
+
+        const rest = camera.position.clone()
+        runtime.setSelectedDesignator('')
+        runtime.centerSelectedComponent()
+        await settle()
+        assert.ok(camera.position.equals(rest))
+    })
+})
+
+test('Dragging, zooming and presets take over from the component position', async () => {
+    await withRuntime(async ({ runtime, controls, runFrame, settle }) => {
+        const camera = controls.object
+        const startGlide = (designator) => {
+            runtime.setSelectedDesignator(designator)
+            runtime.centerSelectedComponent()
+            runFrame()
+            runFrame()
+        }
+
+        startGlide('R1')
+        controls.dispatchEvent({ type: 'start' })
+        assert.ok(distanceFromMiddle(camera, R1) < 1e-6)
+        const rest = camera.position.clone()
+        await settle()
+        assert.ok(camera.position.equals(rest))
+
+        startGlide('R2')
+        runtime.setPreset('top')
+        assert.ok(distanceFromMiddle(camera, R2) < 1e-6)
+
+        const { zoom, projectionMatrix } = camera
+        const scale = projectionMatrix.elements[0]
+        startGlide('R1')
+        await settle()
+        assert.ok(distanceFromMiddle(camera, R1) < 1e-6)
+        assert.equal(camera.zoom, zoom)
+        assert.equal(camera.projectionMatrix.elements[0], scale)
+
+        startGlide('R2')
+        runtime.dispose()
+        assert.doesNotThrow(runFrame)
+    })
+})
+
+test('The controller centers host selections, not its own 3D picks', () => {
+    const calls = []
+    let pick = null
+    const controller = new PcbScene3dController(
+        { closest: () => null },
+        {},
+        {
+            buildScene: () => SCENE,
+            createRuntime: (_viewportNode, _scene, hooks) => {
+                pick = hooks.setSelection
+                return {
+                    setSelectedDesignator: (key) => calls.push(key),
+                    centerSelectedComponent: () => calls.push('center'),
+                    dispose() {}
+                }
+            },
+            onComponentSelectionChange: ({ componentKey }) =>
+                controller.setSelectedComponent(componentKey, { center: true })
+        }
+    )
+    const take = () => calls.splice(0)
+
+    controller.setSelectedComponent('R1', { center: true })
+    assert.deepEqual(take(), ['R1', 'center'])
+
+    // Hosts pass the selection again whenever they render.
+    controller.setSelectedComponent('R1', { center: true })
+    assert.deepEqual(take(), ['R1'])
+
+    pick({ designator: 'R2', sourceType: 'component' })
+    assert.deepEqual(take(), ['R2'])
+
+    controller.setSelectedComponent('R1')
+    assert.deepEqual(take(), ['R1'])
+    controller.dispose()
+})

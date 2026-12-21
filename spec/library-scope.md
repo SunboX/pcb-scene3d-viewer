@@ -10,8 +10,8 @@ scene descriptions.
   factories.
 - STEP/STP, WRL/VRML, 3MF, GLB/GLTF, STL, and OBJ model loading and placement
   from canonical bytes, session files, or explicitly enabled URLs.
-- Camera presets, view compensation, selection styling, picking, and visibility
-  toggles.
+- Camera presets, centering of selected components, view compensation, selection
+  styling, picking, and visibility toggles.
 - Ordered self-adjusting render-group and per-component visibility propagation
   backed by the canonical `circuitjson-toolkit` runtime.
 - Optional DOM shell/controller helpers for hosts that want ready-made scene

@@ -4,6 +4,9 @@
 export class PcbScene3dCameraRig {
     static #INSPECTION_PROJECTION_STATE_KEY = 'scene3dInspectionProjection'
 
+    /** Vertical share of the view direction below which the board is seen edge-on. */
+    static #EDGE_ON_SLOPE = 0.25
+
     /**
      * Resolves the initial camera radius from the board size.
      * @param {{ board?: { widthMil?: number, heightMil?: number }, sourceFormat?: string }} sceneDescription
@@ -124,6 +127,78 @@ export class PcbScene3dCameraRig {
         }
 
         return pose
+    }
+
+    /**
+     * Resolves the pose that shows one component in the middle of the view,
+     * from the same direction and with the same zoom.
+     * @param {{ position: { x: number, y: number, z: number }, target: { x: number, y: number, z: number } }} pose Current pose.
+     * @param {{ center: { x: number, y: number, z: number }, radius: number }} component Component bounds in world coordinates.
+     * @param {{ near?: number, isOrthographicCamera?: boolean }} camera Three.js camera.
+     * @param {{ minDistance?: number, maxDistance?: number }} controls OrbitControls-like instance.
+     * @returns {{ position: { x: number, y: number, z: number }, target: { x: number, y: number, z: number } }}
+     */
+    static resolveCenteredPose(pose, component, camera, controls) {
+        const { center, radius } = component
+        const offset = {
+            x: pose.target.x - pose.position.x,
+            y: pose.target.y - pose.position.y,
+            z: pose.target.z - pose.position.z
+        }
+        const targetDistance = Math.max(
+            Math.hypot(offset.x, offset.y, offset.z),
+            1
+        )
+        const direction = {
+            x: offset.x / targetDistance,
+            y: offset.y / targetDistance,
+            z: offset.z / targetDistance
+        }
+        // The camera must stay outside of the component and within the zoom
+        // range of the controls, which would move it otherwise.
+        const distance = Math.min(
+            Math.max(
+                PcbScene3dCameraRig.#slideDistance(
+                    pose.position,
+                    direction,
+                    center,
+                    camera
+                ) ?? targetDistance,
+                radius + Number(camera?.near || 0),
+                Number(controls?.minDistance || 0)
+            ),
+            Number(controls?.maxDistance || Infinity)
+        )
+
+        return {
+            position: {
+                x: center.x - direction.x * distance,
+                y: center.y - direction.y * distance,
+                z: center.z - direction.z * distance
+            },
+            target: { ...center }
+        }
+    }
+
+    /**
+     * Resolves the distance to the component after the camera slid parallel to
+     * the board. The height above the board decides how large the board
+     * appears, while the orbit target may lie off the board after panning.
+     * @param {{ x: number, y: number, z: number }} position Camera position.
+     * @param {{ x: number, y: number, z: number }} direction View direction.
+     * @param {{ x: number, y: number, z: number }} center Component center.
+     * @param {{ isOrthographicCamera?: boolean }} camera Three.js camera.
+     * @returns {number | null} Null where the distance to the target decides.
+     */
+    static #slideDistance(position, direction, center, camera) {
+        const looksAtBoard = position.z * direction.z < 0
+        const isEdgeOn =
+            Math.abs(direction.z) < PcbScene3dCameraRig.#EDGE_ON_SLOPE
+
+        // Without perspective the distance does not change the size.
+        return camera?.isOrthographicCamera || !looksAtBoard || isEdgeOn
+            ? null
+            : (center.z - position.z) / direction.z
     }
 
     /**

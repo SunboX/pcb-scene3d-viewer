@@ -1,9 +1,11 @@
 import { PcbScene3dWorkProgress } from './PcbScene3dWorkProgress.mjs'
+import { PcbScene3dCameraGlide } from './PcbScene3dCameraGlide.mjs'
 import { PcbScene3dCameraRig } from './PcbScene3dCameraRig.mjs'
 import { PcbScene3dCircuitJsonAdapter } from './PcbScene3dCircuitJsonAdapter.mjs'
 import { PcbScene3dComponentVisibility } from './PcbScene3dComponentVisibility.mjs'
 import { PcbScene3dComponentAdjustment } from './PcbScene3dComponentAdjustment.mjs'
 import { PcbScene3dComponentAdjustmentRegistry } from './PcbScene3dComponentAdjustmentRegistry.mjs'
+import { PcbScene3dComponentBounds } from './PcbScene3dComponentBounds.mjs'
 import { PcbScene3dComponentPicker } from './PcbScene3dComponentPicker.mjs'
 import { PcbScene3dComponentPointer } from './PcbScene3dComponentPointer.mjs'
 import { PcbScene3dCompanionBasePlacementAdjuster } from './PcbScene3dCompanionBasePlacementAdjuster.mjs'
@@ -53,6 +55,7 @@ export class PcbScene3dRuntime {
     #camera
     #orbitControlsClass
     #controls
+    #cameraGlide
     #resizeObserver
     #rootGroup
     #viewOrientationGroup
@@ -103,6 +106,7 @@ export class PcbScene3dRuntime {
         this.#camera = null
         this.#orbitControlsClass = null
         this.#controls = null
+        this.#cameraGlide = null
         this.#resizeObserver = null
         this.#rootGroup = null
         this.#viewOrientationGroup = null
@@ -145,6 +149,7 @@ export class PcbScene3dRuntime {
     }
     /** @param {string} preset */
     setPreset(preset) {
+        this.#cameraGlide?.finish()
         const normalizedPreset = this.#presetState.set(preset)
         this.#applyViewScale(normalizedPreset)
         PcbScene3dInteractionHints.configureControls(
@@ -175,6 +180,29 @@ export class PcbScene3dRuntime {
     /** @param {string} designator */
     setSelectedDesignator(designator) {
         this.#setSelectedDesignator(designator)
+    }
+    /**
+     * Moves the selected component to the middle of the view. The direction
+     * and the zoom stay.
+     * @returns {void}
+     */
+    centerSelectedComponent() {
+        const bounds = PcbScene3dComponentBounds.resolve(
+            this.#three,
+            this.#selectionRoots.get(this.#selectedDesignator),
+            this.#groups.get('selection-marker')
+        )
+        if (!bounds || !this.#cameraGlide) {
+            return
+        }
+        this.#cameraGlide.moveTo(
+            PcbScene3dCameraRig.resolveCenteredPose(
+                this.#cameraGlide.restingPose,
+                bounds,
+                this.#camera,
+                this.#controls
+            )
+        )
     }
     /** @param {string} designator @param {boolean} hidden */
     setComponentHidden(designator, hidden) {
@@ -226,6 +254,7 @@ export class PcbScene3dRuntime {
         )
         this.#renderScheduler.cancel()
         this.#componentPointer?.dispose()
+        this.#cameraGlide?.cancel()
         this.#listeners.forEach(({ node, type, listener }) => {
             node.removeEventListener?.(type, listener)
         })
@@ -243,6 +272,7 @@ export class PcbScene3dRuntime {
         this.#camera = null
         this.#orbitControlsClass = null
         this.#controls = null
+        this.#cameraGlide = null
         this.#resizeObserver = null
         this.#rootGroup = null
         this.#viewOrientationGroup = null
@@ -701,6 +731,13 @@ export class PcbScene3dRuntime {
         this.#bindListener(this.#controls, 'change', () => {
             this.#renderScheduler.schedule()
         })
+        this.#cameraGlide = new PcbScene3dCameraGlide(
+            this.#camera,
+            this.#controls
+        )
+        this.#bindListener(this.#controls, 'start', () =>
+            this.#cameraGlide?.finish()
+        )
         this.#bindListener(domElement, 'contextmenu', (event) => {
             event.preventDefault?.()
         })

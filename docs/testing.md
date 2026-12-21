@@ -39,6 +39,8 @@ The test suite covers:
   messages.
 - component picks and the hover state of the pointer: hidden components, parts
   behind the board, dragging, touch, and view changes under a resting mouse.
+- centering of selected components with the real Three.js camera and
+  OrbitControls: position, direction, zoom, glide, and interruptions.
 
 Tests use fake scene descriptions and fake model payloads only. Do not add
 customer, vendor, or source-derived fixture identifiers.
