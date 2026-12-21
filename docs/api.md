@@ -190,7 +190,10 @@ containers cannot cause stale visibility reuse.
 Hooks:
 
 - `setDiagnostics(messages)`: receives user-facing diagnostics.
-- `setSelection(selection)`: receives component picks.
+- `setSelection(selection)`: receives component picks, or `null` for a click
+  beside components. Hidden components and components behind the board are not
+  picked. While a click would hit a component, the canvas carries the class
+  `is-over-component`; the shipped styles show the pointing hand for it.
 - `loadRuntimeModules()`: optional async loader returning `{ THREE,
 OrbitControls }`.
 - `translate`: optional translation function for interaction hints.

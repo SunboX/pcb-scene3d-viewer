@@ -37,6 +37,8 @@ The test suite covers:
   export geometry, plus the real Gerber project-to-viewer path in ECAD Forge.
 - assembly export progress stages, item counts, and unchanged English progress
   messages.
+- component picks and the hover state of the pointer: hidden components, parts
+  behind the board, dragging, touch, and view changes under a resting mouse.
 
 Tests use fake scene descriptions and fake model payloads only. Do not add
 customer, vendor, or source-derived fixture identifiers.

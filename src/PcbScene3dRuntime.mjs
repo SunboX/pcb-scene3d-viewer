@@ -4,6 +4,8 @@ import { PcbScene3dCircuitJsonAdapter } from './PcbScene3dCircuitJsonAdapter.mjs
 import { PcbScene3dComponentVisibility } from './PcbScene3dComponentVisibility.mjs'
 import { PcbScene3dComponentAdjustment } from './PcbScene3dComponentAdjustment.mjs'
 import { PcbScene3dComponentAdjustmentRegistry } from './PcbScene3dComponentAdjustmentRegistry.mjs'
+import { PcbScene3dComponentPicker } from './PcbScene3dComponentPicker.mjs'
+import { PcbScene3dComponentPointer } from './PcbScene3dComponentPointer.mjs'
 import { PcbScene3dCompanionBasePlacementAdjuster } from './PcbScene3dCompanionBasePlacementAdjuster.mjs'
 import { PcbScene3dCopperFactory } from './PcbScene3dCopperFactory.mjs'
 import { PcbScene3dDetailCoordinateNormalizer } from './PcbScene3dDetailCoordinateNormalizer.mjs'
@@ -22,7 +24,6 @@ import { PcbScene3dRenderScheduler } from './PcbScene3dRenderScheduler.mjs'
 import { PcbScene3dRuntimeBoardMeshes } from './PcbScene3dRuntimeBoardMeshes.mjs'
 import { PcbScene3dRuntimeHelpers } from './PcbScene3dRuntimeHelpers.mjs'
 import { PcbScene3dRuntimeSurfaceArtworkLoader } from './PcbScene3dRuntimeSurfaceArtworkLoader.mjs'
-import { PcbScene3dSelectionResolver } from './PcbScene3dSelectionResolver.mjs'
 import { PcbScene3dSelectionMarkerOverlay } from './PcbScene3dSelectionMarkerOverlay.mjs'
 import { PcbScene3dSelectionStyler } from './PcbScene3dSelectionStyler.mjs'
 import { PcbScene3dStaticBodyFactory } from './PcbScene3dStaticBodyFactory.mjs'
@@ -55,9 +56,7 @@ export class PcbScene3dRuntime {
     #resizeObserver
     #rootGroup
     #viewOrientationGroup
-    #raycaster
-    #pointer
-    #pointerDownPosition
+    #componentPointer
     #selectionRoots
     #hiddenComponentDesignators
     #componentAdjustmentRegistry
@@ -107,9 +106,7 @@ export class PcbScene3dRuntime {
         this.#resizeObserver = null
         this.#rootGroup = null
         this.#viewOrientationGroup = null
-        this.#raycaster = null
-        this.#pointer = null
-        this.#pointerDownPosition = null
+        this.#componentPointer = null
         this.#selectionRoots = new Map()
         this.#hiddenComponentDesignators = new Set()
         this.#componentAdjustmentRegistry =
@@ -228,6 +225,7 @@ export class PcbScene3dRuntime {
             PcbScene3dGeometryTransfer.dispose(this.#groups.get(kind))
         )
         this.#renderScheduler.cancel()
+        this.#componentPointer?.dispose()
         this.#listeners.forEach(({ node, type, listener }) => {
             node.removeEventListener?.(type, listener)
         })
@@ -248,9 +246,7 @@ export class PcbScene3dRuntime {
         this.#resizeObserver = null
         this.#rootGroup = null
         this.#viewOrientationGroup = null
-        this.#raycaster = null
-        this.#pointer = null
-        this.#pointerDownPosition = null
+        this.#componentPointer = null
         this.#selectionRoots.clear()
         this.#hiddenComponentDesignators.clear()
         this.#componentAdjustmentRegistry.clear()
@@ -720,37 +716,24 @@ export class PcbScene3dRuntime {
         if (!this.#renderer || !this.#camera || !this.#three) {
             return
         }
-        this.#raycaster = new this.#three.Raycaster()
-        this.#pointer = new this.#three.Vector2()
+        const picker = new PcbScene3dComponentPicker(this.#three)
         const domElement = this.#renderer.domElement
-        this.#bindListener(domElement, 'pointerdown', (event) => {
-            if (Number(event?.button) !== 0) {
-                return
+        this.#componentPointer = new PcbScene3dComponentPointer(domElement, {
+            pick: (position) =>
+                picker.pick(position, {
+                    domElement,
+                    camera: this.#camera,
+                    boardGroup: this.#groups.get('board'),
+                    componentGroups: [
+                        this.#groups.get('external-models'),
+                        this.#groups.get('static-bodies'),
+                        this.#groups.get('fallback-bodies')
+                    ]
+                }),
+            select: (selection) => {
+                this.#setSelectedDesignator(selection?.designator)
+                this.#hooks.setSelection?.(selection)
             }
-            this.#pointerDownPosition = {
-                x: Number(event?.clientX || 0),
-                y: Number(event?.clientY || 0)
-            }
-        })
-        this.#bindListener(domElement, 'pointerup', (event) => {
-            if (Number(event?.button) !== 0) {
-                return
-            }
-            if (
-                !this.#pointerDownPosition ||
-                PcbScene3dRuntimeHelpers.pointerTravel(
-                    this.#pointerDownPosition,
-                    {
-                        x: Number(event?.clientX || 0),
-                        y: Number(event?.clientY || 0)
-                    }
-                ) > 4
-            ) {
-                this.#pointerDownPosition = null
-                return
-            }
-            this.#pointerDownPosition = null
-            this.#handleSelectionPointer(event)
         })
     }
 
@@ -813,6 +796,7 @@ export class PcbScene3dRuntime {
         }
 
         this.#renderer.render(this.#scene, this.#camera)
+        this.#componentPointer?.refresh()
     }
 
     /**
@@ -865,49 +849,6 @@ export class PcbScene3dRuntime {
     #bindListener(node, type, listener) {
         node.addEventListener?.(type, listener, { passive: false })
         this.#listeners.push({ node, type, listener })
-    }
-
-    /**
-     * Resolves one click selection from the current pointer event.
-     * @param {{ clientX?: number, clientY?: number }} event
-     * @returns {void}
-     */
-    #handleSelectionPointer(event) {
-        if (
-            !this.#raycaster ||
-            !this.#pointer ||
-            !this.#camera ||
-            !this.#renderer
-        ) {
-            return
-        }
-
-        const rect = this.#renderer.domElement?.getBoundingClientRect?.()
-        const width = Math.max(Number(rect?.width || 0), 1)
-        const height = Math.max(Number(rect?.height || 0), 1)
-        const left = Number(rect?.left || 0)
-        const top = Number(rect?.top || 0)
-
-        this.#pointer.x = ((Number(event?.clientX || 0) - left) / width) * 2 - 1
-        this.#pointer.y = -(
-            ((Number(event?.clientY || 0) - top) / height) * 2 -
-            1
-        )
-        this.#raycaster.setFromCamera(this.#pointer, this.#camera)
-
-        const selectableRoots = [
-            this.#groups.get('external-models'),
-            this.#groups.get('static-bodies'),
-            this.#groups.get('fallback-bodies')
-        ].filter((group) => group && group.visible !== false)
-        const intersections = this.#raycaster.intersectObjects(
-            selectableRoots,
-            true
-        )
-        const selection =
-            PcbScene3dSelectionResolver.fromIntersections(intersections)
-        this.#setSelectedDesignator(selection?.designator)
-        this.#hooks.setSelection?.(selection)
     }
 
     /** @param {string} designator @param {any} rootObject */

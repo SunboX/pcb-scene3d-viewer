@@ -131,6 +131,10 @@ body.is-viewer-mode.is-viewer-3d .scene-3d {
     touch-action: none;
 }
 
+.scene-3d__canvas.is-over-component {
+    cursor: pointer;
+}
+
 .scene-3d__canvas:active {
     cursor: grabbing;
 }

@@ -44,6 +44,7 @@ test('required project files exist', async () => {
         'docs/release-notes-v1.3.3.md',
         'docs/release-notes-v1.3.10.md',
         'docs/release-notes-v1.3.11.md',
+        'docs/release-notes-v1.3.12.md',
         'docs/testing.md',
         'spec/library-scope.md',
         'scripts/benchmark-context-model-assets.mjs',
@@ -81,7 +82,7 @@ test('package exports public entrypoints', async () => {
     const pkg = JSON.parse(raw)
 
     assert.equal(pkg.name, 'pcb-scene3d-viewer')
-    assert.equal(pkg.version, '1.3.11')
+    assert.equal(pkg.version, '1.3.12')
     assert.equal(pkg.type, 'module')
     assert.equal(pkg.exports['.'], './src/index.mjs')
     assert.equal(pkg.exports['./scene3d'], './src/scene3d.mjs')
@@ -106,6 +107,7 @@ test('package exports public entrypoints', async () => {
     assert.equal(pkg.files.includes('docs/release-notes-v1.3.3.md'), true)
     assert.equal(pkg.files.includes('docs/release-notes-v1.3.10.md'), true)
     assert.equal(pkg.files.includes('docs/release-notes-v1.3.11.md'), true)
+    assert.equal(pkg.files.includes('docs/release-notes-v1.3.12.md'), true)
     assert.equal(pkg.files.includes('REUSE.toml'), true)
     assert.equal(pkg.scripts.test, 'node --test')
     assert.equal(

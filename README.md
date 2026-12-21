@@ -47,6 +47,10 @@ second quarter-turn when the imported assembly envelope proves that its depth
 and height axes are already exchanged. See the
 [1.3.3 release notes](docs/release-notes-v1.3.3.md).
 
+Version 1.3.12 shows the pointing hand over components that can be clicked, and
+clicks no longer reach components behind the board or hidden ones. See the
+[1.3.12 release notes](docs/release-notes-v1.3.12.md).
+
 Version 1.3.11 shows the value of the selected component in the inspector.
 See the [1.3.11 release notes](docs/release-notes-v1.3.11.md).
 
@@ -179,6 +183,7 @@ const controller = new PcbScene3dController(viewportNode, document)
 - [CircuitJSON usage](docs/circuitjson.md)
 - [1.3.5 release notes](docs/release-notes-v1.3.5.md)
 - [1.3.6 release notes](docs/release-notes-v1.3.6.md)
+- [1.3.12 release notes](docs/release-notes-v1.3.12.md)
 - [1.3.11 release notes](docs/release-notes-v1.3.11.md)
 - [1.3.10 release notes](docs/release-notes-v1.3.10.md)
 - [1.3.9 release notes](docs/release-notes-v1.3.9.md)
