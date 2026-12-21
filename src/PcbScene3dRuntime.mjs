@@ -489,7 +489,16 @@ export class PcbScene3dRuntime {
             preset,
             this.#sceneDescription
         )
-        this.#viewOrientationGroup.scale.set(scale.x, scale.y, scale.z)
+        const sceneScale = this.#viewOrientationGroup.scale
+        if (this.#controls) {
+            PcbScene3dCameraRig.followViewScale(
+                this.#camera,
+                this.#controls,
+                sceneScale,
+                scale
+            )
+        }
+        sceneScale.set(scale.x, scale.y, scale.z)
         PcbScene3dRuntimeBoardMeshes.applyBoardFaceSide(
             this.#three,
             this.#groups.get('board'),

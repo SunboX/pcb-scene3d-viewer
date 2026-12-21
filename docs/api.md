@@ -247,7 +247,9 @@ textures are written beside it so internal references remain valid. Every raw
 
 Methods:
 
-- `setPreset(preset)`: applies `top`, `bottom`, or `isometric`.
+- `setPreset(preset)`: applies `top`, `bottom`, or `isometric`. `top` and `bottom`
+  keep the zoom and the place of the board in the middle of the view; `isometric`
+  shows the whole board.
 - `setToggle(toggleName, enabled)`: updates `external-models`,
   `fallback-bodies`, or `copper`.
 - `setSelectedDesignator(designator)`: updates highlighted component.

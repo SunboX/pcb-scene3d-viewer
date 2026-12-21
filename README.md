@@ -47,6 +47,10 @@ second quarter-turn when the imported assembly envelope proves that its depth
 and height axes are already exchanged. See the
 [1.3.3 release notes](docs/release-notes-v1.3.3.md).
 
+Version 1.3.16 keeps the same place of the board in the middle when the view
+switches between top and bottom. See the
+[1.3.16 release notes](docs/release-notes-v1.3.16.md).
+
 Version 1.3.15 shows the footprint of CircuitJSON components in the inspector and
 keeps long inspector titles clear of the visibility button. See the
 [1.3.15 release notes](docs/release-notes-v1.3.15.md).
@@ -191,6 +195,7 @@ const controller = new PcbScene3dController(viewportNode, document)
 - [CircuitJSON usage](docs/circuitjson.md)
 - [1.3.5 release notes](docs/release-notes-v1.3.5.md)
 - [1.3.6 release notes](docs/release-notes-v1.3.6.md)
+- [1.3.16 release notes](docs/release-notes-v1.3.16.md)
 - [1.3.15 release notes](docs/release-notes-v1.3.15.md)
 - [1.3.14 release notes](docs/release-notes-v1.3.14.md)
 - [1.3.12 release notes](docs/release-notes-v1.3.12.md)

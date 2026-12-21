@@ -85,9 +85,10 @@ class FakeRenderer {
 /**
  * Runs one test with the real Three.js camera, scene and controls.
  * @param {(view: { runtime: PcbScene3dRuntime, controls: any, runFrame: () => void, settle: () => Promise<void> }) => Promise<void>} run Test body.
+ * @param {object} [scene] Scene description.
  * @returns {Promise<void>}
  */
-async function withRuntime(run) {
+async function withRuntime(run, scene = SCENE) {
     const { window: originalWindow, document: originalDocument } = globalThis
     let frames = []
     let time = 0
@@ -114,7 +115,7 @@ async function withRuntime(run) {
             getBoundingClientRect: () => ({ width: 960, height: 560 }),
             replaceChildren() {}
         },
-        SCENE,
+        scene,
         {
             geometryWorkerOptions: { workerFactory: null },
             loadRuntimeModules: async () => ({
@@ -224,6 +225,64 @@ test('Dragging, zooming and presets take over from the component position', asyn
         runtime.dispose()
         assert.doesNotThrow(runFrame)
     })
+})
+
+test('Top and bottom show the same place of the board', async () => {
+    await withRuntime(async ({ runtime, controls, settle }) => {
+        const camera = controls.object
+        const pan = (x, y) => {
+            camera.position.add({ x, y, z: 0 })
+            controls.target.add({ x, y, z: 0 })
+            controls.update()
+        }
+
+        runtime.setPreset('top')
+        pan(700, -400)
+        assert.ok(distanceFromMiddle(camera, R1) < 1e-6)
+        const { elements } = camera.projectionMatrix
+        const scale = elements[0]
+        const keepsScale = () => Math.abs(elements[0] / scale - 1) < 1e-9
+
+        // The scene mirrors the other axis when it is seen from below.
+        runtime.setPreset('bottom')
+        assert.ok(distanceFromMiddle(camera, [-700, 400, 46]) < 1e-6)
+        assert.ok(keepsScale())
+
+        runtime.setPreset('bottom')
+        assert.ok(distanceFromMiddle(camera, [-700, 400, 46]) < 1e-6)
+
+        pan(50, -30)
+        runtime.setPreset('top')
+        assert.ok(distanceFromMiddle(camera, [650, -370, 46]) < 1e-6)
+        assert.ok(keepsScale())
+
+        // A component in the middle of the isometric view stays there, also
+        // where the view still glides.
+        runtime.setPreset('isometric')
+        runtime.setSelectedDesignator('R2')
+        runtime.centerSelectedComponent()
+        runtime.setPreset('bottom')
+        await settle()
+        assert.ok(distanceFromMiddle(camera, [900, -300, 46]) < 1e-6)
+
+        runtime.setPreset('isometric')
+        assert.ok(distanceFromMiddle(camera, [0, 0, 0]) < 1e-6)
+    })
+})
+
+test('Scenes that are not mirrored keep the camera target between presets', async () => {
+    await withRuntime(
+        async ({ runtime, controls }) => {
+            runtime.setPreset('top')
+            controls.object.position.add({ x: 300, y: 200, z: 0 })
+            controls.target.add({ x: 300, y: 200, z: 0 })
+            controls.update()
+
+            runtime.setPreset('bottom')
+            assert.ok(distanceFromMiddle(controls.object, [300, 200, 0]) < 1e-6)
+        },
+        { ...SCENE, coordinateSystem: 'kicad-3d-y-up' }
+    )
 })
 
 test('The controller centers host selections, not its own 3D picks', () => {

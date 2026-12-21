@@ -130,6 +130,26 @@ export class PcbScene3dCameraRig {
     }
 
     /**
+     * Moves the camera along when another preset mirrors the scene, so that
+     * the same place of the board stays in the middle of the view.
+     * @param {{ position?: { x: number, y: number, z: number, set?: (x: number, y: number, z: number) => void } } | null} camera Three.js camera.
+     * @param {{ target?: { x: number, y: number, z: number, set?: (x: number, y: number, z: number) => void } } | null} controls OrbitControls-like instance.
+     * @param {{ x: number, y: number, z: number }} from Scene scale so far.
+     * @param {{ x: number, y: number, z: number }} to Scene scale from now on.
+     * @returns {void}
+     */
+    static followViewScale(camera, controls, from, to) {
+        // Both points move, so distance and zoom stay as they are.
+        ;[camera?.position, controls?.target].forEach((point) =>
+            point?.set?.(
+                (point.x * to.x) / from.x,
+                (point.y * to.y) / from.y,
+                (point.z * to.z) / from.z
+            )
+        )
+    }
+
+    /**
      * Resolves the pose that shows one component in the middle of the view,
      * from the same direction and with the same zoom.
      * @param {{ position: { x: number, y: number, z: number }, target: { x: number, y: number, z: number } }} pose Current pose.
