@@ -54,6 +54,7 @@ Components describe fallback package bodies and selection metadata:
 ```js
 {
     designator: 'U1',
+    value: 'LM358',
     mountSide: 'top',
     rotationDeg: 90,
     positionMil: { x: 0, y: 0, z: 90 },
@@ -67,6 +68,12 @@ Components describe fallback package bodies and selection metadata:
     externalModel: null
 }
 ```
+
+`value` is optional text such as `10k` or `100n`. The selection inspector shows
+it directly below the designator and leaves the row out when it is missing or
+empty. The CircuitJSON adapter reads it from the source component: the display
+label first (`display_value`, `display_resistance`, `display_capacitance`,
+`display_inductance`, `display_max_resistance`), then the electrical fields.
 
 ## External Placements
 

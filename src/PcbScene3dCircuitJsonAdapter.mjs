@@ -4,6 +4,7 @@ import {
 } from 'circuitjson-toolkit'
 import { CircuitJsonPcbHolePrimitiveModel } from 'circuitjson-toolkit/extensions'
 import { PcbScene3dCircuitJsonGeometry } from './PcbScene3dCircuitJsonGeometry.mjs'
+import { PcbScene3dCircuitJsonComponentValue } from './PcbScene3dCircuitJsonComponentValue.mjs'
 import { PcbScene3dCircuitJsonDrillDetail } from './PcbScene3dCircuitJsonDrillDetail.mjs'
 import { PcbScene3dCircuitJsonModelTransform } from './PcbScene3dCircuitJsonModelTransform.mjs'
 import { PcbScene3dCircuitJsonCopperPourBuilder } from './PcbScene3dCircuitJsonCopperPourBuilder.mjs'
@@ -261,6 +262,9 @@ export class PcbScene3dCircuitJsonAdapter {
 
                 return {
                     designator,
+                    value: PcbScene3dCircuitJsonComponentValue.resolve(
+                        sourceComponent
+                    ),
                     mountSide,
                     rotationDeg: Number(component?.rotation || 0),
                     positionMil: {

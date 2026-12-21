@@ -47,6 +47,9 @@ second quarter-turn when the imported assembly envelope proves that its depth
 and height axes are already exchanged. See the
 [1.3.3 release notes](docs/release-notes-v1.3.3.md).
 
+Version 1.3.11 shows the value of the selected component in the inspector.
+See the [1.3.11 release notes](docs/release-notes-v1.3.11.md).
+
 Version 1.3.10 adds a machine-readable `stage` with `completed` and `total`
 counts to the assembly export progress, beside the unchanged English `message`.
 See the [1.3.10 release notes](docs/release-notes-v1.3.10.md).
@@ -176,6 +179,7 @@ const controller = new PcbScene3dController(viewportNode, document)
 - [CircuitJSON usage](docs/circuitjson.md)
 - [1.3.5 release notes](docs/release-notes-v1.3.5.md)
 - [1.3.6 release notes](docs/release-notes-v1.3.6.md)
+- [1.3.11 release notes](docs/release-notes-v1.3.11.md)
 - [1.3.10 release notes](docs/release-notes-v1.3.10.md)
 - [1.3.9 release notes](docs/release-notes-v1.3.9.md)
 - [1.3.8 release notes](docs/release-notes-v1.3.8.md)

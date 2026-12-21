@@ -60,6 +60,10 @@ export class PcbScene3dSelectionInspectorRenderer {
         const fields = [
             [options.translate('scene3d.designator'), displayDesignator],
             [
+                options.translate('scene3d.value'),
+                String(component?.value || '')
+            ],
+            [
                 options.translate('scene3d.picked'),
                 PcbScene3dSelectionInspectorRenderer.#formatSourceType(
                     options.selection,
