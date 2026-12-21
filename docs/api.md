@@ -26,6 +26,19 @@ The markup includes:
 `translate` is an optional `(key) => string` function. Built-in English
 fallbacks are used when no translator is provided.
 
+Elements with a translated text name their message keys in the attribute
+`data-scene-3d-i18n`, one `target:key` pair per text. The target is `text` or the
+name of an attribute. Hosts that add elements of their own to the shell can bind
+them the same way:
+
+```js
+'<button title="' +
+    translate('host.hint') +
+    '"' +
+    PcbScene3dTextBinding.attribute({ title: 'host.hint' }) +
+    '>'
+```
+
 ## Controller
 
 ### `new PcbScene3dController(viewportNode, documentModel, options?)`
@@ -63,6 +76,9 @@ Methods:
   moves to the middle of the view, at the same direction and zoom. Passing the
   current selection again, or a pick reported by `onComponentSelectionChange`,
   does not move the view.
+- `refreshTexts()`: writes all texts of the view again. Call it after the
+  language behind `translate` has changed. The scene, camera, toggles, and
+  selection stay as they are.
 - `dispose()`: releases event listeners, worker clients, and runtime resources.
 
 When a component is selected, the controller renders live scale, rotation, and

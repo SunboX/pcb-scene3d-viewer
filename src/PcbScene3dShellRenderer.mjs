@@ -3,6 +3,7 @@ import { CircuitJsonBomBuilder } from 'circuitjson-toolkit/extensions'
 import { PcbScene3dCircuitJsonGeometry } from './PcbScene3dCircuitJsonGeometry.mjs'
 import { PcbScene3dCircuitJsonInput } from './PcbScene3dCircuitJsonInput.mjs'
 import { PcbScene3dText } from './PcbScene3dText.mjs'
+import { PcbScene3dTextBinding } from './PcbScene3dTextBinding.mjs'
 
 /**
  * Renders the interactive 3D scene shell.
@@ -32,30 +33,50 @@ export class PcbScene3dShellRenderer {
         const bomRows = summary.bomRows
 
         return (
-            '<section class="scene-3d"><header class="svg-panel__header"><h3>' +
+            '<section class="scene-3d"><header class="svg-panel__header"><h3' +
+            PcbScene3dTextBinding.attribute({ text: 'scene3d.title' }) +
+            '>' +
             PcbScene3dShellRenderer.#escapeHtml(t('scene3d.title')) +
             '</h3><p>' +
             widthMil +
             ' x ' +
             heightMil +
-            ' ' +
+            ' <span' +
+            PcbScene3dTextBinding.attribute({
+                text: 'scene3d.boardEnvelopeSuffix'
+            }) +
+            '>' +
             PcbScene3dShellRenderer.#escapeHtml(
                 t('scene3d.boardEnvelopeSuffix')
             ) +
-            '</p></header>' +
+            '</span></p></header>' +
             '<div class="scene-3d__toolbar" aria-label="' +
             PcbScene3dShellRenderer.#escapeHtml(t('scene3d.toolbarAria')) +
-            '">' +
-            '<button class="scene-3d__preset" type="button" data-scene-3d-preset="top">' +
+            '"' +
+            PcbScene3dTextBinding.attribute({
+                'aria-label': 'scene3d.toolbarAria'
+            }) +
+            '>' +
+            '<button class="scene-3d__preset" type="button" data-scene-3d-preset="top"' +
+            PcbScene3dTextBinding.attribute({ text: 'scene3d.top' }) +
+            '>' +
             PcbScene3dShellRenderer.#escapeHtml(t('scene3d.top')) +
             '</button>' +
-            '<button class="scene-3d__preset" type="button" data-scene-3d-preset="bottom">' +
+            '<button class="scene-3d__preset" type="button" data-scene-3d-preset="bottom"' +
+            PcbScene3dTextBinding.attribute({ text: 'scene3d.bottom' }) +
+            '>' +
             PcbScene3dShellRenderer.#escapeHtml(t('scene3d.bottom')) +
             '</button>' +
-            '<button class="scene-3d__preset" type="button" data-scene-3d-preset="isometric">' +
+            '<button class="scene-3d__preset" type="button" data-scene-3d-preset="isometric"' +
+            PcbScene3dTextBinding.attribute({ text: 'scene3d.isometric' }) +
+            '>' +
             PcbScene3dShellRenderer.#escapeHtml(t('scene3d.isometric')) +
             '</button>' +
-            '<button class="scene-3d__preset scene-3d__action" type="button" data-scene-3d-export="models-zip">' +
+            '<button class="scene-3d__preset scene-3d__action" type="button" data-scene-3d-export="models-zip"' +
+            PcbScene3dTextBinding.attribute({
+                text: 'scene3d.downloadModelsZip'
+            }) +
+            '>' +
             PcbScene3dShellRenderer.#escapeHtml(
                 t('scene3d.downloadModelsZip')
             ) +
@@ -66,17 +87,31 @@ export class PcbScene3dShellRenderer {
             PcbScene3dShellRenderer.#escapeHtml(
                 t('scene3d.interactiveViewAria')
             ) +
-            '">' +
+            '"' +
+            PcbScene3dTextBinding.attribute({
+                'aria-label': 'scene3d.interactiveViewAria'
+            }) +
+            '>' +
             '<div class="scene-3d__canvas-mount" data-scene-3d-viewport></div>' +
             '<div class="scene-3d__loading" data-scene-3d-loading aria-live="polite">' +
-            '<div class="scene-3d__loading-content"><div class="viewer-loading__pulse"></div><p>' +
+            '<div class="scene-3d__loading-content"><div class="viewer-loading__pulse"></div><p' +
+            PcbScene3dTextBinding.attribute({ text: 'scene3d.loading' }) +
+            '>' +
             PcbScene3dShellRenderer.#escapeHtml(t('scene3d.loading')) +
             '</p></div></div>' +
             '</div>' +
             '<aside class="scene-3d__controls" aria-label="' +
             PcbScene3dShellRenderer.#escapeHtml(t('scene3d.controlsAria')) +
-            '">' +
-            '<label class="scene-3d__toggle"><input type="checkbox"' +
+            '"' +
+            PcbScene3dTextBinding.attribute({
+                'aria-label': 'scene3d.controlsAria'
+            }) +
+            '>' +
+            '<label class="scene-3d__toggle"' +
+            PcbScene3dTextBinding.attribute({
+                text: 'scene3d.externalModels'
+            }) +
+            '><input type="checkbox"' +
             PcbScene3dShellRenderer.#checkedAttribute(
                 options,
                 'external-models',
@@ -85,7 +120,11 @@ export class PcbScene3dShellRenderer {
             ' data-scene-3d-toggle="external-models" />' +
             PcbScene3dShellRenderer.#escapeHtml(t('scene3d.externalModels')) +
             '</label>' +
-            '<label class="scene-3d__toggle"><input type="checkbox"' +
+            '<label class="scene-3d__toggle"' +
+            PcbScene3dTextBinding.attribute({
+                text: 'scene3d.fallbackBodies'
+            }) +
+            '><input type="checkbox"' +
             PcbScene3dShellRenderer.#checkedAttribute(
                 options,
                 'fallback-bodies',
@@ -94,7 +133,9 @@ export class PcbScene3dShellRenderer {
             ' data-scene-3d-toggle="fallback-bodies" />' +
             PcbScene3dShellRenderer.#escapeHtml(t('scene3d.fallbackBodies')) +
             '</label>' +
-            '<label class="scene-3d__toggle"><input type="checkbox"' +
+            '<label class="scene-3d__toggle"' +
+            PcbScene3dTextBinding.attribute({ text: 'scene3d.copperDetail' }) +
+            '><input type="checkbox"' +
             PcbScene3dShellRenderer.#checkedAttribute(options, 'copper', true) +
             ' data-scene-3d-toggle="copper" />' +
             PcbScene3dShellRenderer.#escapeHtml(t('scene3d.copperDetail')) +
@@ -108,24 +149,38 @@ export class PcbScene3dShellRenderer {
             '</p></section>' +
             '</aside>' +
             '</div>' +
-            '<div class="scene-3d__diagnostics" aria-live="polite">' +
+            '<div class="scene-3d__diagnostics" aria-live="polite"' +
+            PcbScene3dTextBinding.attribute({
+                text: 'scene3d.companionModelsHint'
+            }) +
+            '>' +
             PcbScene3dShellRenderer.#escapeHtml(
                 t('scene3d.companionModelsHint')
             ) +
             '</div>' +
-            '<dl class="scene-3d__stats"><div><dt>' +
+            '<dl class="scene-3d__stats"><div><dt' +
+            PcbScene3dTextBinding.attribute({ text: 'scene3d.footprint' }) +
+            '>' +
             PcbScene3dShellRenderer.#escapeHtml(t('scene3d.footprint')) +
             '</dt><dd>' +
             widthMil +
             ' x ' +
             heightMil +
-            ' mil</dd></div><div><dt>' +
+            ' mil</dd></div><div><dt' +
+            PcbScene3dTextBinding.attribute({ text: 'scene3d.placements' }) +
+            '>' +
             PcbScene3dShellRenderer.#escapeHtml(t('scene3d.placements')) +
             '</dt><dd>' +
             componentCount +
-            ' ' +
+            ' <span' +
+            PcbScene3dTextBinding.attribute({
+                text: 'scene3d.componentsSuffix'
+            }) +
+            '>' +
             PcbScene3dShellRenderer.#escapeHtml(t('scene3d.componentsSuffix')) +
-            '</dd></div><div><dt>' +
+            '</span></dd></div><div><dt' +
+            PcbScene3dTextBinding.attribute({ text: 'scene3d.bomGroups' }) +
+            '>' +
             PcbScene3dShellRenderer.#escapeHtml(t('scene3d.bomGroups')) +
             '</dt><dd>' +
             bomRows +

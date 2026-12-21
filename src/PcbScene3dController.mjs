@@ -1,13 +1,14 @@
 import { PcbModelArchiveExporter } from './PcbModelArchiveExporter.mjs'
 import { PcbScene3dAdjustmentControlBinder } from './PcbScene3dAdjustmentControlBinder.mjs'
 import { PcbScene3dCircuitJsonAdapter } from './PcbScene3dCircuitJsonAdapter.mjs'
+import { PcbScene3dDiagnosticsPanel } from './PcbScene3dDiagnosticsPanel.mjs'
 import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlacementDefaults.mjs'
-import { PcbScene3dInteractionHints } from './PcbScene3dInteractionHints.mjs'
 import { PcbScene3dRuntime } from './PcbScene3dRuntime.mjs'
 import { PcbScene3dSelectionInspectorRenderer } from './PcbScene3dSelectionInspectorRenderer.mjs'
 import { PcbScene3dSelectionIndexBuilder } from './PcbScene3dSelectionIndexBuilder.mjs'
 import { PcbScene3dSelectionVisibilityBinder } from './PcbScene3dSelectionVisibilityBinder.mjs'
 import { PcbScene3dText } from './PcbScene3dText.mjs'
+import { PcbScene3dTextBinding } from './PcbScene3dTextBinding.mjs'
 
 /**
  * Wires the 3D scene shell to a runtime implementation.
@@ -19,8 +20,8 @@ export class PcbScene3dController {
     #documentModel
     /** @type {HTMLElement | null} */
     #rootNode
-    /** @type {HTMLElement | null} */
-    #diagnosticsNode
+    /** @type {PcbScene3dDiagnosticsPanel} */
+    #diagnostics
     /** @type {HTMLElement | null} */
     #selectionNode
     /** @type {HTMLElement | null} */
@@ -88,9 +89,6 @@ export class PcbScene3dController {
             (typeof viewportNode.closest === 'function'
                 ? viewportNode.closest('.scene-3d')
                 : null)
-        this.#diagnosticsNode = this.#rootNode?.querySelector(
-            '.scene-3d__diagnostics'
-        )
         this.#selectionNode = this.#rootNode?.querySelector(
             '.scene-3d__selection'
         )
@@ -113,6 +111,10 @@ export class PcbScene3dController {
         this.#setLoadingVisible = options.setLoadingVisible || (() => {})
         this.#translate = PcbScene3dText.createTranslator(
             options.translate || null
+        )
+        this.#diagnostics = new PcbScene3dDiagnosticsPanel(
+            this.#rootNode?.querySelector('.scene-3d__diagnostics'),
+            this.#translate
         )
         this.#renderAdjustmentControlsInSelection =
             options.renderAdjustmentControlsInSelection !== false
@@ -219,11 +221,7 @@ export class PcbScene3dController {
                 this.#setLoadingVisible(false)
             })
         } catch (error) {
-            this.#setDiagnostics([
-                this.#translate('scene3d.startFailed') +
-                    ' ' +
-                    String(error?.message || error || 'Unknown error.')
-            ])
+            this.#diagnostics.showFailure('scene3d.startFailed', error)
             this.#setLoadingVisible(false)
         }
     }
@@ -271,6 +269,19 @@ export class PcbScene3dController {
     }
 
     /**
+     * Writes all texts of the view again after the host has changed the
+     * language of its translation lookup. Scene, camera, and settings stay.
+     * @returns {void}
+     */
+    refreshTexts() {
+        if (this.#isDisposed) return
+
+        PcbScene3dTextBinding.refresh(this.#rootNode, this.#translate)
+        this.#diagnostics.refresh()
+        this.#refreshSelection()
+    }
+
+    /**
      * Sets an external host for selected-component transform controls.
      * @param {HTMLElement | null} hostNode Sidebar or app-owned controls host.
      * @returns {void}
@@ -310,7 +321,7 @@ export class PcbScene3dController {
         this.#viewportNode = null
         this.#documentModel = null
         this.#rootNode = null
-        this.#diagnosticsNode = null
+        this.#diagnostics.dispose()
         this.#selectionNode = null
         this.#adjustmentHostNode = null
         this.#selectedComponentKey = ''
@@ -351,11 +362,7 @@ export class PcbScene3dController {
                 return
             }
 
-            this.#setDiagnostics([
-                this.#translate('scene3d.startFailed') +
-                    ' ' +
-                    String(error?.message || error || 'Unknown error.')
-            ])
+            this.#diagnostics.showFailure('scene3d.startFailed', error)
             this.#setLoadingVisible(false)
         }
     }
@@ -378,11 +385,7 @@ export class PcbScene3dController {
                 this.#setLoadingVisible(false)
             })
         } catch (error) {
-            this.#setDiagnostics([
-                this.#translate('scene3d.startFailed') +
-                    ' ' +
-                    String(error?.message || error || 'Unknown error.')
-            ])
+            this.#diagnostics.showFailure('scene3d.startFailed', error)
             this.#setLoadingVisible(false)
         }
     }
@@ -461,7 +464,7 @@ export class PcbScene3dController {
                 new PcbScene3dRuntime(viewport, description, hooks))
 
         this.#runtime = createRuntime(this.#viewportNode, renderModel, {
-            setDiagnostics: (messages) => this.#setDiagnostics(messages),
+            setDiagnostics: (messages) => this.#diagnostics.show(messages),
             setSelection: (selection) =>
                 this.#handleRuntimeSelection(selection),
             translate: this.#translate,
@@ -602,7 +605,7 @@ export class PcbScene3dController {
      */
     async #handleExportAction() {
         if (!this.#sceneDescription) {
-            this.#setDiagnostics([this.#translate('scene3d.stillPreparing')])
+            this.#diagnostics.showMessage('scene3d.stillPreparing')
             return
         }
 
@@ -627,9 +630,7 @@ export class PcbScene3dController {
                 : 0
 
             if (!exportedCount) {
-                this.#setDiagnostics([
-                    this.#translate('scene3d.noModelsForExport')
-                ])
+                this.#diagnostics.showMessage('scene3d.noModelsForExport')
                 return
             }
 
@@ -644,67 +645,18 @@ export class PcbScene3dController {
                 return
             }
 
-            const noun =
-                exportedCount === 1
-                    ? this.#translate('scene3d.modelFile')
-                    : this.#translate('scene3d.modelFiles')
-            const skippedSummary =
-                skippedCount > 0
-                    ? ' ' +
-                      this.#translate('scene3d.skipped') +
-                      ' ' +
-                      skippedCount +
-                      ' ' +
-                      this.#translate('scene3d.unresolved') +
-                      ' ' +
-                      (skippedCount === 1
-                          ? this.#translate('scene3d.entry')
-                          : this.#translate('scene3d.entries')) +
-                      '.'
-                    : ''
-            this.#setDiagnostics([
-                this.#translate('scene3d.downloaded') +
-                    ' ' +
-                    exportedCount +
-                    ' ' +
-                    noun +
-                    ' ' +
-                    this.#translate('scene3d.to') +
-                    ' ' +
-                    String(archiveResult.archiveName || 'model archive') +
-                    '.' +
-                    skippedSummary
-            ])
+            this.#diagnostics.showArchiveResult({
+                archiveName: archiveResult.archiveName,
+                exportedCount,
+                skippedCount
+            })
         } catch (error) {
             if (this.#isDisposed) {
                 return
             }
 
-            this.#setDiagnostics([
-                this.#translate('scene3d.exportFailed') +
-                    ' ' +
-                    String(error?.message || error || 'Unknown error.')
-            ])
+            this.#diagnostics.showFailure('scene3d.exportFailed', error)
         }
-    }
-
-    /**
-     * Renders diagnostic messages into the scene panel.
-     * @param {string[]} messages
-     * @returns {void}
-     */
-    #setDiagnostics(messages) {
-        if (!this.#diagnosticsNode) {
-            return
-        }
-
-        const list = Array.isArray(messages) ? messages.filter(Boolean) : []
-        this.#diagnosticsNode.textContent = list.length
-            ? list.join(' ')
-            : PcbScene3dInteractionHints.resolveDefaultMessage(
-                  globalThis.window,
-                  this.#translate
-              )
     }
 
     /**
