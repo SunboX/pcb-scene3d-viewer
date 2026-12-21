@@ -59,6 +59,7 @@ Components describe fallback package bodies and selection metadata:
     rotationDeg: 90,
     positionMil: { x: 0, y: 0, z: 90 },
     boardPositionMil: { x: 500, y: 500, z: 0 },
+    footprint: 'Package_SO:SOIC-8',
     pattern: 'SOIC-8',
     source: 'library',
     body: {
@@ -74,6 +75,13 @@ it directly below the designator and leaves the row out when it is missing or
 empty. The CircuitJSON adapter reads it from the source component: the display
 label first (`display_value`, `display_resistance`, `display_capacitance`,
 `display_inductance`, `display_max_resistance`), then the electrical fields.
+
+`footprint` is the optional footprint name that the inspector shows as pattern.
+A scene without the field falls back to `pattern`, and an empty `footprint`
+leaves the row out. The CircuitJSON adapter reads it from the placed KiCad
+footprint or from the source component (`footprint`, `footprint_name`). Its
+`pattern` holds the part type such as `simple_pin_header`, which names raw model
+archives and helps to tell connectors apart when their models are placed.
 
 ## External Placements
 

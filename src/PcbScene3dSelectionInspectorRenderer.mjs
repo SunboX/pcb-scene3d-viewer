@@ -99,7 +99,7 @@ export class PcbScene3dSelectionInspectorRenderer {
             ],
             [
                 options.translate('scene3d.pattern'),
-                String(component?.pattern || '')
+                String(component?.footprint ?? component?.pattern ?? '')
             ],
             [
                 options.translate('scene3d.source'),

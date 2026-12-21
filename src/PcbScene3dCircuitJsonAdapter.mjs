@@ -4,6 +4,7 @@ import {
 } from 'circuitjson-toolkit'
 import { CircuitJsonPcbHolePrimitiveModel } from 'circuitjson-toolkit/extensions'
 import { PcbScene3dCircuitJsonGeometry } from './PcbScene3dCircuitJsonGeometry.mjs'
+import { PcbScene3dCircuitJsonComponentFootprint } from './PcbScene3dCircuitJsonComponentFootprint.mjs'
 import { PcbScene3dCircuitJsonComponentValue } from './PcbScene3dCircuitJsonComponentValue.mjs'
 import { PcbScene3dCircuitJsonDrillDetail } from './PcbScene3dCircuitJsonDrillDetail.mjs'
 import { PcbScene3dCircuitJsonModelTransform } from './PcbScene3dCircuitJsonModelTransform.mjs'
@@ -277,6 +278,12 @@ export class PcbScene3dCircuitJsonAdapter {
                         y: center.y,
                         z: 0
                     },
+                    footprint: PcbScene3dCircuitJsonComponentFootprint.resolve(
+                        component,
+                        sourceComponent
+                    ),
+                    // The part type also tells connectors apart when their
+                    // models are placed, so it stays beside the footprint.
                     pattern: String(
                         sourceComponent?.ftype ||
                             sourceComponent?.name ||
