@@ -22,12 +22,17 @@ export class PcbScene3dCircuitJsonCopperPourBuilder {
     }
 
     /**
-     * Builds one copper pour primitive.
+     * Builds one copper pour primitive. Areas on inner layers have none.
      * @param {object} pour CircuitJSON copper pour element.
      * @param {number} pourIndex Source element index.
      * @returns {object | null}
      */
     static #buildPour(pour, pourIndex) {
+        // The scene shows the outer faces of a board, as it does for tracks.
+        if (PcbScene3dCircuitJsonLayer.isInner(pour?.layer)) {
+            return null
+        }
+
         const geometry =
             PcbScene3dCircuitJsonCopperPourBuilder.#buildGeometry(pour)
         if (!geometry) {

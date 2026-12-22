@@ -149,3 +149,29 @@ test('PcbScene3dCircuitJsonAdapter maps through-pad route tracks', () => {
     assert.equal(Math.round(track.x2), 118)
     assert.equal(Math.round(track.width), 10)
 })
+
+/** Verifies that only copper on the outer faces has a place in the scene. */
+test('PcbScene3dCircuitJsonAdapter leaves copper pours on inner layers out', () => {
+    const { detail } = PcbScene3dCircuitJsonAdapter.build([
+        createBoard(),
+        ...['top', 'inner1', 'inner2', 'bottom'].map((layer) => ({
+            type: 'pcb_copper_pour',
+            pcb_copper_pour_id: 'pour_' + layer,
+            shape: 'polygon',
+            layer,
+            points: [
+                { x: 0, y: 0 },
+                { x: 2, y: 0 },
+                { x: 2, y: 2 }
+            ]
+        }))
+    ])
+
+    assert.deepEqual(
+        detail.polygons.map(({ sourceId, layer }) => [sourceId, layer]),
+        [
+            ['pour_top', 'top'],
+            ['pour_bottom', 'bottom']
+        ]
+    )
+})
