@@ -1,3 +1,5 @@
+import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
+
 /**
  * Detects fallback bodies that should remain visible as companions for partial
  * external model placements.
@@ -11,11 +13,8 @@ export class PcbScene3dExternalCompanionFallback {
      * @returns {boolean}
      */
     static shouldKeepFallback(sceneDescription, component) {
-        const designator =
-            PcbScene3dExternalCompanionFallback.#normalizedDesignator(
-                component?.designator
-            )
-        if (!designator) {
+        const componentKey = PcbScene3dComponentKey.of(component)
+        if (!componentKey) {
             return false
         }
 
@@ -36,7 +35,7 @@ export class PcbScene3dExternalCompanionFallback {
         if (
             PcbScene3dExternalCompanionFallback.#hasCompleteEmbeddedPlacement(
                 externalPlacements,
-                designator
+                componentKey
             )
         ) {
             return false
@@ -44,9 +43,7 @@ export class PcbScene3dExternalCompanionFallback {
 
         return externalPlacements.some(
             (placement) =>
-                PcbScene3dExternalCompanionFallback.#normalizedDesignator(
-                    placement?.designator
-                ) === designator &&
+                PcbScene3dComponentKey.of(placement) === componentKey &&
                 PcbScene3dExternalCompanionFallback.#isPartialEmbeddedPlacement(
                     placement
                 )
@@ -206,15 +203,13 @@ export class PcbScene3dExternalCompanionFallback {
     /**
      * Checks whether the same component already has a complete embedded model.
      * @param {object[]} placements External model placements.
-     * @param {string} designator Normalized component designator.
+     * @param {string} componentKey Component key.
      * @returns {boolean}
      */
-    static #hasCompleteEmbeddedPlacement(placements, designator) {
+    static #hasCompleteEmbeddedPlacement(placements, componentKey) {
         return (Array.isArray(placements) ? placements : []).some(
             (placement) =>
-                PcbScene3dExternalCompanionFallback.#normalizedDesignator(
-                    placement?.designator
-                ) === designator &&
+                PcbScene3dComponentKey.of(placement) === componentKey &&
                 String(placement?.externalModel?.origin || '').toLowerCase() ===
                     'embedded' &&
                 PcbScene3dExternalCompanionFallback.#hasPositiveBounds(
@@ -234,14 +229,5 @@ export class PcbScene3dExternalCompanionFallback {
             Number(bounds?.depth || 0) > 0 &&
             Number(bounds?.height || 0) > 0
         )
-    }
-
-    /**
-     * Normalizes one designator for component/external placement matching.
-     * @param {unknown} designator Candidate designator.
-     * @returns {string}
-     */
-    static #normalizedDesignator(designator) {
-        return String(designator || '').trim()
     }
 }

@@ -1,3 +1,4 @@
+import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
 import { PcbScene3dExternalModelPadAnchoredBodyCandidate } from './PcbScene3dExternalModelPadAnchoredBodyCandidate.mjs'
 import { PcbScene3dExternalModelRepeatedOwnerPackageCenterRepair } from './PcbScene3dExternalModelRepeatedOwnerPackageCenterRepair.mjs'
 
@@ -300,14 +301,14 @@ export class PcbScene3dExternalModelRepeatedBoundsCenterRepair {
      * @returns {string}
      */
     static #groupKey(placement) {
-        const designator = String(placement?.designator || '').trim()
+        const componentKey = PcbScene3dComponentKey.of(placement)
         const model = placement?.externalModel || {}
-        if (!designator || !model) {
+        if (!componentKey || !model) {
             return ''
         }
 
         return [
-            designator,
+            componentKey,
             String(placement?.mountSide || '').toLowerCase(),
             PcbScene3dExternalModelRepeatedBoundsCenterRepair.#normalizeAngle(
                 placement?.rotationDeg
@@ -490,9 +491,9 @@ export class PcbScene3dExternalModelRepeatedBoundsCenterRepair {
      * @returns {object[]}
      */
     static #ownerModelBoundsPlacements(sceneDescription, placement) {
-        const designator = String(placement?.designator || '').trim()
+        const componentKey = PcbScene3dComponentKey.of(placement)
         if (
-            !designator ||
+            !componentKey ||
             !Array.isArray(sceneDescription?.externalPlacements)
         ) {
             return []
@@ -500,7 +501,7 @@ export class PcbScene3dExternalModelRepeatedBoundsCenterRepair {
 
         return sceneDescription.externalPlacements.filter(
             (candidate) =>
-                String(candidate?.designator || '').trim() === designator &&
+                PcbScene3dComponentKey.of(candidate) === componentKey &&
                 PcbScene3dExternalModelRepeatedBoundsCenterRepair.#isSamePlacementContext(
                     candidate,
                     placement
@@ -728,15 +729,15 @@ export class PcbScene3dExternalModelRepeatedBoundsCenterRepair {
      * @returns {object | null}
      */
     static #resolveComponent(sceneDescription, placement) {
-        const designator = String(placement?.designator || '').trim()
-        if (!designator || !Array.isArray(sceneDescription?.components)) {
+        const componentKey = PcbScene3dComponentKey.of(placement)
+        if (!componentKey || !Array.isArray(sceneDescription?.components)) {
             return null
         }
 
         return (
             sceneDescription.components.find(
                 (component) =>
-                    String(component?.designator || '').trim() === designator
+                    PcbScene3dComponentKey.of(component) === componentKey
             ) || null
         )
     }

@@ -1,3 +1,4 @@
+import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
 import { zipSync } from 'fflate'
 import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
 import { PcbAssemblyModelMeshLoader } from './PcbAssemblyModelMeshLoader.mjs'
@@ -126,33 +127,25 @@ export class PcbModelArchiveExporter {
         )
             ? sceneDescription.externalPlacements
             : []
-        const componentByDesignator = new Map()
-        const explicitDesignators = new Set()
-
-        components.forEach((component) => {
-            const designator = String(component?.designator || '').trim()
-            if (!designator) {
-                return
-            }
-
-            componentByDesignator.set(designator, component)
-        })
+        const componentByKey =
+            PcbModelArchiveExporter.#componentByKey(sceneDescription)
+        const explicitKeys = new Set()
 
         const collectedEntries = []
         explicitPlacements.forEach((placement) => {
-            const designator = String(placement?.designator || '').trim()
-            if (!designator || !placement?.externalModel) {
+            const componentKey = PcbScene3dComponentKey.of(placement)
+            if (!componentKey || !placement?.externalModel) {
                 return
             }
 
-            explicitDesignators.add(designator)
-            const component = componentByDesignator.get(designator) || null
+            explicitKeys.add(componentKey)
+            const component = componentByKey.get(componentKey) || null
             collectedEntries.push({
                 pattern: PcbModelArchiveExporter.#resolvePattern(
                     component,
                     placement
                 ),
-                designator,
+                designator: PcbModelArchiveExporter.#designator(placement),
                 model: placement.externalModel,
                 identityKey: PcbModelArchiveExporter.#resolveModelIdentity(
                     placement.externalModel
@@ -161,10 +154,10 @@ export class PcbModelArchiveExporter {
         })
 
         components.forEach((component) => {
-            const designator = String(component?.designator || '').trim()
+            const componentKey = PcbScene3dComponentKey.of(component)
             if (
-                !designator ||
-                explicitDesignators.has(designator) ||
+                !componentKey ||
+                explicitKeys.has(componentKey) ||
                 !component?.externalModel
             ) {
                 return
@@ -175,7 +168,7 @@ export class PcbModelArchiveExporter {
                     component,
                     null
                 ),
-                designator,
+                designator: PcbModelArchiveExporter.#designator(component),
                 model: component.externalModel,
                 identityKey: PcbModelArchiveExporter.#resolveModelIdentity(
                     component.externalModel
@@ -205,7 +198,7 @@ export class PcbModelArchiveExporter {
      * Builds generated STEP entries for authored multi-body components.
      * @param {{ components?: object[], externalPlacements?: object[], staticBodyPlacements?: object[] } | undefined} sceneDescription Scene data.
      * @param {((placement: object) => Promise<object | object[]> | object | object[]) | PcbAssemblyModelMeshLoader | undefined} modelMeshLoader Mesh loader override.
-     * @param {string[] | undefined} stitchedDesignators Optional designator filter.
+     * @param {string[] | undefined} stitchedDesignators Optional filter, by component key or designator.
      * @param {object | undefined} modelLoaderOptions Shared model loading policy.
      * @returns {Promise<{ entries: { pattern: string, designator: string, modelName: string, payloadText: string }[], skippedEntries: { designator: string, reason: string }[] }>}
      */
@@ -278,14 +271,14 @@ export class PcbModelArchiveExporter {
     }
 
     /**
-     * Collects component stack candidates keyed by designator.
+     * Collects component stack candidates by component.
      * @param {{ components?: object[], externalPlacements?: object[], staticBodyPlacements?: object[] } | undefined} sceneDescription Scene data.
-     * @param {string[] | undefined} stitchedDesignators Optional designator filter.
+     * @param {string[] | undefined} stitchedDesignators Optional filter, by component key or designator.
      * @returns {{ designator: string, pattern: string, externalPlacements: object[], staticBodyPlacements: object[] }[]}
      */
     static #collectStitchedCandidates(sceneDescription, stitchedDesignators) {
-        const componentByDesignator =
-            PcbModelArchiveExporter.#componentByDesignator(sceneDescription)
+        const componentByKey =
+            PcbModelArchiveExporter.#componentByKey(sceneDescription)
         const designatorSet =
             PcbModelArchiveExporter.#normalizedDesignatorSet(
                 stitchedDesignators
@@ -295,28 +288,26 @@ export class PcbModelArchiveExporter {
         PcbModelArchiveExporter.#array(
             sceneDescription?.staticBodyPlacements
         ).forEach((placement) => {
-            const designator = String(placement?.designator || '').trim()
-            if (!designator) {
+            if (!PcbScene3dComponentKey.of(placement)) {
                 return
             }
 
             PcbModelArchiveExporter.#stitchedGroup(
                 groups,
-                designator
+                placement
             ).staticBodyPlacements.push(placement)
         })
 
         PcbModelArchiveExporter.#array(sceneDescription?.externalPlacements)
             .filter((placement) => placement?.externalModel)
             .forEach((placement) => {
-                const designator = String(placement?.designator || '').trim()
-                if (!designator) {
+                if (!PcbScene3dComponentKey.of(placement)) {
                     return
                 }
 
                 PcbModelArchiveExporter.#stitchedGroup(
                     groups,
-                    designator
+                    placement
                 ).externalPlacements.push(placement)
             })
 
@@ -324,9 +315,9 @@ export class PcbModelArchiveExporter {
             .filter(
                 (group) =>
                     !designatorSet ||
-                    designatorSet.has(
-                        PcbModelArchiveExporter.#normalizeDesignator(
-                            group.designator
+                    [group.componentKey, group.designator].some((name) =>
+                        designatorSet.has(
+                            PcbModelArchiveExporter.#normalizeDesignator(name)
                         )
                     )
             )
@@ -336,7 +327,7 @@ export class PcbModelArchiveExporter {
             .map((group) => ({
                 ...group,
                 pattern: PcbModelArchiveExporter.#resolvePattern(
-                    componentByDesignator.get(group.designator) || null,
+                    componentByKey.get(group.componentKey) || null,
                     group.externalPlacements[0] || null
                 )
             }))
@@ -551,40 +542,54 @@ export class PcbModelArchiveExporter {
     }
 
     /**
-     * Gets or creates one stitched candidate group.
-     * @param {Map<string, { designator: string, externalPlacements: object[], staticBodyPlacements: object[] }>} groups Mutable groups.
-     * @param {string} designator Component designator.
-     * @returns {{ designator: string, externalPlacements: object[], staticBodyPlacements: object[] }}
+     * Gets or creates the stitched candidate group of one placement.
+     * @param {Map<string, { componentKey: string, designator: string, externalPlacements: object[], staticBodyPlacements: object[] }>} groups Mutable groups.
+     * @param {object} placement External placement or static body.
+     * @returns {{ componentKey: string, designator: string, externalPlacements: object[], staticBodyPlacements: object[] }}
      */
-    static #stitchedGroup(groups, designator) {
-        if (!groups.has(designator)) {
-            groups.set(designator, {
-                designator,
+    static #stitchedGroup(groups, placement) {
+        const componentKey = PcbScene3dComponentKey.of(placement)
+        if (!groups.has(componentKey)) {
+            groups.set(componentKey, {
+                componentKey,
+                designator: PcbModelArchiveExporter.#designator(placement),
                 externalPlacements: [],
                 staticBodyPlacements: []
             })
         }
 
-        return groups.get(designator)
+        return groups.get(componentKey)
     }
 
     /**
-     * Builds a designator lookup for scene components.
+     * Resolves the designator that names one scene entry in the archive.
+     * @param {object} entry Component, external placement or static body.
+     * @returns {string}
+     */
+    static #designator(entry) {
+        return (
+            String(entry?.designator || '').trim() ||
+            PcbScene3dComponentKey.of(entry)
+        )
+    }
+
+    /**
+     * Builds a lookup of scene components by their key.
      * @param {{ components?: object[] } | undefined} sceneDescription Scene data.
      * @returns {Map<string, object>}
      */
-    static #componentByDesignator(sceneDescription) {
-        const componentByDesignator = new Map()
+    static #componentByKey(sceneDescription) {
+        const componentByKey = new Map()
         PcbModelArchiveExporter.#array(sceneDescription?.components).forEach(
             (component) => {
-                const designator = String(component?.designator || '').trim()
-                if (designator) {
-                    componentByDesignator.set(designator, component)
+                const componentKey = PcbScene3dComponentKey.of(component)
+                if (componentKey) {
+                    componentByKey.set(componentKey, component)
                 }
             }
         )
 
-        return componentByDesignator
+        return componentByKey
     }
 
     /**

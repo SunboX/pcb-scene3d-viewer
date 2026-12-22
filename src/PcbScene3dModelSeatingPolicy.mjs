@@ -1,3 +1,4 @@
+import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
 import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlacementDefaults.mjs'
 
 /**
@@ -376,10 +377,10 @@ export class PcbScene3dModelSeatingPolicy {
      * @returns {boolean}
      */
     static #hasThroughHoleMountEvidence(sceneDescription, placement) {
-        const designator = String(placement?.designator || '').trim()
+        const componentKey = PcbScene3dComponentKey.of(placement)
         const component = PcbScene3dModelSeatingPolicy.#resolveComponent(
             sceneDescription,
-            designator
+            componentKey
         )
         const componentIndex = Number(component?.componentIndex)
         const pads =
@@ -389,7 +390,7 @@ export class PcbScene3dModelSeatingPolicy {
             if (
                 !PcbScene3dModelSeatingPolicy.#padMatchesPlacement(
                     pad,
-                    designator,
+                    componentKey,
                     componentIndex
                 )
             ) {
@@ -401,20 +402,20 @@ export class PcbScene3dModelSeatingPolicy {
     }
 
     /**
-     * Finds a scene component by designator.
+     * Finds a scene component by its key.
      * @param {object | null | undefined} sceneDescription Scene description.
-     * @param {string} designator Placement designator.
+     * @param {string} componentKey Component key of the placement.
      * @returns {object | null}
      */
-    static #resolveComponent(sceneDescription, designator) {
-        if (!designator || !Array.isArray(sceneDescription?.components)) {
+    static #resolveComponent(sceneDescription, componentKey) {
+        if (!componentKey || !Array.isArray(sceneDescription?.components)) {
             return null
         }
 
         return (
             sceneDescription.components.find(
                 (component) =>
-                    String(component?.designator || '').trim() === designator
+                    PcbScene3dComponentKey.of(component) === componentKey
             ) || null
         )
     }
@@ -437,11 +438,11 @@ export class PcbScene3dModelSeatingPolicy {
     /**
      * Checks whether one pad belongs to the current external placement.
      * @param {object} pad Pad record.
-     * @param {string} designator Placement designator.
+     * @param {string} componentKey Component key of the placement.
      * @param {number} componentIndex Placement component index.
      * @returns {boolean}
      */
-    static #padMatchesPlacement(pad, designator, componentIndex) {
+    static #padMatchesPlacement(pad, componentKey, componentIndex) {
         if (
             Number.isFinite(componentIndex) &&
             Number(pad?.componentIndex) === componentIndex
@@ -449,7 +450,7 @@ export class PcbScene3dModelSeatingPolicy {
             return true
         }
 
-        if (!designator) {
+        if (!componentKey) {
             return false
         }
 
@@ -459,7 +460,7 @@ export class PcbScene3dModelSeatingPolicy {
             pad?.componentDesignator,
             pad?.refdes,
             pad?.reference
-        ].some((value) => String(value || '').trim() === designator)
+        ].some((value) => String(value || '').trim() === componentKey)
     }
 
     /**

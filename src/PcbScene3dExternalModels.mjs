@@ -1,3 +1,4 @@
+import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
 import { PcbScene3dBoardAssemblyPresentation } from './PcbScene3dBoardAssemblyPresentation.mjs'
 import { PcbScene3dBoardAssemblyPlacement } from './PcbScene3dBoardAssemblyPlacement.mjs'
 import { PcbScene3dBoardAssemblyTransform } from './PcbScene3dBoardAssemblyTransform.mjs'
@@ -197,9 +198,9 @@ export class PcbScene3dExternalModels {
         )
             ? renderSceneDescription.externalPlacements
             : []
-        const explicitDesignators = new Set(
+        const explicitKeys = new Set(
             explicitPlacements
-                .map((placement) => String(placement?.designator || '').trim())
+                .map((placement) => PcbScene3dComponentKey.of(placement))
                 .filter(Boolean)
         )
         const fallbackPlacements = Array.isArray(
@@ -209,8 +210,8 @@ export class PcbScene3dExternalModels {
                   .filter(
                       (component) =>
                           component?.externalModel &&
-                          !explicitDesignators.has(
-                              String(component?.designator || '').trim()
+                          !explicitKeys.has(
+                              PcbScene3dComponentKey.of(component)
                           )
                   )
                   .map((component) =>
@@ -231,6 +232,9 @@ export class PcbScene3dExternalModels {
     static #buildFallbackPlacement(component) {
         return {
             designator: String(component?.designator || 'component'),
+            ...(component?.componentKey
+                ? { componentKey: component.componentKey }
+                : {}),
             mountSide: String(component?.mountSide || 'top'),
             rotationDeg: Number(component?.rotationDeg || 0),
             positionMil: {
@@ -370,9 +374,9 @@ export class PcbScene3dExternalModels {
         const wrapperGroup = mountRig.rootGroup
         const viewCompensationGroup = new THREE.Group()
         const adjustmentGroup = new THREE.Group()
-        const designator = String(placement?.designator || 'component')
+        const componentKey = PcbScene3dComponentKey.of(placement) || 'component'
         wrapperGroup.userData.scene3dSelection = {
-            designator,
+            designator: componentKey,
             sourceType: 'external-model'
         }
         const variantGroupKey = String(
@@ -382,7 +386,7 @@ export class PcbScene3dExternalModels {
             wrapperGroup.userData.scene3dVariantGroupKey = variantGroupKey
         }
         adjustmentGroup.userData.scene3dAdjustmentTarget = true
-        adjustmentGroup.userData.scene3dAdjustmentDesignator = designator
+        adjustmentGroup.userData.scene3dAdjustmentDesignator = componentKey
         adjustmentGroup.userData.scene3dAdjustmentBaseline =
             PcbScene3dExternalModels.#normalizeModelTransform(
                 placement?.modelTransform || {}

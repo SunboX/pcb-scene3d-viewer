@@ -1,3 +1,5 @@
+import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
+
 /**
  * Aligns owner-anchored connector model-bounds bodies to their owned contact
  * pad row when the embedded STEP origin is biased away from the solder tails.
@@ -591,15 +593,15 @@ export class PcbScene3dExternalModelOwnerAnchoredConnectorContactRowRepair {
      * @returns {object | null}
      */
     static #resolveComponent(sceneDescription, placement) {
-        const designator = String(placement?.designator || '').trim()
-        if (!designator || !Array.isArray(sceneDescription?.components)) {
+        const componentKey = PcbScene3dComponentKey.of(placement)
+        if (!componentKey || !Array.isArray(sceneDescription?.components)) {
             return null
         }
 
         return (
             sceneDescription.components.find(
                 (component) =>
-                    String(component?.designator || '').trim() === designator
+                    PcbScene3dComponentKey.of(component) === componentKey
             ) || null
         )
     }

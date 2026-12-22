@@ -75,7 +75,8 @@ Methods:
   component. With `{ center: true }` a component that was not selected yet also
   moves to the middle of the view, at the same direction and zoom. Passing the
   current selection again, or a pick reported by `onComponentSelectionChange`,
-  does not move the view.
+  does not move the view. The key is the designator, or the `componentKey` of the
+  scene entry where several components share a designator.
 - `refreshTexts()`: writes all texts of the view again. Call it after the
   language behind `translate` has changed. The scene, camera, toggles, and
   selection stay as they are.
@@ -268,11 +269,12 @@ Methods:
   shows the whole board.
 - `setToggle(toggleName, enabled)`: updates `external-models`,
   `fallback-bodies`, or `copper`.
-- `setSelectedDesignator(designator)`: updates highlighted component.
+- `setSelectedDesignator(designator)`: updates highlighted component. Pass the
+  `componentKey` for a component that shares its designator.
 - `centerSelectedComponent()`: moves the highlighted component to the middle of
   the view, at the same direction and zoom.
 - `setComponentAdjustment(designator, adjustment)`: applies a live,
-  model-local transform adjustment. `adjustment` uses `{ scale, rotationDeg,
+  model-local transform adjustment to the component with this key. `adjustment` uses `{ scale, rotationDeg,
 offsetMil }` with X/Y/Z objects in scene units.
 - `whenReady()`: resolves after initial runtime setup.
 - `dispose()`: releases renderer, controls, listeners, and DOM nodes.

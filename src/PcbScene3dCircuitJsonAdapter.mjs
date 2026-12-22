@@ -5,6 +5,7 @@ import {
 import { CircuitJsonPcbHolePrimitiveModel } from 'circuitjson-toolkit/extensions'
 import { PcbScene3dCircuitJsonGeometry } from './PcbScene3dCircuitJsonGeometry.mjs'
 import { PcbScene3dCircuitJsonComponentFootprint } from './PcbScene3dCircuitJsonComponentFootprint.mjs'
+import { PcbScene3dCircuitJsonComponentIdentity } from './PcbScene3dCircuitJsonComponentIdentity.mjs'
 import { PcbScene3dCircuitJsonComponentValue } from './PcbScene3dCircuitJsonComponentValue.mjs'
 import { PcbScene3dCircuitJsonDrillDetail } from './PcbScene3dCircuitJsonDrillDetail.mjs'
 import { PcbScene3dCircuitJsonModelTransform } from './PcbScene3dCircuitJsonModelTransform.mjs'
@@ -111,11 +112,14 @@ export class PcbScene3dCircuitJsonAdapter {
             index,
             resolvedOptions
         )
+        const componentNames =
+            PcbScene3dCircuitJsonComponentIdentity.names(index)
         const externalPlacements =
             PcbScene3dCircuitJsonAdapter.#buildExternalPlacements(
                 index,
                 board,
-                resolvedOptions
+                resolvedOptions,
+                componentNames
             )
         const externalPlacementByComponentId =
             PcbScene3dCircuitJsonAdapter.#externalPlacementByComponentId(
@@ -131,7 +135,8 @@ export class PcbScene3dCircuitJsonAdapter {
             index,
             board,
             externalPlacementByComponentId,
-            cadComponentByComponentId
+            cadComponentByComponentId,
+            componentNames
         )
 
         return {
@@ -208,13 +213,15 @@ export class PcbScene3dCircuitJsonAdapter {
      * @param {{ centerX: number, centerY: number, thicknessMil: number }} board Render board.
      * @param {Map<string, object>} externalPlacementByComponentId External placement metadata by PCB component ID.
      * @param {Map<string, object>} cadComponentByComponentId CAD metadata by PCB component ID.
+     * @param {Map<object, { key: string, reference: string }>} componentNames Component names by PCB component element.
      * @returns {object[]}
      */
     static #buildComponents(
         index,
         board,
         externalPlacementByComponentId,
-        cadComponentByComponentId
+        cadComponentByComponentId,
+        componentNames
     ) {
         return (index.elementsByType.get('pcb_component') || []).map(
             (component, componentIndex) => {
@@ -232,12 +239,12 @@ export class PcbScene3dCircuitJsonAdapter {
                         y: component?.y
                     }
                 )
-                const designator =
-                    PcbScene3dCircuitJsonAdapter.#componentDesignator(
-                        component,
-                        sourceComponent,
-                        componentIndex
-                    )
+                const identity = PcbScene3dCircuitJsonComponentIdentity.build(
+                    component,
+                    undefined,
+                    componentIndex,
+                    componentNames
+                )
                 const mountSide = PcbScene3dCircuitJsonAdapter.#layerSide(
                     component?.layer
                 )
@@ -262,7 +269,7 @@ export class PcbScene3dCircuitJsonAdapter {
                     Number(body?.sizeMil?.height || bodySize.height) / 2
 
                 return {
-                    designator,
+                    ...identity,
                     value: PcbScene3dCircuitJsonComponentValue.resolve(
                         sourceComponent
                     ),
@@ -350,9 +357,10 @@ export class PcbScene3dCircuitJsonAdapter {
      * @param {{ elementsByType: Map<string, object[]>, sourceComponentById: Map<string, object> }} index CircuitJSON index.
      * @param {{ centerX: number, centerY: number, thicknessMil: number }} board Render board.
      * @param {{ modelUrlResolver?: (url: string, context: object) => string | object | null | undefined }} options Adapter options.
+     * @param {Map<object, { key: string, reference: string }>} componentNames Component names by PCB component element.
      * @returns {object[]}
      */
-    static #buildExternalPlacements(index, board, options) {
+    static #buildExternalPlacements(index, board, options, componentNames) {
         const componentById = PcbScene3dCircuitJsonAdapter.#elementById(
             index,
             'pcb_component',
@@ -369,7 +377,8 @@ export class PcbScene3dCircuitJsonAdapter {
                     index,
                     board,
                     options,
-                    cadIndex
+                    cadIndex,
+                    componentNames
                 )
             })
             .filter(Boolean)
@@ -383,6 +392,7 @@ export class PcbScene3dCircuitJsonAdapter {
      * @param {{ centerX: number, centerY: number, thicknessMil: number }} board Render board.
      * @param {{ modelUrlResolver?: (url: string, context: object) => string | object | null | undefined }} options Adapter options.
      * @param {number} cadIndex CAD component index.
+     * @param {Map<object, { key: string, reference: string }>} componentNames Component names by PCB component element.
      * @returns {object | null}
      */
     static #buildExternalPlacement(
@@ -391,7 +401,8 @@ export class PcbScene3dCircuitJsonAdapter {
         index,
         board,
         options,
-        cadIndex
+        cadIndex,
+        componentNames
     ) {
         const sourceComponent = index.sourceComponentById.get(
             String(component?.source_component_id || '')
@@ -411,10 +422,11 @@ export class PcbScene3dCircuitJsonAdapter {
             component?.layer || cadComponent?.layer
         )
         return {
-            designator: PcbScene3dCircuitJsonAdapter.#componentDesignator(
-                component || cadComponent,
-                sourceComponent,
-                cadIndex
+            ...PcbScene3dCircuitJsonComponentIdentity.build(
+                component,
+                cadComponent,
+                cadIndex,
+                componentNames
             ),
             pcbComponentId: String(component?.pcb_component_id || ''),
             mountSide,
@@ -665,23 +677,6 @@ export class PcbScene3dCircuitJsonAdapter {
     static #fileNameFromUrl(sourceUrl) {
         const cleanUrl = String(sourceUrl || '').split(/[?#]/u)[0]
         return cleanUrl.split('/').filter(Boolean).pop() || 'model'
-    }
-
-    /**
-     * Resolves a display designator for one CircuitJSON component.
-     * @param {object} component PCB component element.
-     * @param {object | undefined} sourceComponent Source component element.
-     * @param {number} componentIndex Component index.
-     * @returns {string}
-     */
-    static #componentDesignator(component, sourceComponent, componentIndex) {
-        return String(
-            sourceComponent?.name ||
-                component?.name ||
-                component?.source_component_id ||
-                component?.pcb_component_id ||
-                `C${componentIndex + 1}`
-        )
     }
 
     /**

@@ -1,3 +1,5 @@
+import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
+
 /**
  * Builds lookup indexes for 3D scene selections.
  */
@@ -24,33 +26,31 @@ export class PcbScene3dSelectionIndexBuilder {
             : []
 
         components.forEach((component) => {
-            const designator = String(component?.designator || '').trim()
-            if (!designator) {
+            const componentKey = PcbScene3dComponentKey.of(component)
+            if (!componentKey) {
                 return
             }
 
-            index.set(designator, {
+            index.set(componentKey, {
                 component,
                 externalPlacement:
-                    index.get(designator)?.externalPlacement || null,
+                    index.get(componentKey)?.externalPlacement || null,
                 staticBodyPlacement:
-                    index.get(designator)?.staticBodyPlacement || null
+                    index.get(componentKey)?.staticBodyPlacement || null
             })
         })
 
         externalPlacements.forEach((externalPlacement) => {
-            const designator = String(
-                externalPlacement?.designator || ''
-            ).trim()
-            if (!designator) {
+            const componentKey = PcbScene3dComponentKey.of(externalPlacement)
+            if (!componentKey) {
                 return
             }
 
-            index.set(designator, {
-                component: index.get(designator)?.component || null,
+            index.set(componentKey, {
+                component: index.get(componentKey)?.component || null,
                 externalPlacement,
                 staticBodyPlacement:
-                    index.get(designator)?.staticBodyPlacement || null
+                    index.get(componentKey)?.staticBodyPlacement || null
             })
         })
 
@@ -76,12 +76,12 @@ export class PcbScene3dSelectionIndexBuilder {
 
     /**
      * Resolves the selectable key for one static body placement.
-     * @param {{ designator?: string, selectionKey?: string }} placement Static body placement.
+     * @param {{ componentKey?: string, designator?: string, selectionKey?: string }} placement Static body placement.
      * @returns {string}
      */
     static #resolveStaticBodySelectionKey(placement) {
         return String(
-            placement?.selectionKey || placement?.designator || ''
+            placement?.selectionKey || PcbScene3dComponentKey.of(placement)
         ).trim()
     }
 }

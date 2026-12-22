@@ -45,6 +45,25 @@ export class PcbScene3dSelectionInspectorRenderer {
     }
 
     /**
+     * Resolves the designator shown for one selected key. Components that
+     * share a designator are selected by a key nobody has to read.
+     * @param {string} selectedKey Selected key.
+     * @param {{ component?: any | null, externalPlacement?: any | null, staticBodyPlacement?: any | null } | null | undefined} selectionEntry Scene entries behind the key.
+     * @returns {string}
+     */
+    static displayDesignator(selectedKey, selectionEntry) {
+        const named = [
+            selectionEntry?.component,
+            selectionEntry?.externalPlacement
+        ].find((entry) => entry?.componentKey)
+        return String(
+            selectionEntry?.staticBodyPlacement?.designator ||
+                named?.designator ||
+                selectedKey
+        )
+    }
+
+    /**
      * Renders selected component details and optional editable transform controls.
      * @param {{ designator: string, hidden?: boolean, selection?: { sourceType?: string } | null, selectionEntry: { component: any | null, externalPlacement: any | null, staticBodyPlacement?: any | null }, adjustment: { scale: { x: number, y: number, z: number }, rotationDeg: { x: number, y: number, z: number }, offsetMil: { x: number, y: number, z: number } }, includeControls?: boolean, translate: (key: string) => string }} options Render options.
      * @returns {string}
@@ -55,7 +74,10 @@ export class PcbScene3dSelectionInspectorRenderer {
         const staticBodyPlacement =
             options.selectionEntry.staticBodyPlacement || null
         const displayDesignator =
-            staticBodyPlacement?.designator || options.designator
+            PcbScene3dSelectionInspectorRenderer.displayDesignator(
+                options.designator,
+                options.selectionEntry
+            )
         const hidden = options.hidden === true
         const fields = [
             [options.translate('scene3d.designator'), displayDesignator],

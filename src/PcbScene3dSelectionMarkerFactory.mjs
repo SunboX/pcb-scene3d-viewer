@@ -1,3 +1,5 @@
+import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
+
 /**
  * Builds flat board-surface markers for the currently selected component.
  */
@@ -26,11 +28,10 @@ export class PcbScene3dSelectionMarkerFactory {
             return null
         }
 
-        const component =
-            PcbScene3dSelectionMarkerFactory.#componentByDesignator(
-                sceneDescription,
-                designator
-            )
+        const component = PcbScene3dSelectionMarkerFactory.#componentByKey(
+            sceneDescription,
+            designator
+        )
         if (!component) {
             return null
         }
@@ -85,14 +86,14 @@ export class PcbScene3dSelectionMarkerFactory {
     }
 
     /**
-     * Finds one component by designator.
+     * Finds one component by its key.
      * @param {object} sceneDescription Normalized scene description.
-     * @param {string} designator Component designator.
+     * @param {string} componentKey Component key.
      * @returns {object | null}
      */
-    static #componentByDesignator(sceneDescription, designator) {
-        const selectedDesignator = String(designator || '').trim()
-        if (!selectedDesignator) {
+    static #componentByKey(sceneDescription, componentKey) {
+        const selectedKey = String(componentKey || '').trim()
+        if (!selectedKey) {
             return null
         }
 
@@ -102,8 +103,7 @@ export class PcbScene3dSelectionMarkerFactory {
                 : []
             ).find(
                 (component) =>
-                    String(component?.designator || '').trim() ===
-                    selectedDesignator
+                    PcbScene3dComponentKey.of(component) === selectedKey
             ) || null
         )
     }

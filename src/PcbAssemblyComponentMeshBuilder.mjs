@@ -1,3 +1,4 @@
+import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
 import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
 import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlacementDefaults.mjs'
 import { PcbScene3dFootprintBodyBuilder } from './PcbScene3dFootprintBodyBuilder.mjs'
@@ -175,12 +176,12 @@ export class PcbAssemblyComponentMeshBuilder {
             return []
         }
 
-        const externalDesignators = new Set(
+        const externalKeys = new Set(
             PcbAssemblyComponentMeshBuilder.#array(
                 sceneDescription?.externalPlacements
             )
                 .filter((placement) => placement?.externalModel)
-                .map((placement) => String(placement?.designator || '').trim())
+                .map((placement) => PcbScene3dComponentKey.of(placement))
                 .filter(Boolean)
         )
         const includeModels = options.includeModels !== false
@@ -191,7 +192,7 @@ export class PcbAssemblyComponentMeshBuilder {
             .filter((component) =>
                 PcbAssemblyComponentMeshBuilder.#shouldBuildFallbackBody(
                     component,
-                    externalDesignators,
+                    externalKeys,
                     includeModels
                 )
             )
@@ -302,15 +303,11 @@ export class PcbAssemblyComponentMeshBuilder {
     /**
      * Returns whether a procedural body should be emitted for one component.
      * @param {object} component Component scene entry.
-     * @param {Set<string>} externalDesignators Designators with external placements.
+     * @param {Set<string>} externalKeys Designators with external placements.
      * @param {boolean} includeModels Whether model export is enabled.
      * @returns {boolean}
      */
-    static #shouldBuildFallbackBody(
-        component,
-        externalDesignators,
-        includeModels
-    ) {
+    static #shouldBuildFallbackBody(component, externalKeys, includeModels) {
         if (!component || component.renderFallbackBody === false) {
             return false
         }
@@ -319,11 +316,11 @@ export class PcbAssemblyComponentMeshBuilder {
             return Boolean(component?.body?.sizeMil)
         }
 
-        const designator = String(component?.designator || '').trim()
+        const componentKey = PcbScene3dComponentKey.of(component)
         if (
             includeModels &&
             (component?.externalModel ||
-                (designator && externalDesignators.has(designator)))
+                (componentKey && externalKeys.has(componentKey)))
         ) {
             return false
         }
@@ -798,11 +795,11 @@ export class PcbAssemblyComponentMeshBuilder {
      * @returns {void}
      */
     static #appendMissingModelDiagnostics(sceneDescription, diagnostics) {
-        const placementDesignators = new Set(
+        const placementKeys = new Set(
             PcbAssemblyComponentMeshBuilder.#array(
                 sceneDescription?.externalPlacements
             )
-                .map((placement) => String(placement?.designator || '').trim())
+                .map((placement) => PcbScene3dComponentKey.of(placement))
                 .filter(Boolean)
         )
 
@@ -813,7 +810,7 @@ export class PcbAssemblyComponentMeshBuilder {
             if (
                 !designator ||
                 component?.externalModel ||
-                placementDesignators.has(designator)
+                placementKeys.has(PcbScene3dComponentKey.of(component))
             ) {
                 return
             }

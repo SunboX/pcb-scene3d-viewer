@@ -1,3 +1,5 @@
+import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
+
 /**
  * Detects single embedded connector bodies whose authored source origin lands
  * on one owned drilled pad instead of the footprint center.
@@ -46,15 +48,15 @@ export class PcbScene3dExternalModelPadAnchoredBodyCandidate {
      * @returns {object | null}
      */
     static #resolveComponent(sceneDescription, placement) {
-        const designator = String(placement?.designator || '').trim()
-        if (!designator || !Array.isArray(sceneDescription?.components)) {
+        const componentKey = PcbScene3dComponentKey.of(placement)
+        if (!componentKey || !Array.isArray(sceneDescription?.components)) {
             return null
         }
 
         return (
             sceneDescription.components.find(
                 (component) =>
-                    String(component?.designator || '').trim() === designator
+                    PcbScene3dComponentKey.of(component) === componentKey
             ) || null
         )
     }

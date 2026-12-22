@@ -70,6 +70,14 @@ Components describe fallback package bodies and selection metadata:
 }
 ```
 
+`componentKey` is optional and tells components apart that share a designator,
+such as logos or footprints without a number. External placements and static
+bodies of such a component state the same `componentKey`. Selection, highlight,
+transform adjustments, and the exchange of fallback bodies go by the key, the
+inspector shows the designator. Without the field the designator is the key. The
+CircuitJSON adapter writes the `pcb_component_id` into it where a designator is
+repeated.
+
 `value` is optional text such as `10k` or `100n`. The selection inspector shows
 it directly below the designator and leaves the row out when it is missing or
 empty. The CircuitJSON adapter reads it from the source component: the display

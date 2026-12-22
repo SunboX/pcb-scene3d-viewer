@@ -1,3 +1,5 @@
+import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
+
 /**
  * Centers repeated package model-bounds placements across separate owners.
  */
@@ -193,8 +195,8 @@ export class PcbScene3dExternalModelRepeatedOwnerPackageCenterRepair {
     static #packageRecords(sceneDescription, placements) {
         // Reuse ownership indexes across the sibling group, while rebuilding
         // them per application so edits to scene rows remain observable.
-        const componentsByDesignator =
-            PcbScene3dExternalModelRepeatedOwnerPackageCenterRepair.#componentsByDesignator(
+        const componentsByKey =
+            PcbScene3dExternalModelRepeatedOwnerPackageCenterRepair.#componentsByKey(
                 sceneDescription
             )
         const padsByComponent =
@@ -205,7 +207,7 @@ export class PcbScene3dExternalModelRepeatedOwnerPackageCenterRepair {
             .map((placement) => {
                 const component =
                     PcbScene3dExternalModelRepeatedOwnerPackageCenterRepair.#resolveComponent(
-                        componentsByDesignator,
+                        componentsByKey,
                         placement
                     )
                 const padCenter =
@@ -392,8 +394,8 @@ export class PcbScene3dExternalModelRepeatedOwnerPackageCenterRepair {
         }
 
         return (
-            String(recordPlacement?.designator || '') ===
-                String(renderedPlacement?.designator || '') &&
+            PcbScene3dComponentKey.of(recordPlacement) ===
+                PcbScene3dComponentKey.of(renderedPlacement) &&
             PcbScene3dExternalModelRepeatedOwnerPackageCenterRepair.#samePosition(
                 recordPlacement?.positionMil,
                 renderedPlacement?.positionMil
@@ -518,19 +520,19 @@ export class PcbScene3dExternalModelRepeatedOwnerPackageCenterRepair {
     }
 
     /**
-     * Indexes the first component for each normalized owner designator.
+     * Indexes the first component for each owner key.
      * @param {object | null | undefined} sceneDescription Scene description.
      * @returns {Map<string, object>}
      */
-    static #componentsByDesignator(sceneDescription) {
+    static #componentsByKey(sceneDescription) {
         const index = new Map()
         const components = Array.isArray(sceneDescription?.components)
             ? sceneDescription.components
             : []
         for (const component of components) {
-            const designator = String(component?.designator || '').trim()
-            if (designator && !index.has(designator)) {
-                index.set(designator, component)
+            const componentKey = PcbScene3dComponentKey.of(component)
+            if (componentKey && !index.has(componentKey)) {
+                index.set(componentKey, component)
             }
         }
         return index
@@ -538,13 +540,13 @@ export class PcbScene3dExternalModelRepeatedOwnerPackageCenterRepair {
 
     /**
      * Resolves the scene component for one placement.
-     * @param {Map<string, object>} componentsByDesignator Components indexed by owner.
+     * @param {Map<string, object>} componentsByKey Components indexed by owner.
      * @param {object | null | undefined} placement External placement.
      * @returns {object | null}
      */
-    static #resolveComponent(componentsByDesignator, placement) {
-        const designator = String(placement?.designator || '').trim()
-        return componentsByDesignator.get(designator) || null
+    static #resolveComponent(componentsByKey, placement) {
+        const componentKey = PcbScene3dComponentKey.of(placement)
+        return componentsByKey.get(componentKey) || null
     }
 
     /**

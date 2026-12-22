@@ -1,3 +1,4 @@
+import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
 import { PcbScene3dComponentAdjustment } from './PcbScene3dComponentAdjustment.mjs'
 import { PcbScene3dMountRig } from './PcbScene3dMountRig.mjs'
 import { PcbScene3dTransparentMeshSplitter } from './PcbScene3dTransparentMeshSplitter.mjs'
@@ -88,12 +89,14 @@ export class PcbScene3dStaticBodyFactory {
 
     /**
      * Resolves the selectable key for one static body placement.
-     * @param {{ designator?: string, selectionKey?: string }} placement Static body placement.
+     * @param {{ componentKey?: string, designator?: string, selectionKey?: string }} placement Static body placement.
      * @returns {string}
      */
     static resolveSelectionKey(placement) {
         return String(
-            placement?.selectionKey || placement?.designator || 'static-body'
+            placement?.selectionKey ||
+                PcbScene3dComponentKey.of(placement) ||
+                'static-body'
         ).trim()
     }
 
@@ -217,7 +220,7 @@ export class PcbScene3dStaticBodyFactory {
     /**
      * Builds the transform node used by live component adjustments.
      * @param {any} THREE Three.js namespace.
-     * @param {{ designator?: string, selectionKey?: string }} placement Static body placement.
+     * @param {{ componentKey?: string, designator?: string, selectionKey?: string }} placement Static body placement.
      * @returns {any}
      */
     static #buildAdjustmentGroup(THREE, placement) {

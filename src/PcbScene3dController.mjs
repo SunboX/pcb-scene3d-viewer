@@ -797,7 +797,11 @@ export class PcbScene3dController {
 
         this.#adjustmentHostNode.innerHTML =
             PcbScene3dSelectionInspectorRenderer.renderControlsPanel({
-                designator,
+                designator:
+                    PcbScene3dSelectionInspectorRenderer.displayDesignator(
+                        designator,
+                        selectionEntry
+                    ),
                 adjustment:
                     state?.adjustment ||
                     this.#resolveCurrentAdjustment(designator),

@@ -1,3 +1,4 @@
+import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
 import { PcbScene3dWorkProgress } from './PcbScene3dWorkProgress.mjs'
 import { PcbScene3dCameraGlide } from './PcbScene3dCameraGlide.mjs'
 import { PcbScene3dCameraRig } from './PcbScene3dCameraRig.mjs'
@@ -423,17 +424,15 @@ export class PcbScene3dRuntime {
                 fallbackBody.rootGroup.userData.scene3dFallbackExternalCompanion = true
             }
             fallbackBodiesGroup.add(fallbackBody.rootGroup)
+            const componentKey = PcbScene3dComponentKey.of(component)
             PcbScene3dFallbackVisibility.registerFallbackRoot(
                 this.#fallbackBodyRoots,
-                component?.designator,
+                componentKey,
                 fallbackBody.rootGroup
             )
-            this.#registerSelectionRoot(
-                component?.designator,
-                fallbackBody.rootGroup
-            )
+            this.#registerSelectionRoot(componentKey, fallbackBody.rootGroup)
             this.#componentAdjustmentRegistry.register(
-                component?.designator,
+                componentKey,
                 fallbackBody.adjustmentGroup
             )
         })
@@ -446,12 +445,14 @@ export class PcbScene3dRuntime {
                     staticBody.placement
                 )
             staticBodiesGroup.add(staticBody.rootGroup)
-            ;[staticBody.placement?.designator, selectionKey].forEach(
-                (designator) =>
-                    PcbScene3dFallbackVisibility.markDesignatorRepresented(
-                        this.#loadedExternalModelDesignators,
-                        designator
-                    )
+            ;[
+                PcbScene3dComponentKey.of(staticBody.placement),
+                selectionKey
+            ].forEach((designator) =>
+                PcbScene3dFallbackVisibility.markDesignatorRepresented(
+                    this.#loadedExternalModelDesignators,
+                    designator
+                )
             )
             this.#registerSelectionRoot(selectionKey, staticBody.rootGroup)
             this.#componentAdjustmentRegistry.register(
@@ -667,6 +668,7 @@ export class PcbScene3dRuntime {
                 )
             },
             onPlacementGroup: (placement, placementGroup) => {
+                const componentKey = PcbScene3dComponentKey.of(placement)
                 PcbScene3dExternalModels.applyViewCompensation(
                     placementGroup,
                     PcbScene3dRuntime.resolveViewScale(
@@ -674,15 +676,12 @@ export class PcbScene3dRuntime {
                         this.#sceneDescription
                     )
                 )
-                this.#registerSelectionRoot(
-                    placement?.designator,
-                    placementGroup
-                )
+                this.#registerSelectionRoot(componentKey, placementGroup)
                 PcbScene3dComponentAdjustment.findTargets(
                     placementGroup
                 ).forEach((target) => {
                     this.#componentAdjustmentRegistry.register(
-                        placement?.designator,
+                        componentKey,
                         target
                     )
                 })
@@ -699,7 +698,7 @@ export class PcbScene3dRuntime {
                 } else {
                     PcbScene3dFallbackVisibility.markExternalModelLoaded(
                         this.#loadedExternalModelDesignators,
-                        placement?.designator
+                        componentKey
                     )
                 }
                 this.#applyToggleVisibility()

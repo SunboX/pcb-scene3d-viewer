@@ -1,3 +1,4 @@
+import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
 import { PcbScene3dExternalModelCenteringPolicy } from './PcbScene3dExternalModelCenteringPolicy.mjs'
 import { PcbScene3dExternalModelDisplayOutlineTarget } from './PcbScene3dExternalModelDisplayOutlineTarget.mjs'
 import { PcbScene3dExternalModelExactOwnerAnchor } from './PcbScene3dExternalModelExactOwnerAnchor.mjs'
@@ -193,15 +194,15 @@ export class PcbScene3dExternalModelPadFallbackCenterRepair {
      * @returns {object | null}
      */
     static #resolveComponent(sceneDescription, placement) {
-        const designator = String(placement?.designator || '').trim()
-        if (!designator || !Array.isArray(sceneDescription?.components)) {
+        const componentKey = PcbScene3dComponentKey.of(placement)
+        if (!componentKey || !Array.isArray(sceneDescription?.components)) {
             return null
         }
 
         return (
             sceneDescription.components.find(
                 (component) =>
-                    String(component?.designator || '').trim() === designator
+                    PcbScene3dComponentKey.of(component) === componentKey
             ) || null
         )
     }

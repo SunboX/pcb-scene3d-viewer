@@ -47,6 +47,10 @@ second quarter-turn when the imported assembly envelope proves that its depth
 and height axes are already exchanged. See the
 [1.3.3 release notes](docs/release-notes-v1.3.3.md).
 
+Version 1.3.18 tells components apart that share a designator: only the picked one
+is highlighted, inspected, and exported. See the
+[1.3.18 release notes](docs/release-notes-v1.3.18.md).
+
 Version 1.3.17 lets the host write all texts of a mounted view again after a
 change of the language, without a new scene. See the
 [1.3.17 release notes](docs/release-notes-v1.3.17.md).
@@ -199,6 +203,7 @@ const controller = new PcbScene3dController(viewportNode, document)
 - [CircuitJSON usage](docs/circuitjson.md)
 - [1.3.5 release notes](docs/release-notes-v1.3.5.md)
 - [1.3.6 release notes](docs/release-notes-v1.3.6.md)
+- [1.3.18 release notes](docs/release-notes-v1.3.18.md)
 - [1.3.17 release notes](docs/release-notes-v1.3.17.md)
 - [1.3.16 release notes](docs/release-notes-v1.3.16.md)
 - [1.3.15 release notes](docs/release-notes-v1.3.15.md)

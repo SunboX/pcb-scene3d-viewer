@@ -1,3 +1,4 @@
+import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
 import { PcbScene3dBodyColor } from './PcbScene3dBodyColor.mjs'
 import { PcbScene3dComponentAdjustment } from './PcbScene3dComponentAdjustment.mjs'
 import { PcbScene3dFootprintBodyBuilder } from './PcbScene3dFootprintBodyBuilder.mjs'
@@ -34,7 +35,7 @@ export class PcbScene3dFallbackBodyFactory {
             )
 
         mountRig.rootGroup.userData.scene3dSelection = {
-            designator: String(component?.designator || 'component'),
+            designator: PcbScene3dComponentKey.of(component) || 'component',
             sourceType: 'component'
         }
         adjustmentGroup.add(mesh)
@@ -136,9 +137,8 @@ export class PcbScene3dFallbackBodyFactory {
     static #buildAdjustmentGroup(THREE, component) {
         const adjustmentGroup = new THREE.Group()
         adjustmentGroup.userData.scene3dAdjustmentTarget = true
-        adjustmentGroup.userData.scene3dAdjustmentDesignator = String(
-            component?.designator || 'component'
-        )
+        adjustmentGroup.userData.scene3dAdjustmentDesignator =
+            PcbScene3dComponentKey.of(component) || 'component'
         adjustmentGroup.userData.scene3dAdjustmentBaseline =
             PcbScene3dComponentAdjustment.neutral()
         return adjustmentGroup
