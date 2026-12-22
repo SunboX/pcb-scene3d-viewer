@@ -1,5 +1,6 @@
 import { CircuitJsonUnits } from 'circuitjson-toolkit'
 import { PcbScene3dCircuitJsonLayer } from './PcbScene3dCircuitJsonLayer.mjs'
+import { PcbScene3dCircuitJsonRowConventions } from './PcbScene3dCircuitJsonRowConventions.mjs'
 import { PcbScene3dCircuitJsonSourceLayer } from './PcbScene3dCircuitJsonSourceLayer.mjs'
 
 const CIRCLE_SEGMENTS = 32
@@ -311,7 +312,13 @@ export class PcbScene3dCircuitJsonDocumentationArtworkBuilder {
                         )
                     if (path?.fill === true && fillPoints.length >= 3) {
                         target.fills.push({ sourceId, points: fillPoints })
-                        return
+                        if (
+                            !PcbScene3dCircuitJsonRowConventions.hasFillOutline(
+                                path
+                            )
+                        ) {
+                            return
+                        }
                     }
                     for (let index = 0; index < route.length - 1; index += 1) {
                         const start = route[index]
@@ -367,7 +374,9 @@ export class PcbScene3dCircuitJsonDocumentationArtworkBuilder {
 
         if (element?.fill === true) {
             target.fills.push({ sourceId, points })
-            return
+            if (!PcbScene3dCircuitJsonRowConventions.hasFillOutline(element)) {
+                return
+            }
         }
 
         for (let index = 0; index < points.length; index += 1) {

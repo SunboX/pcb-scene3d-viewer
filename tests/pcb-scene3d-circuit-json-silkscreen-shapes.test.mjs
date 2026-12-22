@@ -397,7 +397,14 @@ test('PcbScene3dCircuitJsonAdapter restores source-identified filled silkscreen 
         { x: 50, y: 100 }
     ])
     assert.equal(defaultScene.detail.silkscreen.top.tracks.length, 0)
-    assert.equal(defaultScene.detail.silkscreen.bottom.tracks.length, 0)
+    // A line around an area makes the shape larger by half its width.
+    assert.deepEqual(
+        defaultScene.detail.silkscreen.bottom.tracks.map((track) => [
+            track.sourceId,
+            Math.round(track.width * 1000) / 1000
+        ]),
+        Array(3).fill(['owned_silk_fill', 4.724])
+    )
     assert.equal(
         notesScene.detail.silkscreen.top.fills.filter(
             (fill) => fill.sourceId === 'board_silk_fill'
@@ -514,7 +521,7 @@ test('PcbScene3dCircuitJsonAdapter restores source-identified note silk primitiv
     )
 
     assert.equal(defaultLineTracks.length, 1)
-    assert.equal(defaultRectTracks.length, 0)
+    assert.equal(defaultRectTracks.length, 4)
     assert.equal(defaultRectFills.length, 1)
     assert.equal(defaultRectFills[0].points.length, 4)
     assert.equal(defaultScene.detail.silkscreen.top.texts.length, 0)
@@ -567,6 +574,61 @@ test('PcbScene3dCircuitJsonAdapter restores source-identified note silk primitiv
         ),
         true
     )
+})
+
+test('PcbScene3dCircuitJsonAdapter draws a line around filled silkscreen only where a row states one', () => {
+    const fields = [
+        [{ fill: true, stroke_width: 0.254 }, 3],
+        [{ fill: true, stroke_width: 0.254, has_stroke: false }, 0],
+        [{ fill: true, stroke_width: 0.254, is_filled: true }, 0],
+        [
+            {
+                fill: true,
+                stroke_width: 0.254,
+                is_filled: true,
+                has_stroke: true
+            },
+            3
+        ],
+        [{ fill: true, stroke_width: 0 }, 0],
+        [{ fill: true }, 0]
+    ]
+    const route = [
+        { x: 0, y: 0 },
+        { x: 2.54, y: 0 },
+        { x: 1.27, y: 2.54 },
+        { x: 0, y: 0 }
+    ]
+
+    for (const type of ['pcb_silkscreen_path', 'pcb_note_path']) {
+        for (const [stated, count] of fields) {
+            const { top } = PcbScene3dCircuitJsonAdapter.build([
+                {
+                    type: 'pcb_board',
+                    pcb_board_id: 'board_1',
+                    center: { x: 0, y: 0 },
+                    width: 20,
+                    height: 10
+                },
+                {
+                    type,
+                    [type + '_id']: 'fill',
+                    layer: 'top',
+                    source_layer: 'F.SilkS',
+                    route,
+                    ...stated
+                }
+            ]).detail.silkscreen
+
+            assert.equal(top.fills.length, 1)
+            assert.equal(
+                top.tracks.length,
+                count,
+                type + JSON.stringify(stated)
+            )
+            assert.ok(top.tracks.every(({ width }) => width === 10))
+        }
+    }
 })
 
 test('PcbScene3dCircuitJsonAdapter maps courtyard artwork only when notes are enabled', () => {

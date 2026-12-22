@@ -74,4 +74,20 @@ export class PcbScene3dCircuitJsonRowConventions {
             text?.mirrored
         return typeof stated === 'boolean' ? stated : side === 'bottom'
     }
+
+    /**
+     * Tells whether a filled shape has a line around it. The middle of that
+     * line follows the edge, so the shape reaches half a line further out.
+     * Only a stated width counts. CircuitJSON gives every shape a width, so
+     * one that is filled in its terms (`is_filled`) has to state the line too.
+     * @param {object | null | undefined} shape Filled CircuitJSON element.
+     * @returns {boolean}
+     */
+    static hasFillOutline(shape) {
+        const hasStroke = shape?.has_stroke ?? shape?.is_filled !== true
+        return (
+            hasStroke === true &&
+            Number(shape?.stroke_width ?? shape?.strokeWidth) > 0
+        )
+    }
 }

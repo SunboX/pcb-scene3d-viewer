@@ -158,7 +158,9 @@ export class PcbScene3dCircuitJsonSilkscreenBuilder {
                 sourceId,
                 points: fillPoints
             })
-            return
+            if (!PcbScene3dCircuitJsonRowConventions.hasFillOutline(path)) {
+                return
+            }
         }
 
         const width =
