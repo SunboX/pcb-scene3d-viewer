@@ -1,6 +1,7 @@
 import { PcbScene3dDescriptorSafeRecord } from './PcbScene3dDescriptorSafeRecord.mjs'
 import { PcbScene3dModelContent } from './PcbScene3dModelContent.mjs'
 import { PcbScene3dModelIdentity } from './PcbScene3dModelIdentity.mjs'
+import { PcbScene3dModelMaterialFiles } from './PcbScene3dModelMaterialFiles.mjs'
 
 /**
  * Builds one self-contained raw model subtree for ZIP export.
@@ -74,7 +75,11 @@ export class PcbModelArchiveSourceBundle {
         for (const path of paths) {
             const archivePath = bundleDirectory + '/' + path
             if (Object.hasOwn(files, archivePath)) continue
-            const attached = byPath.get(path)
+            const attached =
+                byPath.get(path) ||
+                (format === 'obj'
+                    ? PcbScene3dModelMaterialFiles.find(model, path)
+                    : null)
             const resource = attached
                 ? {
                       ...PcbScene3dDescriptorSafeRecord.copy(attached),

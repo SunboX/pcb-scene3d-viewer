@@ -1,5 +1,6 @@
 import { PcbAssemblyColor } from './PcbAssemblyColor.mjs'
 import { PcbScene3dModelContent } from './PcbScene3dModelContent.mjs'
+import { PcbScene3dModelMaterialFiles } from './PcbScene3dModelMaterialFiles.mjs'
 
 const MM_TO_MIL = 1000 / 25.4
 
@@ -48,10 +49,9 @@ export class PcbAssemblyTextModelMeshParser {
             .split(/\r?\n/u)
             .forEach((line) => {
                 const trimmed = line.replace(/#.*/u, '').trim()
-                if (trimmed.startsWith('mtllib ')) {
-                    materialLibraries.push(
-                        ...trimmed.slice(7).trim().split(/\s+/u).filter(Boolean)
-                    )
+                const library = /^mtllib\s+(.+)$/u.exec(trimmed)
+                if (library) {
+                    materialLibraries.push(library[1])
                     return
                 }
 
@@ -267,18 +267,19 @@ export class PcbAssemblyTextModelMeshParser {
     /**
      * Reads and parses declared OBJ material libraries.
      * @param {object} model Model metadata.
-     * @param {string[]} materialLibraries Declared MTL file names.
+     * @param {string[]} materialLibraries Text of the `mtllib` statements.
      * @returns {Promise<Map<string, object>>}
      */
     static async #objMaterialColors(model, materialLibraries) {
         const materials = new Map()
-        for (const library of materialLibraries) {
-            const text = await PcbAssemblyTextModelMeshParser.#readResourceText(
-                library,
-                model
+        const files = new Set(
+            materialLibraries.flatMap((statement) =>
+                PcbScene3dModelMaterialFiles.forStatement(model, statement)
             )
+        )
+        for (const file of files) {
             PcbAssemblyTextModelMeshParser.#parseObjMaterialLibrary(
-                text,
+                await PcbAssemblyTextModelMeshParser.#readMaterialText(file),
                 materials
             )
         }
@@ -545,86 +546,21 @@ export class PcbAssemblyTextModelMeshParser {
     }
 
     /**
-     * Reads a sidecar resource as UTF-8 text.
-     * @param {string} uri Resource URI from the OBJ file.
-     * @param {object} model Model metadata.
-     * @returns {Promise<string | null>}
+     * Reads a material file as UTF-8 text. A model keeps its shape without its
+     * materials, so a file that cannot be read only costs the colors.
+     * @param {object} file Attached material file.
+     * @returns {Promise<string>}
      */
-    static async #readResourceText(uri, model) {
-        const normalizedUri = PcbAssemblyTextModelMeshParser.#normalizePath(uri)
-        const uriName = normalizedUri.split('/').pop()
-
-        for (const resource of PcbAssemblyTextModelMeshParser.#resources(
-            model
-        )) {
-            const names =
-                PcbAssemblyTextModelMeshParser.#resourceNames(resource)
-            if (
-                names.some(
-                    (name) =>
-                        name === normalizedUri ||
-                        name.endsWith('/' + normalizedUri) ||
-                        name.split('/').pop() === uriName
-                )
-            ) {
-                const bytes =
-                    await PcbAssemblyTextModelMeshParser.#readAnyBytes(resource)
-                if (bytes) {
-                    return new TextDecoder().decode(bytes)
-                }
-            }
+    static async #readMaterialText(file) {
+        try {
+            const bytes =
+                await PcbAssemblyTextModelMeshParser.#readAnyBytes(file)
+            return bytes
+                ? new TextDecoder().decode(bytes)
+                : await PcbScene3dModelContent.text(file, {}, 'MTL')
+        } catch {
+            return ''
         }
-
-        return null
-    }
-
-    /**
-     * Collects sidecar resource candidates from model metadata.
-     * @param {object} model Model metadata.
-     * @returns {object[]}
-     */
-    static #resources(model) {
-        const resources = []
-        ;[
-            model?.resources,
-            model?.relatedFiles,
-            model?.assets,
-            model?.files,
-            model?.externalBuffers,
-            model?.bufferFiles
-        ].forEach((value) => {
-            if (Array.isArray(value)) {
-                resources.push(...value)
-            } else if (value && typeof value === 'object') {
-                Object.entries(value).forEach(([name, entry]) => {
-                    resources.push(
-                        typeof entry === 'string'
-                            ? { name, payloadText: entry }
-                            : { name, ...(entry || {}) }
-                    )
-                })
-            }
-        })
-        return resources
-    }
-
-    /**
-     * Returns normalized resource names used for URI matching.
-     * @param {object} resource Resource metadata.
-     * @returns {string[]}
-     */
-    static #resourceNames(resource) {
-        return [
-            resource?.uri,
-            resource?.relativePath,
-            resource?.name,
-            resource?.file?.name,
-            resource?.sourceUrl
-        ]
-            .map((value) =>
-                PcbAssemblyTextModelMeshParser.#normalizePath(value)
-            )
-            .filter(Boolean)
     }
 
     /**
@@ -690,19 +626,6 @@ export class PcbAssemblyTextModelMeshParser {
      */
     static #modelName(model, fallback) {
         return String(model?.name || fallback || 'model')
-    }
-
-    /**
-     * Normalizes a path-like value for matching.
-     * @param {unknown} value Path candidate.
-     * @returns {string}
-     */
-    static #normalizePath(value) {
-        return String(value || '')
-            .split(/[?#]/u)[0]
-            .replace(/\\/gu, '/')
-            .replace(/^\/+/u, '')
-            .toLowerCase()
     }
 
     /**

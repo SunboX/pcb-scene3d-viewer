@@ -25,6 +25,8 @@ The test suite covers:
   their unit in the view;
 - colors of one made-up body as STEP, WRL, OBJ, GLTF, and 3MF model and as body of the
   board file, in the view and in exported GLB, WRL, and STEP files;
+- material files of OBJ models: folders, equal names, missing and unreadable files, and
+  raw model archives;
 - sizes of made-up VRML, OBJ, and STL bodies in the view, the assembly, and part
   archives, with every way to state their unit;
 - optional shell renderer and CSS contract;

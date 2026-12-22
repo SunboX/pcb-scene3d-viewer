@@ -162,7 +162,12 @@ CircuitJSON adapter works the scale of VRML files out, see
 [CircuitJSON usage](circuitjson.md).
 
 OBJ models can carry sidecar material libraries in `resources`, `relatedFiles`,
-`assets`, or similar metadata collections. OBJ diffuse, ambient, specular,
+`assets`, or similar metadata collections. The `mtllib` statement names the file from
+the folder of the model. A file with a path (`relativePath` or `source`) has to lie
+there, one without a path has to carry that name as `uri` or `name`. Names that lead out
+of the project and models without a folder take the file beside the model. Another case
+counts when only one file fits. Without its file a model keeps the default gray.
+OBJ diffuse, ambient, specular,
 shininess, alpha, and vertex colors are preserved in the parsed mesh metadata.
 WRL, OBJ, MTL, and 3MF files and body colors of a board state display colors (sRGB),
 GLTF and GLB files linear ones, and the STEP importer turns the display colors of STEP

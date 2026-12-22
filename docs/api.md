@@ -186,6 +186,17 @@ document assets. Referenced GLTF `buffers[].uri`, OBJ `mtllib`, and WRL
 when their safe project-relative path matches an indexed asset. Parent
 traversal, absolute paths, and URL schemes are never attached implicitly.
 
+### `PcbScene3dModelMaterialFiles`
+
+`attach(sceneDescription, sessionAssets)` returns the scene with the `.mtl` files of
+the session as `relatedFiles` of its OBJ models: of components, external placements,
+and the board assembly model. Hosts call it after they built or prepared a scene, since
+scene builders do not know the files. The model picks its own files when it is read.
+
+`forStatement(model, statement)` returns the attached files that one `mtllib` statement
+names, and `find(model, reference)` one of them or `null`. See
+[model formats](model-format.md) for the rules.
+
 ## Runtime
 
 ### `PcbScene3dVisibilityGraph`
