@@ -16,6 +16,8 @@ The test suite covers:
 - model ZIP archive export;
 - place, turn, and faces of made-up boards and models in the exported assembly,
   for scenes that count `y` up or down, compared with the view;
+- place, turn, and colors of the pictures on the faces of an exported board, and the
+  simple bodies a board file describes, beside the ones of the view;
 - VRML nodes, units of glTF files, and the syntax of STEP files;
 - sizes of made-up VRML, OBJ, and STL bodies in the view, the assembly, and part
   archives, with every way to state their unit;

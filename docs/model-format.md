@@ -220,6 +220,11 @@ SOT-style packages, pin headers, pushbuttons, testpoints, and TO-style
 through-hole packages. Testpoints and radial capacitors use round fallback
 bodies in both runtime rendering and assembly export.
 
+Bodies that a board file describes itself stand in `staticBodyPlacements`: extruded
+polygons, cylinders, cones, and spheres. The runtime, the assembly export, and stitched
+parts of model archives build them from `geometry`, `positionMil`, `mountSide`, and
+`rotationDeg`. A part with such a body gets no fallback body.
+
 Embedded STEP models can use:
 
 ```js

@@ -1,5 +1,6 @@
 export { SelfAdjustingComputation } from 'circuitjson-toolkit'
 export { PcbModelArchiveExporter } from './PcbModelArchiveExporter.mjs'
+export { PcbAssemblyBoardArtwork } from './PcbAssemblyBoardArtwork.mjs'
 export { PcbAssemblyBoardSubstrateBuilder } from './PcbAssemblyBoardSubstrateBuilder.mjs'
 export { PcbAssemblyExportCoordinateFrame } from './PcbAssemblyExportCoordinateFrame.mjs'
 export { PcbAssemblyGeometryBuildProgress } from './PcbAssemblyGeometryBuildProgress.mjs'

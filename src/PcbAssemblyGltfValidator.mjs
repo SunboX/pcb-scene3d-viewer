@@ -348,6 +348,26 @@ export class PcbAssemblyGltfValidator {
      * @returns {void}
      */
     static #validateTextures(gltf, issues) {
+        PcbAssemblyGltfValidator.#array(gltf?.images).forEach(
+            (image, index) => {
+                const mimeType =
+                    image?.mimeType ||
+                    /^data:([^;,]*)/iu.exec(String(image?.uri || ''))?.[1]
+                // A linked file without a stated type is for the reader to judge.
+                if (
+                    mimeType !== undefined &&
+                    !/^image\/(?:png|jpeg)$/iu.test(String(mimeType))
+                ) {
+                    issues.push(
+                        PcbAssemblyGltfValidator.#issue(
+                            'gltf_image_type_invalid',
+                            'Image ' + index + ' must be PNG or JPEG.'
+                        )
+                    )
+                }
+            }
+        )
+
         PcbAssemblyGltfValidator.#array(gltf?.textures).forEach(
             (texture, index) => {
                 if (

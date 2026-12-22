@@ -374,7 +374,10 @@ Options:
 
 - `name`: scene name.
 - `meshes`: export meshes with `vertices`, `faces`, optional RGB or RGBA
-  `color`, optional `opacity`, and optional board `texture` data URIs.
+  `color`, optional `opacity`, and optional board `texture`: `top` and `bottom`
+  as PNG or JPEG data URIs, and the `bounds` (`minX`, `minY`, `maxX`, `maxY` in
+  mesh coordinates) that both pictures cover. Without `bounds` they cover the
+  bounds of the mesh.
 - `format`: `gltf` or `glb`.
 - `binary`: optional boolean equivalent to `format: 'glb'`.
 - `includeSceneMetadata`: when `true`, emits a default camera and punctual light
@@ -385,6 +388,24 @@ Returns a GLTF JSON object for `gltf` and a `Uint8Array` for `glb`. RGBA colors
 or opacity values below `1` are emitted as blended GLTF materials. Mesh
 `vertexColors` are exported as `COLOR_0`, and mesh `material` metadata is
 preserved in material extras.
+
+glTF knows PNG and JPEG pictures only. The writer leaves out any other picture,
+such as SVG, because other programs could not load it, and that face keeps the color
+of the mesh. `PcbAssemblyGltfValidator` reports such pictures of other files as
+`gltf_image_type_invalid`. Faces with a picture have a white base color, so the
+picture keeps its own colors.
+
+### `PcbAssemblyBoardArtwork.apply(meshes, sceneDescription, pictures)`
+
+Attaches `pictures.top` and `pictures.bottom` to all board meshes that
+`PcbAssemblyGeometryBuilder.build()` made from the scene. Returns new mesh rows.
+
+`PcbAssemblyBoardArtwork.area(sceneDescription)` tells the area that both pictures
+have to cover, in mils and in the axes of the scene: `minX`, `minY`, `maxX`,
+`maxY`, `widthMil`, `heightMil`, and `yAxis`. It returns `null` for a scene without
+a board size. Both pictures are drawn as seen from the top, with the north of the
+board at their upper edge. The one of the bottom is seen through the board, so its
+texts are drawn mirrored and read the right way round on the exported board.
 
 ### `new PcbAssemblyModelMeshLoader(options?)`
 

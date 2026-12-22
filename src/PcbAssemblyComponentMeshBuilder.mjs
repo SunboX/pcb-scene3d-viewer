@@ -2,6 +2,7 @@ import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
 import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
 import { PcbAssemblyModelSeating } from './PcbAssemblyModelSeating.mjs'
 import { PcbAssemblySceneFrame } from './PcbAssemblySceneFrame.mjs'
+import { PcbAssemblyStaticBodyMeshBuilder } from './PcbAssemblyStaticBodyMeshBuilder.mjs'
 import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlacementDefaults.mjs'
 import { PcbScene3dFootprintBodyBuilder } from './PcbScene3dFootprintBodyBuilder.mjs'
 import { PcbScene3dModelPlacements } from './PcbScene3dModelPlacements.mjs'
@@ -14,7 +15,7 @@ const COMPONENT_COLOR = [0.55, 0.56, 0.58]
 export class PcbAssemblyComponentMeshBuilder {
     /**
      * Builds component meshes and component-model diagnostics.
-     * @param {{ components?: object[], externalPlacements?: object[] }} sceneDescription Prepared scene description.
+     * @param {{ components?: object[], externalPlacements?: object[], staticBodyPlacements?: object[] }} sceneDescription Prepared scene description.
      * @param {{ modelMeshLoader?: (placement: object) => Promise<object | object[]>, includeModels?: boolean, renderFallbackBodies?: boolean }} [options] Build options.
      * @param {{ advance?: (units: number, message: string, detail?: { stage?: string, completed?: number, total?: number }) => Promise<void> } | null} [progress] Progress tracker.
      * @returns {Promise<{ meshes: object[], diagnostics: object[] }>}
@@ -23,11 +24,13 @@ export class PcbAssemblyComponentMeshBuilder {
         const renderSceneDescription =
             PcbScene3dExternalPlacementDefaults.apply(sceneDescription)
         const diagnostics = []
-        const meshes =
-            PcbAssemblyComponentMeshBuilder.#buildFallbackComponentMeshes(
+        const meshes = [
+            ...PcbAssemblyComponentMeshBuilder.#buildFallbackComponentMeshes(
                 renderSceneDescription,
                 options
-            )
+            ),
+            ...PcbAssemblyStaticBodyMeshBuilder.build(renderSceneDescription)
+        ]
         const loader =
             typeof options.modelMeshLoader === 'function'
                 ? options.modelMeshLoader
@@ -223,6 +226,8 @@ export class PcbAssemblyComponentMeshBuilder {
                 .map((placement) => PcbScene3dComponentKey.of(placement))
                 .filter(Boolean)
         )
+        const staticKeys =
+            PcbAssemblyComponentMeshBuilder.#staticBodyKeys(sceneDescription)
         const includeModels = options.includeModels !== false
         const frame = PcbAssemblySceneFrame.resolve(sceneDescription)
 
@@ -233,6 +238,7 @@ export class PcbAssemblyComponentMeshBuilder {
                 PcbAssemblyComponentMeshBuilder.#shouldBuildFallbackBody(
                     component,
                     externalKeys,
+                    staticKeys,
                     includeModels
                 )
             )
@@ -344,10 +350,16 @@ export class PcbAssemblyComponentMeshBuilder {
      * Returns whether a procedural body should be emitted for one component.
      * @param {object} component Component scene entry.
      * @param {Set<string>} externalKeys Designators with external placements.
+     * @param {Set<string>} staticKeys Designators whose body the file describes.
      * @param {boolean} includeModels Whether model export is enabled.
      * @returns {boolean}
      */
-    static #shouldBuildFallbackBody(component, externalKeys, includeModels) {
+    static #shouldBuildFallbackBody(
+        component,
+        externalKeys,
+        staticKeys,
+        includeModels
+    ) {
         if (!component || component.renderFallbackBody === false) {
             return false
         }
@@ -357,6 +369,7 @@ export class PcbAssemblyComponentMeshBuilder {
         }
 
         const componentKey = PcbScene3dComponentKey.of(component)
+        if (componentKey && staticKeys.has(componentKey)) return false
         if (
             includeModels &&
             (component?.externalModel ||
@@ -366,6 +379,24 @@ export class PcbAssemblyComponentMeshBuilder {
         }
 
         return Boolean(component?.body?.sizeMil)
+    }
+
+    /**
+     * Collects the parts whose body the board file describes itself.
+     * @param {{ staticBodyPlacements?: object[] }} sceneDescription Prepared scene description.
+     * @returns {Set<string>}
+     */
+    static #staticBodyKeys(sceneDescription) {
+        return new Set(
+            PcbAssemblyComponentMeshBuilder.#array(
+                sceneDescription?.staticBodyPlacements
+            )
+                .filter((placement) =>
+                    PcbAssemblyStaticBodyMeshBuilder.isBuildable(placement)
+                )
+                .map((placement) => PcbScene3dComponentKey.of(placement))
+                .filter(Boolean)
+        )
     }
 
     /**
@@ -825,7 +856,7 @@ export class PcbAssemblyComponentMeshBuilder {
     }
 
     /**
-     * Adds diagnostics for components without resolved external models.
+     * Adds diagnostics for components without a model or a body of their own.
      * @param {{ components?: object[], externalPlacements?: object[] }} sceneDescription Scene description.
      * @param {object[]} diagnostics Mutable diagnostics list.
      * @returns {void}
@@ -838,6 +869,8 @@ export class PcbAssemblyComponentMeshBuilder {
                 .map((placement) => PcbScene3dComponentKey.of(placement))
                 .filter(Boolean)
         )
+        const staticKeys =
+            PcbAssemblyComponentMeshBuilder.#staticBodyKeys(sceneDescription)
 
         PcbAssemblyComponentMeshBuilder.#array(
             sceneDescription?.components
@@ -846,7 +879,8 @@ export class PcbAssemblyComponentMeshBuilder {
             if (
                 !designator ||
                 component?.externalModel ||
-                placementKeys.has(PcbScene3dComponentKey.of(component))
+                placementKeys.has(PcbScene3dComponentKey.of(component)) ||
+                staticKeys.has(PcbScene3dComponentKey.of(component))
             ) {
                 return
             }

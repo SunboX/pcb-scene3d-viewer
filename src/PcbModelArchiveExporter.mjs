@@ -3,12 +3,11 @@ import { zipSync } from 'fflate'
 import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
 import { PcbAssemblyModelMeshLoader } from './PcbAssemblyModelMeshLoader.mjs'
 import { PcbAssemblySceneFrame } from './PcbAssemblySceneFrame.mjs'
+import { PcbAssemblyStaticBodyMeshBuilder } from './PcbAssemblyStaticBodyMeshBuilder.mjs'
 import { PcbAssemblyStepWriter } from './PcbAssemblyStepWriter.mjs'
 import { PcbModelArchiveSourceBundle } from './PcbModelArchiveSourceBundle.mjs'
 import { PcbScene3dModelContent } from './PcbScene3dModelContent.mjs'
 import { PcbScene3dModelIdentity } from './PcbScene3dModelIdentity.mjs'
-
-const STATIC_BODY_COLOR = [0.5, 0.5, 0.5]
 
 /**
  * Builds browser-downloadable ZIP archives from resolved PCB component model
@@ -400,9 +399,10 @@ export class PcbModelArchiveExporter {
         const anchor = PcbModelArchiveExporter.#stitchedAnchor(candidate)
         const staticMeshes = candidate.staticBodyPlacements
             .map((placement) =>
-                PcbModelArchiveExporter.#staticBodyMesh(
-                    candidate.designator,
+                PcbAssemblyStaticBodyMeshBuilder.place(
                     placement,
+                    'static-' +
+                        PcbAssemblyMeshUtils.safeName(candidate.designator),
                     frame
                 )
             )
@@ -438,49 +438,6 @@ export class PcbModelArchiveExporter {
                 z: -anchor.z
             }
         )
-    }
-
-    /**
-     * Builds one mesh for an authored static carrier body.
-     * @param {string} designator Component designator.
-     * @param {object} placement Static body placement.
-     * @param {import('./PcbAssemblySceneFrame.mjs').SceneFrame} frame Scene frame.
-     * @returns {object | null}
-     */
-    static #staticBodyMesh(designator, placement, frame) {
-        const geometry = placement?.geometry || {}
-        const kind = String(geometry?.kind || '').toLowerCase()
-        const height = Number(geometry?.heightMil || 0)
-        if (!(height > 0)) {
-            return null
-        }
-
-        let mesh = null
-        if (kind === 'extruded-polygon') {
-            const points = PcbModelArchiveExporter.#array(
-                geometry.verticesMil
-            ).map((point) => [Number(point?.x || 0), Number(point?.y || 0)])
-            mesh = PcbAssemblyMeshUtils.prism(
-                'static-' + PcbAssemblyMeshUtils.safeName(designator),
-                points,
-                0,
-                height,
-                PcbModelArchiveExporter.#bodyColor(placement)
-            )
-        } else if (kind === 'cylinder') {
-            mesh = PcbAssemblyMeshUtils.cylinder(
-                'static-' + PcbAssemblyMeshUtils.safeName(designator),
-                {
-                    radius: Number(geometry?.radiusMil || 0),
-                    height,
-                    color: PcbModelArchiveExporter.#bodyColor(placement)
-                }
-            )
-        }
-
-        return mesh
-            ? PcbAssemblySceneFrame.placeSceneBody(mesh, placement, frame)
-            : null
     }
 
     /**
@@ -681,37 +638,6 @@ export class PcbModelArchiveExporter {
      */
     static #resolveModelIdentity(model) {
         return PcbScene3dModelIdentity.resolve(model)
-    }
-
-    /**
-     * Resolves a normalized RGB color for a static body mesh.
-     * @param {{ bodyColor?: object, geometry?: object }} placement Static body placement.
-     * @returns {number[]}
-     */
-    static #bodyColor(placement) {
-        const rgb =
-            placement?.bodyColor?.rgb || placement?.geometry?.bodyColor?.rgb
-        if (rgb) {
-            return [
-                PcbModelArchiveExporter.#colorChannel(rgb.red),
-                PcbModelArchiveExporter.#colorChannel(rgb.green),
-                PcbModelArchiveExporter.#colorChannel(rgb.blue)
-            ]
-        }
-
-        return STATIC_BODY_COLOR
-    }
-
-    /**
-     * Normalizes one 8-bit color channel to [0, 1].
-     * @param {number | undefined} channel Source channel.
-     * @returns {number}
-     */
-    static #colorChannel(channel) {
-        const value = Number(channel)
-        return Number.isFinite(value)
-            ? Math.min(1, Math.max(0, value / 255))
-            : 0.5
     }
 
     /**

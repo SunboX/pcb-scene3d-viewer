@@ -1,6 +1,7 @@
 import { PcbAssemblyExportCoordinateFrame } from './PcbAssemblyExportCoordinateFrame.mjs'
 import { PcbAssemblyGltfImageDataUri } from './PcbAssemblyGltfImageDataUri.mjs'
 import { PcbAssemblyGltfSceneCamera } from './PcbAssemblyGltfSceneCamera.mjs'
+import { PcbAssemblyGltfTextureMapping } from './PcbAssemblyGltfTextureMapping.mjs'
 import { PcbAssemblyPolygonTriangulator } from './PcbAssemblyPolygonTriangulator.mjs'
 
 const FLOAT_COMPONENT = 5126
@@ -102,9 +103,9 @@ export class PcbAssemblyGltfWriter {
             gltf.samplers = [
                 {
                     magFilter: 9729,
-                    minFilter: 9729,
-                    wrapS: 10497,
-                    wrapT: 10497
+                    minFilter: 9987,
+                    wrapS: 33071,
+                    wrapT: 33071
                 }
             ]
             gltf.images = state.images
@@ -257,7 +258,8 @@ export class PcbAssemblyGltfWriter {
             ),
             texture: {
                 top: String(mesh?.texture?.top || ''),
-                bottom: String(mesh?.texture?.bottom || '')
+                bottom: String(mesh?.texture?.bottom || ''),
+                bounds: mesh?.texture?.bounds || null
             },
             material: mesh?.material || null,
             vertexColors: Array.isArray(mesh?.vertexColors)
@@ -275,7 +277,8 @@ export class PcbAssemblyGltfWriter {
     static #buildPrimitives(state, mesh) {
         const vertices = Array.isArray(mesh?.vertices) ? mesh.vertices : []
         const faces = Array.isArray(mesh?.faces) ? mesh.faces : []
-        const bounds = PcbAssemblyGltfWriter.#meshBounds2d(vertices)
+        const pictures = PcbAssemblyGltfTextureMapping.pictures(mesh)
+        const bounds = PcbAssemblyGltfTextureMapping.bounds(mesh)
         const vertexColors = PcbAssemblyGltfWriter.#vertexColors(mesh)
         const groups = new Map()
 
@@ -285,14 +288,15 @@ export class PcbAssemblyGltfWriter {
                 indexes,
                 vertices
             )
-            const textureKind = PcbAssemblyGltfWriter.#faceTextureKind(
-                mesh,
-                indexes
+            const textureKind = PcbAssemblyGltfTextureMapping.faceKind(
+                pictures,
+                PcbAssemblyGltfWriter.#sourceFaceNormal(vertices, indexes)
             )
             const materialIndex = PcbAssemblyGltfWriter.#materialIndex(
                 state,
                 mesh,
-                textureKind
+                textureKind,
+                pictures[textureKind] || ''
             )
             const groupKey = String(materialIndex) + ':' + textureKind
             const group =
@@ -386,7 +390,7 @@ export class PcbAssemblyGltfWriter {
             group.positions.push(point[0], point[1], point[2])
             group.normals.push(normal[0], normal[1], normal[2])
             if (includeTexcoords) {
-                const uv = PcbAssemblyGltfWriter.#uvForVertex(
+                const uv = PcbAssemblyGltfTextureMapping.coordinates(
                     vertices[triangle[index]],
                     bounds
                 )
@@ -541,22 +545,22 @@ export class PcbAssemblyGltfWriter {
      * @param {object} state Writer state.
      * @param {object} mesh Source mesh.
      * @param {string} textureKind Texture kind.
+     * @param {string} textureUri Picture on the face, empty for none.
      * @returns {number}
      */
-    static #materialIndex(state, mesh, textureKind) {
-        const color = PcbAssemblyGltfWriter.#color(mesh?.color, mesh?.opacity)
-        const textureUri =
-            textureKind === 'top'
-                ? mesh?.texture?.top
-                : textureKind === 'bottom'
-                  ? mesh?.texture?.bottom
-                  : ''
+    static #materialIndex(state, mesh, textureKind, textureUri) {
+        const meshColor = PcbAssemblyGltfWriter.#color(
+            mesh?.color,
+            mesh?.opacity
+        )
+        // A viewer multiplies picture and color. The picture has its own.
+        const color = textureUri ? [1, 1, 1, meshColor[3]] : meshColor
         const key =
             color.join(',') +
             ':' +
             String(textureKind || 'solid') +
             ':' +
-            String(textureUri || '') +
+            textureUri +
             ':' +
             JSON.stringify(mesh?.material || null)
 
@@ -630,30 +634,6 @@ export class PcbAssemblyGltfWriter {
     }
 
     /**
-     * Resolves which texture, if any, applies to a face.
-     * @param {object} mesh Source mesh.
-     * @param {number[]} face Face vertex indexes.
-     * @returns {'top' | 'bottom' | 'solid'}
-     */
-    static #faceTextureKind(mesh, face) {
-        if (!mesh?.texture?.top && !mesh?.texture?.bottom) {
-            return 'solid'
-        }
-
-        const normal = PcbAssemblyGltfWriter.#sourceFaceNormal(
-            mesh?.vertices || [],
-            face
-        )
-        if (normal[2] > 0.5 && mesh?.texture?.top) {
-            return 'top'
-        }
-        if (normal[2] < -0.5 && mesh?.texture?.bottom) {
-            return 'bottom'
-        }
-        return 'solid'
-    }
-
-    /**
      * Computes a source-space face normal.
      * @param {number[][]} vertices Source vertices.
      * @param {number[]} face Face vertex indexes.
@@ -704,28 +684,6 @@ export class PcbAssemblyGltfWriter {
     }
 
     /**
-     * Computes XY bounds for texture coordinate generation.
-     * @param {number[][]} vertices Source vertices.
-     * @returns {{ minX: number, maxX: number, minY: number, maxY: number }}
-     */
-    static #meshBounds2d(vertices) {
-        return vertices.reduce(
-            (bounds, vertex) => ({
-                minX: Math.min(bounds.minX, Number(vertex?.[0] || 0)),
-                maxX: Math.max(bounds.maxX, Number(vertex?.[0] || 0)),
-                minY: Math.min(bounds.minY, Number(vertex?.[1] || 0)),
-                maxY: Math.max(bounds.maxY, Number(vertex?.[1] || 0))
-            }),
-            {
-                minX: Infinity,
-                maxX: -Infinity,
-                minY: Infinity,
-                maxY: -Infinity
-            }
-        )
-    }
-
-    /**
      * Computes exported scene bounds.
      * @param {object[]} meshes Source meshes.
      * @returns {{ min?: number[], max?: number[] }}
@@ -755,21 +713,6 @@ export class PcbAssemblyGltfWriter {
             return {}
         }
         return bounds
-    }
-
-    /**
-     * Builds a texture coordinate from a source vertex.
-     * @param {number[]} vertex Source vertex.
-     * @param {{ minX: number, maxX: number, minY: number, maxY: number }} bounds XY bounds.
-     * @returns {number[]}
-     */
-    static #uvForVertex(vertex, bounds) {
-        const width = Math.max(bounds.maxX - bounds.minX, 0.001)
-        const height = Math.max(bounds.maxY - bounds.minY, 0.001)
-        return [
-            (Number(vertex?.[0] || 0) - bounds.minX) / width,
-            1 - (Number(vertex?.[1] || 0) - bounds.minY) / height
-        ]
     }
 
     /**
