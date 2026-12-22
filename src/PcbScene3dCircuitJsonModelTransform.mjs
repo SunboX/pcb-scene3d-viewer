@@ -1,5 +1,9 @@
 import { CircuitJsonUnits } from 'circuitjson-toolkit'
 
+const VRML_FORMAT = 'wrl'
+const VRML_LIBRARY_UNIT_MM = 2.54
+const MM_TO_MIL = 1000 / 25.4
+
 /**
  * Normalizes CAD component model placement hints from CircuitJSON.
  */
@@ -7,16 +11,17 @@ export class PcbScene3dCircuitJsonModelTransform {
     /**
      * Builds optional model-local transforms.
      * @param {object} cadComponent CAD component element.
+     * @param {{ authoredFormat?: string, loadedFormat?: string }} [formats] Format the row refers to and format of the model that is loaded for it.
      * @returns {object | null}
      */
-    static build(cadComponent) {
+    static build(cadComponent, formats = {}) {
         const offset = cadComponent?.model_offset || cadComponent?.offset
         const rotation =
             cadComponent?.model_rotation || cadComponent?.model_rotation_deg
         const rawScale = cadComponent?.model_scale
-        const unitScale = PcbScene3dCircuitJsonModelTransform.#positiveFinite(
-            cadComponent?.model_unit_to_mm_scale_factor,
-            1
+        const unitScale = PcbScene3dCircuitJsonModelTransform.#unitScale(
+            cadComponent,
+            formats
         )
         const originPositionMil =
             PcbScene3dCircuitJsonModelTransform.#pointMmToMil(
@@ -122,9 +127,54 @@ export class PcbScene3dCircuitJsonModelTransform {
     }
 
     /**
+     * Resolves the factor between the loaded coordinates and scene mils. The
+     * loaders read every format but VRML as millimeters and convert it to mils.
+     * VRML files state no unit, so their plain numbers are converted here.
+     * @param {object} cadComponent CAD component element.
+     * @param {{ authoredFormat?: string, loadedFormat?: string }} formats Model formats.
+     * @returns {number}
+     */
+    static #unitScale(cadComponent, formats) {
+        const authored = PcbScene3dCircuitJsonModelTransform.#formatFamily(
+            formats?.authoredFormat
+        )
+        const loaded =
+            PcbScene3dCircuitJsonModelTransform.#formatFamily(
+                formats?.loadedFormat
+            ) || authored
+        const isVrml = loaded === VRML_FORMAT
+        // The stated unit belongs to the file the row refers to. A model of
+        // another format that stands in for it counts in its own unit, which
+        // for VRML files of part libraries is a tenth of an inch.
+        const unitMm =
+            loaded === authored
+                ? PcbScene3dCircuitJsonModelTransform.#positiveFinite(
+                      cadComponent?.model_unit_to_mm_scale_factor,
+                      1
+                  )
+                : isVrml
+                  ? VRML_LIBRARY_UNIT_MM
+                  : 1
+
+        return isVrml ? unitMm * MM_TO_MIL : unitMm
+    }
+
+    /**
+     * Resolves one name for formats that are known by several.
+     * @param {unknown} format Model format.
+     * @returns {string}
+     */
+    static #formatFamily(format) {
+        const name = String(format || '')
+            .trim()
+            .toLowerCase()
+        return { stp: 'step', vrml: VRML_FORMAT }[name] || name
+    }
+
+    /**
      * Normalizes model scale fields and unit scale.
      * @param {unknown} scale Scale metadata.
-     * @param {number} unitScale Unit-to-millimeter scale factor.
+     * @param {number} unitScale Factor from model units to scene units.
      * @returns {{ x: number, y: number, z: number }}
      */
     static #modelScale(scale, unitScale) {

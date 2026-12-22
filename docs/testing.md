@@ -14,6 +14,8 @@ The test suite covers:
 - external STEP/STP, WRL/VRML, STL, OBJ, GLTF/GLB, and 3MF live loading;
 - direct ESM and package-owned worker loading for the installed OCCT importer;
 - model ZIP archive export;
+- sizes of made-up VRML, OBJ, and STL bodies in the view, the assembly, and part
+  archives, with every way to state their unit;
 - optional shell renderer and CSS contract;
 - worker-client request routing.
 - canonical document/context/array parity and prepared-index reuse.

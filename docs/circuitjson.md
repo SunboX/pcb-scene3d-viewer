@@ -313,6 +313,14 @@ placement hints. The adapter maps `model_unit_to_mm_scale_factor`,
 model transforms, and maps `show_as_translucent_model` into export/display
 opacity metadata.
 
+`model_unit_to_mm_scale_factor` states the millimeters of one unit in the model
+file, and 1 without a value. This holds for VRML files too, which state no unit
+of their own: a file in tenths of an inch, as KiCad uses them, needs 2.54. The
+factor belongs to the file that the row names. When the resolver of the host
+delivers a file of another format in its place, such as a STEP model for a
+`model_wrl_url`, that file counts in its own unit; a VRML file in place of
+another format counts in tenths of an inch, as part libraries write them.
+
 Board outlines can be supplied as `pcb_board.outline`, using an array of points:
 
 ```js

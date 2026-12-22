@@ -127,6 +127,14 @@ instances:
 }
 ```
 
+VRML files state no unit. The viewer takes their coordinates as mils, so the
+builder of a scene has to state the unit in `modelTransform.scale`: a file in
+tenths of an inch, as KiCad and its libraries use them, needs a scale of 100.
+The viewer turns the other formats into mils itself: coordinates of OBJ, STL, GLB,
+and GLTF files count as millimeters, and STEP and 3MF files state their unit. The
+CircuitJSON adapter works the scale of VRML files out, see
+[CircuitJSON usage](circuitjson.md).
+
 OBJ models can carry sidecar material libraries in `resources`, `relatedFiles`,
 `assets`, or similar metadata collections. OBJ diffuse, ambient, specular,
 shininess, alpha, and vertex colors are preserved in the parsed mesh metadata.

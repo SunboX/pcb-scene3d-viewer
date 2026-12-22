@@ -407,16 +407,19 @@ export class PcbScene3dCircuitJsonAdapter {
         const sourceComponent = index.sourceComponentById.get(
             String(component?.source_component_id || '')
         )
+        const reference =
+            PcbScene3dCircuitJsonAdapter.#modelReference(cadComponent)
+        if (!reference) {
+            return null
+        }
         const externalModel = PcbScene3dCircuitJsonAdapter.#externalModel(
+            reference,
             cadComponent,
             component,
             sourceComponent,
             options,
             cadIndex
         )
-        if (!externalModel) {
-            return null
-        }
 
         const mountSide = PcbScene3dCircuitJsonAdapter.#layerSide(
             component?.layer || cadComponent?.layer
@@ -440,8 +443,13 @@ export class PcbScene3dCircuitJsonAdapter {
                 board,
                 mountSide
             ),
-            modelTransform:
-                PcbScene3dCircuitJsonModelTransform.build(cadComponent),
+            modelTransform: PcbScene3dCircuitJsonModelTransform.build(
+                cadComponent,
+                {
+                    authoredFormat: reference.format,
+                    loadedFormat: externalModel.format
+                }
+            ),
             ...PcbScene3dCircuitJsonModelTransform.displayMetadata(
                 cadComponent
             ),
@@ -496,33 +504,41 @@ export class PcbScene3dCircuitJsonAdapter {
     }
 
     /**
-     * Builds an external model metadata object.
+     * Resolves the model file a CAD component refers to.
      * @param {object} cadComponent CAD component element.
-     * @param {object | undefined} component PCB component element.
-     * @param {object | undefined} sourceComponent Source component element.
-     * @param {{ modelUrlResolver?: (url: string, context: object) => string | object | null | undefined }} options Adapter options.
-     * @param {number} cadIndex CAD component index.
-     * @returns {object | null}
+     * @returns {{ field: string, format: string, sourceUrl: string } | null}
      */
-    static #externalModel(
-        cadComponent,
-        component,
-        sourceComponent,
-        options,
-        cadIndex
-    ) {
+    static #modelReference(cadComponent) {
         const match = MODEL_URL_FIELDS.find(([field]) =>
             String(cadComponent?.[field] || '').trim()
         )
-        const reference = match
+        return match
             ? {
                   field: match[0],
                   format: match[1],
                   sourceUrl: String(cadComponent?.[match[0]] || '').trim()
               }
             : PcbScene3dCircuitJsonAdapter.#modelAssetReference(cadComponent)
-        if (!reference) return null
+    }
 
+    /**
+     * Builds an external model metadata object.
+     * @param {{ field: string, format: string, sourceUrl: string }} reference Model reference of the CAD component.
+     * @param {object} cadComponent CAD component element.
+     * @param {object | undefined} component PCB component element.
+     * @param {object | undefined} sourceComponent Source component element.
+     * @param {{ modelUrlResolver?: (url: string, context: object) => string | object | null | undefined }} options Adapter options.
+     * @param {number} cadIndex CAD component index.
+     * @returns {object}
+     */
+    static #externalModel(
+        reference,
+        cadComponent,
+        component,
+        sourceComponent,
+        options,
+        cadIndex
+    ) {
         const { field, format, sourceUrl } = reference
         const context = {
             format,
