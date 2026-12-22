@@ -161,6 +161,15 @@ function createFakeThree() {
         }
 
         /**
+         * Notes the turn; the bounds stay those of the unturned plane.
+         * @param {number} angle
+         * @returns {void}
+         */
+        rotateZ(angle) {
+            this.turn = angle
+        }
+
+        /**
          * @param {number} x
          * @param {number} y
          * @returns {void}
@@ -882,7 +891,7 @@ test('PcbScene3dSilkscreenFactory renders TrueType silkscreen as textured text',
         assert.equal(textMesh.position.x, 15)
         assert.equal(textMesh.position.y, 20)
         assert.ok(textMesh.position.z > 18)
-        assert.equal(textMesh.rotation.z, Math.PI / 2)
+        assert.equal(textMesh.geometry.turn, Math.PI / 2)
         assert.deepEqual(textMesh.material.options.map.image.__fillStyles, [
             '#2f6a2c'
         ])

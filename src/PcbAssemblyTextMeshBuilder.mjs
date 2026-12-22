@@ -132,8 +132,12 @@ export class PcbAssemblyTextMeshBuilder {
                 (em * OUTLINE_DIGIT_ADVANCE) /
                 PcbScene3dStrokeFont.measureLine('0', 1),
             thickness: em * (text.isBold ? OUTLINE_BOLD_STEM : OUTLINE_STEM),
-            hAlign: 'left',
-            vAlign: 'baseline',
+            hAlign: ['center', 'right'].includes(text.hAlign)
+                ? text.hAlign
+                : 'left',
+            vAlign: ['center', 'top'].includes(text.vAlign)
+                ? text.vAlign
+                : 'baseline',
             lineSpacing:
                 PcbAssemblyTextMeshBuilder.#glyphHeight(value, em) *
                 OUTLINE_LINE_HEIGHT,

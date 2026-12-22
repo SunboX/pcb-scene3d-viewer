@@ -11,6 +11,7 @@ import { PcbScene3dComponentPicker } from './PcbScene3dComponentPicker.mjs'
 import { PcbScene3dComponentPointer } from './PcbScene3dComponentPointer.mjs'
 import { PcbScene3dCompanionBasePlacementAdjuster } from './PcbScene3dCompanionBasePlacementAdjuster.mjs'
 import { PcbScene3dCopperFactory } from './PcbScene3dCopperFactory.mjs'
+import { PcbScene3dCopperOutlineTextFactory } from './PcbScene3dCopperOutlineTextFactory.mjs'
 import { PcbScene3dDetailCoordinateNormalizer } from './PcbScene3dDetailCoordinateNormalizer.mjs'
 import { PcbScene3dDeferredModelFinalizer } from './PcbScene3dDeferredModelFinalizer.mjs'
 import { PcbScene3dGeometryTransfer } from './PcbScene3dGeometryTransfer.mjs'
@@ -509,11 +510,12 @@ export class PcbScene3dRuntime {
             preset,
             this.#sceneDescription
         )
-        ;['silkscreen', 'paste', 'external-models'].forEach((groupName) =>
-            PcbScene3dExternalModels.applyViewCompensation(
-                this.#groups.get(groupName),
-                scale
-            )
+        ;['silkscreen', 'paste', 'copper', 'external-models'].forEach(
+            (groupName) =>
+                PcbScene3dExternalModels.applyViewCompensation(
+                    this.#groups.get(groupName),
+                    scale
+                )
         )
     }
     /**
@@ -630,6 +632,13 @@ export class PcbScene3dRuntime {
             this.#sceneDescription,
             this.#hooks.onProgress
         )
+        if (kind === 'copper' && !this.#isDisposed) {
+            const texts = await PcbScene3dCopperOutlineTextFactory.load(
+                this.#three,
+                this.#sceneDescription
+            )
+            if (texts.children.length) detailGroup.add(texts)
+        }
         if (this.#isDisposed) {
             PcbScene3dGeometryTransfer.dispose(detailGroup)
             return

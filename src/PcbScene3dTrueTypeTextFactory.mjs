@@ -1,7 +1,8 @@
+import { PcbScene3dOutlineTextAlignment } from './PcbScene3dOutlineTextAlignment.mjs'
 import { PcbScene3dMaterialFinish } from './PcbScene3dMaterialFinish.mjs'
 
 /**
- * Builds browser-font-backed text planes for Altium TrueType silkscreen labels.
+ * Builds browser-font-backed text planes for Altium TrueType labels.
  */
 export class PcbScene3dTrueTypeTextFactory {
     static #CANVAS_SCALE = 2
@@ -92,7 +93,7 @@ export class PcbScene3dTrueTypeTextFactory {
      * @param {object[]} texts
      * @param {number} z
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
-     * @param {{ materialColor?: number, invertedMaterialColor?: number, mirrorY?: boolean }} [options]
+     * @param {{ materialColor?: number, invertedMaterialColor?: number, mirrorY?: boolean, materialProperties?: { roughness?: number, metalness?: number } }} [options] `materialProperties` states the finish of letters that take part in the lighting.
      * @returns {any}
      */
     static buildGroup(THREE, texts, z, normalizeBoardPoint, options = {}) {
@@ -123,7 +124,7 @@ export class PcbScene3dTrueTypeTextFactory {
      * @param {object} text
      * @param {number} z
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
-     * @param {{ materialColor?: number, invertedMaterialColor?: number, mirrorY?: boolean }} options
+     * @param {{ materialColor?: number, invertedMaterialColor?: number, mirrorY?: boolean, materialProperties?: object }} options
      * @returns {any | null}
      */
     static #buildTextMesh(THREE, text, z, normalizeBoardPoint, options) {
@@ -153,11 +154,15 @@ export class PcbScene3dTrueTypeTextFactory {
             textureInfo.height,
             textureInfo.anchorX,
             textureInfo.anchorY,
-            Boolean(text?.mirrored)
+            text
         )
         const mesh = new THREE.Mesh(
             geometry,
-            PcbScene3dTrueTypeTextFactory.#buildMaterial(THREE, textureInfo)
+            PcbScene3dTrueTypeTextFactory.#buildMaterial(
+                THREE,
+                textureInfo,
+                options?.materialProperties
+            )
         )
         const position = PcbScene3dTrueTypeTextFactory.#normalizePoint(
             normalizeBoardPoint,
@@ -180,37 +185,50 @@ export class PcbScene3dTrueTypeTextFactory {
             }
         }
         mesh.position.set(position.x, position.y, z)
-        mesh.rotation.z = (Number(text?.rotation || 0) * Math.PI) / 180
 
         return mesh
     }
 
     /**
-     * Builds plane geometry anchored at the text insertion point.
+     * Builds plane geometry anchored at the text insertion point. The plane is
+     * turned itself and not its mesh, because the mesh is flipped for scenes
+     * that count `y` down. A flip after the turn keeps the angle of the text,
+     * a flip before it would reverse the angle.
      * @param {any} THREE
      * @param {number} width
      * @param {number} height
      * @param {number} anchorX
      * @param {number} anchorY
-     * @param {boolean} mirrored
+     * @param {object} text
      * @returns {any}
      */
-    static #buildPlaneGeometry(
-        THREE,
-        width,
-        height,
-        anchorX,
-        anchorY,
-        mirrored
-    ) {
+    static #buildPlaneGeometry(THREE, width, height, anchorX, anchorY, text) {
         const geometry = new THREE.PlaneGeometry(width, height)
 
         geometry.translate?.(width / 2 - anchorX, anchorY - height / 2, 0)
-        if (mirrored) {
+        if (text?.mirrored) {
             geometry.scale?.(-1, 1, 1)
+            PcbScene3dTrueTypeTextFactory.#reverseFaces(geometry)
         }
+        geometry.rotateZ?.((Number(text?.rotation || 0) * Math.PI) / 180)
 
         return geometry
+    }
+
+    /**
+     * Turns the faces of a mirrored plane back to the side of its normals, so
+     * that light falls on the letters and not on their back.
+     * @param {any} geometry
+     * @returns {void}
+     */
+    static #reverseFaces(geometry) {
+        const index = geometry.index?.array
+
+        for (let face = 0; face + 2 < (index?.length || 0); face += 3) {
+            const corner = index[face + 1]
+            index[face + 1] = index[face + 2]
+            index[face + 2] = corner
+        }
     }
 
     /**
@@ -259,6 +277,7 @@ export class PcbScene3dTrueTypeTextFactory {
         )
         PcbScene3dTrueTypeTextFactory.#drawText(
             canvas,
+            text,
             lines,
             font,
             paint,
@@ -587,7 +606,7 @@ export class PcbScene3dTrueTypeTextFactory {
      * @param {string[]} lines
      * @param {string} font
      * @param {number} fontSize
-     * @returns {{ width: number, height: number, ascent: number, descent: number, lineHeight: number }}
+     * @returns {{ width: number, lineWidths: number[], height: number, ascent: number, descent: number, lineHeight: number }}
      */
     static #measureLines(context, lines, font, fontSize) {
         context.font = font
@@ -609,8 +628,11 @@ export class PcbScene3dTrueTypeTextFactory {
             glyphHeight
         )
 
+        const lineWidths = measured.map((metric) => Number(metric.width))
+
         return {
-            width: Math.max(...measured.map((metric) => Number(metric.width))),
+            width: Math.max(...lineWidths),
+            lineWidths,
             height: glyphHeight + lineHeight * (lines.length - 1),
             ascent,
             descent,
@@ -646,8 +668,12 @@ export class PcbScene3dTrueTypeTextFactory {
                 height,
                 baselineX: padding,
                 baselineY: padding + Number(metrics.ascent || 0),
-                anchorX: padding,
-                anchorY: padding + Number(metrics.ascent || 0)
+                ...PcbScene3dOutlineTextAlignment.anchor(
+                    text,
+                    { width, height, margin: padding },
+                    padding,
+                    padding + Number(metrics.ascent || 0)
+                )
             }
         }
         const baselineX = PcbScene3dTrueTypeTextFactory.#authoredBaselineX(
@@ -668,8 +694,12 @@ export class PcbScene3dTrueTypeTextFactory {
             height,
             baselineX,
             baselineY,
-            anchorX: baselineX,
-            anchorY: baselineY
+            ...PcbScene3dOutlineTextAlignment.anchor(
+                text,
+                { width, height, margin: 0 },
+                baselineX,
+                baselineY
+            )
         }
     }
 
@@ -781,10 +811,11 @@ export class PcbScene3dTrueTypeTextFactory {
     /**
      * Draws text into one transparent canvas texture.
      * @param {HTMLCanvasElement} canvas
+     * @param {object} text
      * @param {string[]} lines
      * @param {string} font
      * @param {{ color: number, textColor: number, knockout: boolean }} paint
-     * @param {{ ascent: number, lineHeight: number }} metrics
+     * @param {{ width: number, lineWidths: number[], lineHeight: number }} metrics
      * @param {number} baselineX
      * @param {number} baselineY
      * @param {number} width
@@ -793,6 +824,7 @@ export class PcbScene3dTrueTypeTextFactory {
      */
     static #drawText(
         canvas,
+        text,
         lines,
         font,
         paint,
@@ -827,7 +859,12 @@ export class PcbScene3dTrueTypeTextFactory {
         lines.forEach((line, index) => {
             context.fillText(
                 line,
-                baselineX,
+                baselineX +
+                    PcbScene3dOutlineTextAlignment.indent(
+                        text,
+                        metrics.width,
+                        metrics.lineWidths[index]
+                    ),
                 baselineY + metrics.lineHeight * index
             )
         })
@@ -838,25 +875,28 @@ export class PcbScene3dTrueTypeTextFactory {
      * Builds a transparent glossy material for one text texture.
      * @param {any} THREE
      * @param {{ texture: any }} textureInfo
+     * @param {{ roughness?: number, metalness?: number }} [finish] Finish of a lit surface.
      * @returns {any}
      */
-    static #buildMaterial(THREE, textureInfo) {
-        const Material = THREE.MeshBasicMaterial || THREE.MeshStandardMaterial
+    static #buildMaterial(THREE, textureInfo, finish) {
+        const isLit = Boolean(finish && THREE.MeshStandardMaterial)
+        const Material =
+            (!isLit && THREE.MeshBasicMaterial) || THREE.MeshStandardMaterial
         const materialOptions = {
             map: textureInfo.texture,
             transparent: true,
             opacity: 0.96,
             alphaTest: 0.02,
             depthWrite: false,
-            toneMapped: false,
-            fog: false,
+            toneMapped: isLit,
+            fog: isLit,
             side: THREE.DoubleSide
         }
 
         if (Material === THREE.MeshStandardMaterial) {
             Object.assign(
                 materialOptions,
-                PcbScene3dMaterialFinish.glossySilkscreenProperties()
+                finish || PcbScene3dMaterialFinish.glossySilkscreenProperties()
             )
         }
 

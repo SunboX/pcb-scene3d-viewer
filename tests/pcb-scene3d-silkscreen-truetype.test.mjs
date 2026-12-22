@@ -51,6 +51,15 @@ function createFakeThree() {
             }
         }
 
+        /**
+         * Notes the turn; the bounds stay those of the unturned plane.
+         * @param {number} angle
+         * @returns {void}
+         */
+        rotateZ(angle) {
+            this.turn = angle
+        }
+
         /** @param {number} x @param {number} y */
         translate(x, y) {
             this.bounds.minX += x
@@ -686,7 +695,7 @@ test('PcbScene3dSilkscreenFactory rotates implicit knockout text with its label'
         assert.equal(Number(bounds.maxX.toFixed(4)), 79)
         assert.equal(Number(bounds.minY.toFixed(4)), -15)
         assert.equal(Number(bounds.maxY.toFixed(4)), 39)
-        assert.equal(mesh.rotation.z, Math.PI / 2)
+        assert.equal(mesh.geometry.turn, Math.PI / 2)
     })
 })
 

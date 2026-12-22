@@ -1,4 +1,5 @@
 import { PcbScene3dGeometryZCompressor } from './PcbScene3dGeometryZCompressor.mjs'
+import { PcbScene3dMaskCoveredCopperMaterial } from './PcbScene3dMaskCoveredCopperMaterial.mjs'
 import { PcbScene3dMaskCoveredCopperSurfaceFilter } from './PcbScene3dMaskCoveredCopperSurfaceFilter.mjs'
 
 /**
@@ -108,6 +109,24 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
         }
 
         return group
+    }
+
+    /**
+     * Resolves the color of covered copper texts.
+     * @param {number | undefined} solderMaskColor Solder-mask color.
+     * @returns {number}
+     */
+    static textColor(solderMaskColor) {
+        const color =
+            PcbScene3dMaskCoveredCopperMaterial.resolveColor(solderMaskColor)
+
+        return PcbScene3dMaskCoveredCopperSideGroupBuilder.#blendHexColor(
+            color,
+            PcbScene3dMaskCoveredCopperSideGroupBuilder.#resolveMaskedCopperTint(
+                color
+            ),
+            PcbScene3dMaskCoveredCopperSideGroupBuilder.#TRACK_COPPER_BLEND
+        )
     }
 
     /**

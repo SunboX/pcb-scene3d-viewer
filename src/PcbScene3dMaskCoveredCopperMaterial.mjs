@@ -25,6 +25,23 @@ export class PcbScene3dMaskCoveredCopperMaterial {
     }
 
     /**
+     * Resolves the material options of covered copper texts, which have the
+     * color and the finish of all other covered copper.
+     * @param {number | undefined} solderMaskColor Solder-mask color.
+     * @returns {{ materialColor: number, materialProperties: { roughness: number, metalness: number } }}
+     */
+    static textOptions(solderMaskColor) {
+        return {
+            materialColor:
+                PcbScene3dMaskCoveredCopperMaterial.resolveColor(
+                    solderMaskColor
+                ),
+            materialProperties:
+                PcbScene3dMaterialFinish.semiMatteSolderMaskProperties()
+        }
+    }
+
+    /**
      * Resolves the blended mask-covered copper color.
      * @param {number | undefined} solderMaskColor Solder-mask color.
      * @returns {number}

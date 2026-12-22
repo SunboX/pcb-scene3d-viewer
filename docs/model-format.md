@@ -298,6 +298,11 @@ glyph-relative rotation follows the handedness of the text. A left-aligned
 single line may provide `strokeSpanMil`, the distance between its outer stroke
 centerlines, with the first centerline at the insertion X coordinate.
 
+Texts in an outline font (`fontType` 1) are drawn with their font as flat pictures, on
+silkscreen and on copper. `hAlign` (`left`, `center`, `right`) and `vAlign` (`center`,
+`top`, anything else for the first baseline) say how they lie around `x` and `y`. Copper
+texts below the solder mask have the color of covered copper.
+
 `sizeX` is the width of stroke letters and `sizeY` their height.
 
 Assembly exports write texts with the same strokes as the 3D view. Every connected shape

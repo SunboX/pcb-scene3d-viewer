@@ -26,6 +26,7 @@ export { PcbScene3dCircuitJsonAdapter } from './PcbScene3dCircuitJsonAdapter.mjs
 export { PcbScene3dComponentVisibility } from './PcbScene3dComponentVisibility.mjs'
 export { PcbScene3dCopperDetailFilter } from './PcbScene3dCopperDetailFilter.mjs'
 export { PcbScene3dCopperFactory } from './PcbScene3dCopperFactory.mjs'
+export { PcbScene3dCopperOutlineTextFactory } from './PcbScene3dCopperOutlineTextFactory.mjs'
 export { PcbScene3dCopperTextFactory } from './PcbScene3dCopperTextFactory.mjs'
 export { PcbScene3dCutoutGeometryFilter } from './PcbScene3dCutoutGeometryFilter.mjs'
 export { PcbScene3dDetailCoordinateNormalizer } from './PcbScene3dDetailCoordinateNormalizer.mjs'

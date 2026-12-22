@@ -2,9 +2,10 @@ import { PcbScene3dStrokeFont } from './PcbScene3dStrokeFont.mjs'
 import { PcbScene3dCutoutGeometryFilter } from './PcbScene3dCutoutGeometryFilter.mjs'
 import { PcbScene3dStrokeGeometryBuilder } from './PcbScene3dStrokeGeometryBuilder.mjs'
 import { PcbScene3dStrokeCutoutBuilder } from './PcbScene3dStrokeCutoutBuilder.mjs'
+import { PcbScene3dTrueTypeTextFactory } from './PcbScene3dTrueTypeTextFactory.mjs'
 
 /**
- * Builds KiCad copper text as widened stroke meshes for the 3D PCB scene.
+ * Builds copper text as widened stroke meshes for the 3D PCB scene.
  */
 export class PcbScene3dCopperTextFactory {
     static #DEFAULT_MATERIAL_COLOR = 0xd9a61d
@@ -56,6 +57,18 @@ export class PcbScene3dCopperTextFactory {
     }
 
     /**
+     * Selects the texts that a pen writes. Letters of outline fonts are built
+     * by `PcbScene3dCopperOutlineTextFactory`.
+     * @param {object[] | undefined} texts Copper text primitives.
+     * @returns {object[]}
+     */
+    static strokeTexts(texts) {
+        return (texts || []).filter(
+            (text) => !PcbScene3dTrueTypeTextFactory.isTrueTypeText(text)
+        )
+    }
+
+    /**
      * Places a point of an unturned text, which reads to the right and counts
      * `y` down, where the text puts it on the board.
      * @param {object} text Text primitive.
@@ -90,7 +103,7 @@ export class PcbScene3dCopperTextFactory {
         ;(texts || [])
             .filter((text) =>
                 shouldFilterSide
-                    ? PcbScene3dCopperTextFactory.#matchesSide(text, side)
+                    ? PcbScene3dCopperTextFactory.matchesSide(text, side)
                     : true
             )
             .forEach((text) => {
@@ -437,7 +450,13 @@ export class PcbScene3dCopperTextFactory {
         alignmentStrokeWidth
     ) {
         if (text?.vAlign === 'baseline') {
-            return Number(text?.y || 0) + lineSpacing * index
+            // The feet of the letters are one of the 21 units of a capital
+            // letter below the baseline of the font.
+            return (
+                Number(text?.y || 0) -
+                PcbScene3dCopperTextFactory.#textHeight(text) / 21 +
+                lineSpacing * index
+            )
         }
 
         const height = PcbScene3dCopperTextFactory.#textHeight(text)
@@ -705,7 +724,7 @@ export class PcbScene3dCopperTextFactory {
      * @param {'top' | 'bottom'} side
      * @returns {boolean}
      */
-    static #matchesSide(text, side) {
+    static matchesSide(text, side) {
         const layer = String(text?.layer || '').toUpperCase()
         const layerId = Number(text?.layerId ?? NaN)
         const textSide = String(text?.side || '').toLowerCase()

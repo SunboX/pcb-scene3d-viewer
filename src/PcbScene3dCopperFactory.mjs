@@ -249,7 +249,7 @@ export class PcbScene3dCopperFactory {
         )
         const textGroup = PcbScene3dCopperTextFactory.buildGroup(
             THREE,
-            detail?.copperTexts || [],
+            PcbScene3dCopperTextFactory.strokeTexts(detail?.copperTexts),
             z + 0.25,
             normalizeBoardPoint,
             {
@@ -361,14 +361,14 @@ export class PcbScene3dCopperFactory {
         )
         const textGroup = PcbScene3dCopperTextFactory.buildGroup(
             THREE,
-            detail?.copperTexts || [],
+            PcbScene3dCopperTextFactory.strokeTexts(detail?.copperTexts),
             z,
             normalizeBoardPoint,
             {
                 glyphYUp: PcbScene3dCopperFactory.#usesYUpGlyphs(options),
                 side: mirrorY ? 'bottom' : 'top',
                 mirrorY,
-                materialColor: PcbScene3dMaskCoveredCopperMaterial.resolveColor(
+                ...PcbScene3dMaskCoveredCopperMaterial.textOptions(
                     options?.solderMaskColor
                 ),
                 drillCutouts: occlusionCutouts
