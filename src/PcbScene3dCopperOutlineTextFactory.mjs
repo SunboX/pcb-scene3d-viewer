@@ -129,7 +129,6 @@ export class PcbScene3dCopperOutlineTextFactory {
             PcbScene3dDetailCoordinateNormalizer.create(sceneDescription),
             {
                 materialColor: color,
-                invertedMaterialColor: color,
                 materialProperties: finish,
                 mirrorY: side === 'bottom'
             }

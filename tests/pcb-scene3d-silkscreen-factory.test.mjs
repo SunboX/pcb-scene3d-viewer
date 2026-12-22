@@ -883,7 +883,7 @@ test('PcbScene3dSilkscreenFactory renders TrueType silkscreen as textured text',
         assert.equal(textMesh.name, 'true-type-text')
         assert.equal(textMesh.geometry.type, 'PlaneGeometry')
         assert.equal(textMesh.material.kind, 'basic')
-        assert.equal(textMesh.material.options.map.type, 'CanvasTexture')
+        assert.equal(textMesh.material.options.alphaMap.type, 'CanvasTexture')
         assert.equal(textMesh.material.options.roughness, undefined)
         assert.equal(textMesh.material.options.metalness, undefined)
         assert.equal(textMesh.material.options.transparent, true)
@@ -892,9 +892,7 @@ test('PcbScene3dSilkscreenFactory renders TrueType silkscreen as textured text',
         assert.equal(textMesh.position.y, 20)
         assert.ok(textMesh.position.z > 18)
         assert.equal(textMesh.geometry.turn, Math.PI / 2)
-        assert.deepEqual(textMesh.material.options.map.image.__fillStyles, [
-            '#2f6a2c'
-        ])
+        assert.equal(textMesh.material.options.color, 0x2f6a2c)
         assert.equal(
             topGroup.children.some((child) => child.name === 'copper-texts'),
             false
@@ -941,9 +939,7 @@ test('PcbScene3dSilkscreenFactory paints normal TrueType text with the stroke co
         )
         const textMesh = textGroup?.children[0]
 
-        assert.deepEqual(textMesh.material.options.map.image.__fillStyles, [
-            '#2f6a2c'
-        ])
+        assert.equal(textMesh.material.options.color, 0x2f6a2c)
     })
 })
 

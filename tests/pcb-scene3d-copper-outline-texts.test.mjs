@@ -14,7 +14,7 @@ const LETTER_WIDTH = 20
  * Replaces the document of the browser by one whose letters are all 20 mils
  * wide, 28 mils high, and reach 8 mils below their baseline.
  * @param {import('node:test').TestContext} t Test context.
- * @returns {{ text: string, x: number, y: number, color: string }[]} Written lines.
+ * @returns {{ text?: string, x: number, y: number, width?: number, height?: number, color: string }[]} Filled rectangles and written lines.
  */
 function writeWithFakeFont(t) {
     const lines = []
@@ -26,7 +26,9 @@ function writeWithFakeFont(t) {
         }),
         clearRect() {},
         scale() {},
-        fillRect() {},
+        fillRect(x, y, width, height) {
+            lines.push({ x, y, width, height, color: this.fillStyle })
+        },
         fillText(text, x, y) {
             lines.push({ text, x, y, color: this.fillStyle })
         }
@@ -205,22 +207,47 @@ test('aligned outline texts lie around their anchor', (t) => {
 
     lines.length = 0
     show(sceneOf([text({ value: 'WIDE\nI', hAlign: 'right' })]))
-    assert.equal(lines[1].x - lines[0].x, 3 * LETTER_WIDTH)
+    const written = lines.filter((line) => line.text)
+    assert.equal(written[1].x - written[0].x, 3 * LETTER_WIDTH)
 })
 
 test('outline texts are the color of exposed or covered copper', (t) => {
-    const lines = writeWithFakeFont(t)
+    writeWithFakeFont(t)
     const { planes } = show(
         sceneOf([text(), text({ value: 'CD', solderMaskOpening: true })])
     )
 
     assert.equal(planes.length, 2)
-    assert.equal(lines.find((line) => line.text === 'CD').color, '#d9a61d')
-    assert.notEqual(lines.find((line) => line.text === 'AB').color, '#d9a61d')
+    const colors = planes.map(({ material }) => material.color.getHex())
+    assert.equal(colors.filter((color) => color === 0xd9a61d).length, 1)
     for (const plane of planes) {
         assert.equal(plane.material.type, 'MeshStandardMaterial')
         // Silkscreen in outline fonts lies above and is drawn later.
         assert.ok(plane.renderOrder < 0)
+    }
+})
+
+test('pictures of outline texts hold their coverage and not their color', (t) => {
+    const lines = writeWithFakeFont(t)
+
+    for (const isInverted of [false, true]) {
+        lines.length = 0
+        const [{ geometry, material }] = show(
+            sceneOf([text({ isInverted })])
+        ).planes
+        const { width, height } = geometry.parameters
+        const [letters, ground] = isInverted
+            ? ['#000000', '#ffffff']
+            : ['#ffffff', '#000000']
+
+        // Transparent pixels are black and darken the edges of small texts.
+        assert.equal(material.map, null)
+        assert.ok(material.alphaMap)
+        assert.equal(material.alphaMap.colorSpace, THREE.NoColorSpace)
+        assert.deepEqual(lines, [
+            { x: 0, y: 0, width, height, color: ground },
+            { ...lines[1], text: 'AB', color: letters }
+        ])
     }
 })
 

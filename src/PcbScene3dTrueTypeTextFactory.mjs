@@ -1,6 +1,9 @@
 import { PcbScene3dOutlineTextAlignment } from './PcbScene3dOutlineTextAlignment.mjs'
 import { PcbScene3dMaterialFinish } from './PcbScene3dMaterialFinish.mjs'
 
+const COVERED = '#ffffff'
+const UNCOVERED = '#000000'
+
 /**
  * Builds browser-font-backed text planes for Altium TrueType labels.
  */
@@ -93,7 +96,7 @@ export class PcbScene3dTrueTypeTextFactory {
      * @param {object[]} texts
      * @param {number} z
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
-     * @param {{ materialColor?: number, invertedMaterialColor?: number, mirrorY?: boolean, materialProperties?: { roughness?: number, metalness?: number } }} [options] `materialProperties` states the finish of letters that take part in the lighting.
+     * @param {{ materialColor?: number, mirrorY?: boolean, materialProperties?: { roughness?: number, metalness?: number } }} [options] `materialProperties` states the finish of letters that take part in the lighting.
      * @returns {any}
      */
     static buildGroup(THREE, texts, z, normalizeBoardPoint, options = {}) {
@@ -124,7 +127,7 @@ export class PcbScene3dTrueTypeTextFactory {
      * @param {object} text
      * @param {number} z
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
-     * @param {{ materialColor?: number, invertedMaterialColor?: number, mirrorY?: boolean, materialProperties?: object }} options
+     * @param {{ materialColor?: number, mirrorY?: boolean, materialProperties?: object }} options
      * @returns {any | null}
      */
     static #buildTextMesh(THREE, text, z, normalizeBoardPoint, options) {
@@ -138,10 +141,14 @@ export class PcbScene3dTrueTypeTextFactory {
         }
 
         const mirrorY = Boolean(options?.mirrorY)
+        const paint = PcbScene3dTrueTypeTextFactory.#resolveTextPaint(
+            text,
+            options
+        )
         const textureInfo = PcbScene3dTrueTypeTextFactory.#buildTextureInfo(
             THREE,
             text,
-            PcbScene3dTrueTypeTextFactory.#resolveTextPaint(text, options)
+            paint.knockout
         )
 
         if (!textureInfo) {
@@ -161,6 +168,7 @@ export class PcbScene3dTrueTypeTextFactory {
             PcbScene3dTrueTypeTextFactory.#buildMaterial(
                 THREE,
                 textureInfo,
+                paint.color,
                 options?.materialProperties
             )
         )
@@ -232,13 +240,13 @@ export class PcbScene3dTrueTypeTextFactory {
     }
 
     /**
-     * Builds a transparent canvas texture and its board-space dimensions.
+     * Builds the coverage texture of one text and its board-space dimensions.
      * @param {any} THREE
      * @param {object} text
-     * @param {{ color: number, textColor: number, knockout: boolean }} paint
+     * @param {boolean} knockout Whether the letters are cut out of a rectangle.
      * @returns {{ texture: any, width: number, height: number, baselineX: number, baselineY: number, anchorX: number, anchorY: number } | null}
      */
-    static #buildTextureInfo(THREE, text, paint) {
+    static #buildTextureInfo(THREE, text, knockout) {
         const canvas = PcbScene3dTrueTypeTextFactory.#createCanvas()
         const context = canvas?.getContext?.('2d')
 
@@ -261,13 +269,13 @@ export class PcbScene3dTrueTypeTextFactory {
         const padding = PcbScene3dTrueTypeTextFactory.#resolveTexturePadding(
             text,
             fontSize,
-            paint.knockout
+            knockout
         )
         const layout = PcbScene3dTrueTypeTextFactory.#resolveTextureLayout(
             text,
             metrics,
             padding,
-            paint.knockout
+            knockout
         )
 
         PcbScene3dTrueTypeTextFactory.#sizeCanvas(
@@ -280,7 +288,7 @@ export class PcbScene3dTrueTypeTextFactory {
             text,
             lines,
             font,
-            paint,
+            knockout,
             metrics,
             layout.baselineX,
             layout.baselineY,
@@ -290,9 +298,6 @@ export class PcbScene3dTrueTypeTextFactory {
 
         const texture = new THREE.CanvasTexture(canvas)
         texture.needsUpdate = true
-        if ('colorSpace' in texture && THREE.SRGBColorSpace) {
-            texture.colorSpace = THREE.SRGBColorSpace
-        }
 
         return {
             texture,
@@ -809,12 +814,14 @@ export class PcbScene3dTrueTypeTextFactory {
     }
 
     /**
-     * Draws text into one transparent canvas texture.
+     * Draws the coverage of one text: white where its color is, black elsewhere.
+     * The picture has neither the color nor transparent pixels, because those
+     * are black and would darken the edges when the graphics card averages.
      * @param {HTMLCanvasElement} canvas
      * @param {object} text
      * @param {string[]} lines
      * @param {string} font
-     * @param {{ color: number, textColor: number, knockout: boolean }} paint
+     * @param {boolean} knockout Whether the letters are cut out of a rectangle.
      * @param {{ width: number, lineWidths: number[], lineHeight: number }} metrics
      * @param {number} baselineX
      * @param {number} baselineY
@@ -827,7 +834,7 @@ export class PcbScene3dTrueTypeTextFactory {
         text,
         lines,
         font,
-        paint,
+        knockout,
         metrics,
         baselineX,
         baselineY,
@@ -837,25 +844,14 @@ export class PcbScene3dTrueTypeTextFactory {
         const context = canvas.getContext('2d')
         const scale = PcbScene3dTrueTypeTextFactory.#CANVAS_SCALE
 
-        context.clearRect(0, 0, canvas.width, canvas.height)
         context.scale?.(scale, scale)
+        context.fillStyle = knockout ? COVERED : UNCOVERED
+        context.fillRect?.(0, 0, width, height)
         context.font = font
         context.textAlign = 'left'
         context.textBaseline = 'alphabetic'
 
-        if (paint.knockout) {
-            context.fillStyle = PcbScene3dTrueTypeTextFactory.#colorToCss(
-                paint.color
-            )
-            context.fillRect?.(0, 0, width, height)
-            context.globalCompositeOperation = 'destination-out'
-            context.fillStyle = '#000000'
-        } else {
-            context.fillStyle = PcbScene3dTrueTypeTextFactory.#colorToCss(
-                paint.textColor
-            )
-        }
-
+        context.fillStyle = knockout ? UNCOVERED : COVERED
         lines.forEach((line, index) => {
             context.fillText(
                 line,
@@ -868,22 +864,23 @@ export class PcbScene3dTrueTypeTextFactory {
                 baselineY + metrics.lineHeight * index
             )
         })
-        context.globalCompositeOperation = 'source-over'
     }
 
     /**
-     * Builds a transparent glossy material for one text texture.
+     * Builds a transparent glossy material for one coverage texture.
      * @param {any} THREE
      * @param {{ texture: any }} textureInfo
+     * @param {number} color Color of the text.
      * @param {{ roughness?: number, metalness?: number }} [finish] Finish of a lit surface.
      * @returns {any}
      */
-    static #buildMaterial(THREE, textureInfo, finish) {
+    static #buildMaterial(THREE, textureInfo, color, finish) {
         const isLit = Boolean(finish && THREE.MeshStandardMaterial)
         const Material =
             (!isLit && THREE.MeshBasicMaterial) || THREE.MeshStandardMaterial
         const materialOptions = {
-            map: textureInfo.texture,
+            color,
+            alphaMap: textureInfo.texture,
             transparent: true,
             opacity: 0.96,
             alphaTest: 0.02,
@@ -921,15 +918,6 @@ export class PcbScene3dTrueTypeTextFactory {
     }
 
     /**
-     * Converts a numeric RGB color into CSS hex syntax.
-     * @param {number} color
-     * @returns {string}
-     */
-    static #colorToCss(color) {
-        return `#${Number(color).toString(16).padStart(6, '0')}`
-    }
-
-    /**
      * Resolves a safe RGB material color.
      * @param {unknown} color
      * @returns {number}
@@ -947,24 +935,15 @@ export class PcbScene3dTrueTypeTextFactory {
     /**
      * Resolves how one TrueType text primitive should be painted.
      * @param {object} text
-     * @param {{ materialColor?: number, invertedMaterialColor?: number }} options
-     * @returns {{ color: number, textColor: number, knockout: boolean }}
+     * @param {{ materialColor?: number }} options
+     * @returns {{ color: number, knockout: boolean }}
      */
     static #resolveTextPaint(text, options) {
-        const materialColor =
-            PcbScene3dTrueTypeTextFactory.#resolveMaterialColor(
-                options?.materialColor
-            )
-        const invertedMaterialColor =
-            PcbScene3dTrueTypeTextFactory.#resolveMaterialColor(
-                options?.invertedMaterialColor
-            )
-        const usesInvertedText = Boolean(text?.isInverted)
-
         return {
-            color: materialColor,
-            textColor: usesInvertedText ? invertedMaterialColor : materialColor,
-            knockout: usesInvertedText
+            color: PcbScene3dTrueTypeTextFactory.#resolveMaterialColor(
+                options?.materialColor
+            ),
+            knockout: Boolean(text?.isInverted)
         }
     }
 }

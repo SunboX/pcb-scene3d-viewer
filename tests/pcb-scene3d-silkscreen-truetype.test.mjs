@@ -242,14 +242,16 @@ test('PcbScene3dSilkscreenFactory renders inverted TrueType text as a knockout f
             -18,
             (x, y) => ({ x, y })
         )
-        const canvas =
-            findTrueTypeGroup(group).children[0].material.options.map.image
+        const { alphaMap, color } =
+            findTrueTypeGroup(group).children[0].material.options
+        const canvas = alphaMap.image
 
         assert.equal(canvas.__drawOps[0].type, 'fillRect')
-        assert.equal(canvas.__drawOps[0].style, '#2f6a2c')
+        assert.equal(color, 0x2f6a2c)
+        assert.equal(canvas.__drawOps[0].style, '#ffffff')
         assert.ok(canvas.__drawOps[0].width > 400)
         assert.equal(canvas.__drawOps[1].type, 'fillText')
-        assert.equal(canvas.__drawOps[1].composite, 'destination-out')
+        assert.equal(canvas.__drawOps[1].style, '#000000')
         assert.equal(canvas.__drawOps[1].text, 'connect.theWorld()')
     })
 })
@@ -284,13 +286,15 @@ test('PcbScene3dSilkscreenFactory renders tight inverted TrueType text as a knoc
             -18,
             (x, y) => ({ x, y })
         )
-        const canvas =
-            findTrueTypeGroup(group).children[0].material.options.map.image
+        const { alphaMap, color } =
+            findTrueTypeGroup(group).children[0].material.options
+        const canvas = alphaMap.image
 
         assert.equal(canvas.__drawOps[0].type, 'fillRect')
-        assert.equal(canvas.__drawOps[0].style, '#2f6a2c')
+        assert.equal(color, 0x2f6a2c)
+        assert.equal(canvas.__drawOps[0].style, '#ffffff')
         assert.equal(canvas.__drawOps[1].type, 'fillText')
-        assert.equal(canvas.__drawOps[1].composite, 'destination-out')
+        assert.equal(canvas.__drawOps[1].style, '#000000')
         assert.equal(canvas.__drawOps[1].text, 'NODEMCU')
     })
 })
@@ -326,13 +330,15 @@ test('PcbScene3dSilkscreenFactory cuts non-rectangle inverted TrueType text out 
             -18,
             (x, y) => ({ x, y })
         )
-        const canvas =
-            findTrueTypeGroup(group).children[0].material.options.map.image
+        const { alphaMap, color } =
+            findTrueTypeGroup(group).children[0].material.options
+        const canvas = alphaMap.image
 
         assert.equal(canvas.__drawOps[0].type, 'fillRect')
-        assert.equal(canvas.__drawOps[0].style, '#ebebeb')
+        assert.equal(color, 0xebebeb)
+        assert.equal(canvas.__drawOps[0].style, '#ffffff')
         assert.equal(canvas.__drawOps[1].type, 'fillText')
-        assert.equal(canvas.__drawOps[1].composite, 'destination-out')
+        assert.equal(canvas.__drawOps[1].style, '#000000')
         assert.equal(canvas.__drawOps[1].text, 'NODEMCU')
     })
 })
@@ -368,13 +374,15 @@ test('PcbScene3dSilkscreenFactory uses the layer fill as the inverted TrueType b
             -18,
             (x, y) => ({ x, y })
         )
-        const canvas =
-            findTrueTypeGroup(group).children[0].material.options.map.image
+        const { alphaMap, color } =
+            findTrueTypeGroup(group).children[0].material.options
+        const canvas = alphaMap.image
 
         assert.equal(canvas.__drawOps[0].type, 'fillRect')
-        assert.equal(canvas.__drawOps[0].style, '#ebebeb')
+        assert.equal(color, 0xebebeb)
+        assert.equal(canvas.__drawOps[0].style, '#ffffff')
         assert.equal(canvas.__drawOps[1].type, 'fillText')
-        assert.equal(canvas.__drawOps[1].composite, 'destination-out')
+        assert.equal(canvas.__drawOps[1].style, '#000000')
         assert.equal(canvas.__drawOps[1].text, 'NODEMCU')
     })
 })
@@ -409,12 +417,13 @@ test('PcbScene3dSilkscreenFactory keeps single-line inverted backgrounds to meas
             -18,
             (x, y) => ({ x, y })
         )
-        const canvas =
-            findTrueTypeGroup(group).children[0].material.options.map.image
+        const { alphaMap, color } =
+            findTrueTypeGroup(group).children[0].material.options
+        const canvas = alphaMap.image
 
         assert.equal(canvas.__drawOps[0].type, 'fillRect')
         assert.equal(canvas.__drawOps[0].height, 68)
-        assert.equal(canvas.__drawOps[1].composite, 'destination-out')
+        assert.equal(canvas.__drawOps[1].style, '#000000')
     })
 })
 
@@ -450,12 +459,13 @@ test('PcbScene3dSilkscreenFactory honors margin border width for tight inverted 
             -18,
             (x, y) => ({ x, y })
         )
-        const canvas =
-            findTrueTypeGroup(group).children[0].material.options.map.image
+        const { alphaMap, color } =
+            findTrueTypeGroup(group).children[0].material.options
+        const canvas = alphaMap.image
 
         assert.equal(canvas.__drawOps[0].type, 'fillRect')
         assert.equal(canvas.__drawOps[0].height, 80)
-        assert.equal(canvas.__drawOps[1].composite, 'destination-out')
+        assert.equal(canvas.__drawOps[1].style, '#000000')
         assert.equal(canvas.__drawOps[1].x, 20)
     })
 })
@@ -495,7 +505,7 @@ test('PcbScene3dSilkscreenFactory uses authored inverted rectangle dimensions wh
             (x, y) => ({ x, y })
         )
         const mesh = findTrueTypeGroup(group).children[0]
-        const canvas = mesh.material.options.map.image
+        const canvas = mesh.material.options.alphaMap.image
 
         assert.equal(canvas.__drawOps[0].type, 'fillRect')
         assert.equal(canvas.__drawOps[0].width, 240)
@@ -541,7 +551,7 @@ test('PcbScene3dSilkscreenFactory keeps compact implicit inverted boxes near gly
             (x, y) => ({ x, y })
         )
         const mesh = findTrueTypeGroup(group).children[0]
-        const canvas = mesh.material.options.map.image
+        const canvas = mesh.material.options.alphaMap.image
         const bounds = mesh.geometry.bounds
         assert.equal(canvas.__drawOps[0].type, 'fillRect')
         assert.equal(canvas.__drawOps[0].width, 38)
@@ -592,7 +602,7 @@ test('PcbScene3dSilkscreenFactory keeps oversized implicit inverted boxes to nat
             (x, y) => ({ x, y })
         )
         const mesh = findTrueTypeGroup(group).children[0]
-        const canvas = mesh.material.options.map.image
+        const canvas = mesh.material.options.alphaMap.image
 
         assert.equal(canvas.__drawOps[0].type, 'fillRect')
         assert.equal(canvas.__drawOps[0].width, 208)
@@ -635,7 +645,7 @@ test('PcbScene3dSilkscreenFactory ignores wide implicit box metadata for knockou
             (x, y) => ({ x, y })
         )
         const mesh = findTrueTypeGroup(group).children[0]
-        const canvas = mesh.material.options.map.image
+        const canvas = mesh.material.options.alphaMap.image
         assert.equal(canvas.__drawOps[0].width, 208)
         assert.equal(canvas.__drawOps[0].height, 80)
         assert.equal(Number(canvas.__drawOps[1].x.toFixed(4)), 20)
@@ -683,7 +693,7 @@ test('PcbScene3dSilkscreenFactory rotates implicit knockout text with its label'
             (x, y) => ({ x, y })
         )
         const mesh = findTrueTypeGroup(group).children[0]
-        const canvas = mesh.material.options.map.image
+        const canvas = mesh.material.options.alphaMap.image
         const bounds = mesh.geometry.bounds
 
         assert.equal(canvas.__drawOps[0].width, 86)
@@ -728,8 +738,9 @@ test('PcbScene3dSilkscreenFactory scales TrueType text from Altium cell height',
             -18,
             (x, y) => ({ x, y })
         )
-        const canvas =
-            findTrueTypeGroup(group).children[0].material.options.map.image
+        const { alphaMap, color } =
+            findTrueTypeGroup(group).children[0].material.options
+        const canvas = alphaMap.image
         const draw = canvas.__drawOps.find((op) => op.type === 'fillText')
 
         assert.match(draw.font, /700 62\.65px/u)
@@ -768,8 +779,9 @@ test('PcbScene3dSilkscreenFactory uses embedded TrueType font metrics for text s
             -18,
             (x, y) => ({ x, y })
         )
-        const canvas =
-            findTrueTypeGroup(group).children[0].material.options.map.image
+        const { alphaMap, color } =
+            findTrueTypeGroup(group).children[0].material.options
+        const canvas = alphaMap.image
         const draw = canvas.__drawOps.find((op) => op.type === 'fillText')
 
         assert.match(draw.font, /700 52\.5px/u)
@@ -801,8 +813,9 @@ test('PcbScene3dSilkscreenFactory uses metric-compatible fallbacks for missing A
             -18,
             (x, y) => ({ x, y })
         )
-        const canvas =
-            findTrueTypeGroup(group).children[0].material.options.map.image
+        const { alphaMap, color } =
+            findTrueTypeGroup(group).children[0].material.options
+        const canvas = alphaMap.image
         const draw = canvas.__drawOps.find((op) => op.type === 'fillText')
 
         assert.match(
@@ -918,7 +931,7 @@ test('PcbScene3dSilkscreenFactory skips inverted TrueType duplicates when native
 
         assert.equal(textGroup.children.length, 1)
         assert.deepEqual(
-            textGroup.children[0].material.options.map.image.__drawOps
+            textGroup.children[0].material.options.alphaMap.image.__drawOps
                 .filter((op) => op.type === 'fillText')
                 .map((op) => op.text),
             ['VISIBLE']

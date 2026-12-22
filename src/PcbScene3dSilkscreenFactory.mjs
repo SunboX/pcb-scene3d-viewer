@@ -119,17 +119,7 @@ export class PcbScene3dSilkscreenFactory {
         const fillColor = PcbScene3dSilkscreenFactory.#resolveMaterialColor(
             silkscreen?.fillColor
         )
-        const hasExplicitFillColor = Number.isInteger(silkscreen?.fillColor)
         const textMaterialColor = strokeColor
-        const invertedTextMaterialColor = Number.isInteger(
-            silkscreen?.knockoutColor
-        )
-            ? PcbScene3dSilkscreenFactory.#resolveMaterialColor(
-                  silkscreen.knockoutColor
-              )
-            : hasExplicitFillColor
-              ? fillColor
-              : textMaterialColor
         const strokeZ = z + PcbScene3dSilkscreenFactory.#STROKE_Z_OFFSET
         const cutoutContext =
             preparedCutoutContext ||
@@ -225,7 +215,6 @@ export class PcbScene3dSilkscreenFactory {
             strokeZ,
             normalizeBoardPoint,
             {
-                invertedMaterialColor: invertedTextMaterialColor,
                 materialColor: textMaterialColor,
                 mirrorY
             }
