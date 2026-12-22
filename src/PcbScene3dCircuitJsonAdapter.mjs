@@ -109,10 +109,14 @@ export class PcbScene3dCircuitJsonAdapter {
             index,
             resolvedOptions
         )
-        const detail = PcbScene3dCircuitJsonAdapter.#buildDetail(
+        const conventions = PcbScene3dCircuitJsonRowConventions.resolve(
             index,
-            resolvedOptions
+            context.source?.format
         )
+        const detail = PcbScene3dCircuitJsonAdapter.#buildDetail(index, {
+            ...resolvedOptions,
+            yAxis: conventions.yAxis
+        })
         const componentNames =
             PcbScene3dCircuitJsonComponentIdentity.names(index)
         const externalPlacements =
@@ -143,10 +147,7 @@ export class PcbScene3dCircuitJsonAdapter {
         return {
             sourceFormat: context.source?.format || 'circuitjson',
             coordinateSystem: 'circuitjson-mm',
-            ...PcbScene3dCircuitJsonRowConventions.resolve(
-                index,
-                context.source?.format
-            ),
+            ...conventions,
             board,
             components,
             externalPlacements,
@@ -703,7 +704,7 @@ export class PcbScene3dCircuitJsonAdapter {
     /**
      * Builds all core board detail primitives.
      * @param {{ elementsByType: Map<string, object[]> }} index CircuitJSON index.
-     * @param {{ boardDrillQuality?: string, showPcbNotes?: boolean, showPcbPaste?: boolean }} options Adapter options.
+     * @param {{ yAxis: 'up' | 'down', boardDrillQuality?: string, showPcbNotes?: boolean, showPcbPaste?: boolean }} options Adapter options and the direction in which the rows count `y`.
      * @returns {object}
      */
     static #buildDetail(index, options) {
@@ -722,7 +723,10 @@ export class PcbScene3dCircuitJsonAdapter {
             ...PcbScene3dCircuitJsonThermalSpokeBuilder.build(index)
         ]
         const polygons = PcbScene3dCircuitJsonCopperPourBuilder.build(index)
-        const copperTexts = PcbScene3dCircuitJsonCopperTextBuilder.build(index)
+        const copperTexts = PcbScene3dCircuitJsonCopperTextBuilder.build(
+            index,
+            options
+        )
         const silkscreen = PcbScene3dCircuitJsonSilkscreenDetailBuilder.build(
             index,
             { pads, vias, tracks, polygons, copperTexts },

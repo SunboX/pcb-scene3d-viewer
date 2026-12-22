@@ -1,3 +1,4 @@
+import { PcbAssemblySceneFrame } from './PcbAssemblySceneFrame.mjs'
 import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
 import { PcbScene3dBodyColor } from './PcbScene3dBodyColor.mjs'
 import { PcbScene3dComponentAdjustment } from './PcbScene3dComponentAdjustment.mjs'
@@ -12,7 +13,7 @@ export class PcbScene3dFallbackBodyFactory {
      * Builds one procedural fallback body root.
      * @param {any} THREE Three.js namespace.
      * @param {{ designator?: string, positionMil: { x: number, y: number, z: number }, rotationDeg: number, mountSide: string, body: { family: string, sizeMil: { width: number, depth: number, height: number } } }} component Component scene entry.
-     * @param {{ companionBase?: boolean }} [options] Rendering options.
+     * @param {{ companionBase?: boolean, sceneDescription?: object }} [options] Rendering options. The scene tells in which sense its component rows turn.
      * @returns {{ rootGroup: any, adjustmentGroup: any }}
      */
     static build(THREE, component, options = {}) {
@@ -27,7 +28,13 @@ export class PcbScene3dFallbackBodyFactory {
             component.body,
             material
         )
-        const mountRig = PcbScene3dMountRig.create(THREE, component)
+        const mountRig = PcbScene3dMountRig.create(THREE, {
+            ...component,
+            rotationDeg: PcbAssemblySceneFrame.componentRotationDeg(
+                component,
+                PcbAssemblySceneFrame.resolve(options.sceneDescription)
+            )
+        })
         const adjustmentGroup =
             PcbScene3dFallbackBodyFactory.#buildAdjustmentGroup(
                 THREE,

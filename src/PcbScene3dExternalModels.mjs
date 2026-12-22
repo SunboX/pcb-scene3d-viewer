@@ -8,6 +8,7 @@ import { PcbScene3dExternalModelPlacementRepair } from './PcbScene3dExternalMode
 import { PcbScene3dExternalModelLoadOrder } from './PcbScene3dExternalModelLoadOrder.mjs'
 import { PcbScene3dExternalModelSourceOriginPolicy } from './PcbScene3dExternalModelSourceOriginPolicy.mjs'
 import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlacementDefaults.mjs'
+import { PcbScene3dModelAlignment } from './PcbScene3dModelAlignment.mjs'
 import { PcbScene3dModelBounds } from './PcbScene3dModelBounds.mjs'
 import { PcbScene3dModelIdentity } from './PcbScene3dModelIdentity.mjs'
 import { PcbScene3dModelPlacements } from './PcbScene3dModelPlacements.mjs'
@@ -381,11 +382,7 @@ export class PcbScene3dExternalModels {
                 Number(modelRotation.z || 0) +
                 sourceOriginAdjustment.rotationDeg.z
         }
-        modelGroup.position.set(
-            modelOffset.x + sourceOriginAdjustment.offset.x,
-            modelOffset.y + sourceOriginAdjustment.offset.y,
-            sourceOriginAdjustment.offset.z
-        )
+        modelGroup.position.set(0, 0, 0)
         PcbScene3dExternalModels.#applyModelRotation(
             THREE,
             modelGroup,
@@ -395,12 +392,22 @@ export class PcbScene3dExternalModels {
             modelGroup,
             PcbScene3dExternalModels.#resolveModelScale(modelTransform)
         )
-        PcbScene3dModelBounds.seatOnMountPlane(THREE, modelGroup, {
+        const alignedGroup = PcbScene3dModelAlignment.wrap(
+            THREE,
+            modelGroup,
+            modelTransform
+        )
+        alignedGroup.position.set(
+            modelOffset.x + sourceOriginAdjustment.offset.x,
+            modelOffset.y + sourceOriginAdjustment.offset.y,
+            sourceOriginAdjustment.offset.z
+        )
+        PcbScene3dModelBounds.seatOnMountPlane(THREE, alignedGroup, {
             sceneDescription,
             placement
         })
-        modelGroup.position.z += modelOffset.z
-        adjustmentGroup.add(modelGroup)
+        alignedGroup.position.z += modelOffset.z
+        adjustmentGroup.add(alignedGroup)
         mountRig.faceGroup.add(adjustmentGroup)
 
         return wrapperGroup

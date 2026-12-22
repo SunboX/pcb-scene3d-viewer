@@ -1,5 +1,6 @@
 import { CircuitJsonUnits } from 'circuitjson-toolkit'
 import { PcbScene3dCircuitJsonLayer } from './PcbScene3dCircuitJsonLayer.mjs'
+import { PcbScene3dCircuitJsonRowConventions } from './PcbScene3dCircuitJsonRowConventions.mjs'
 import { PcbScene3dCircuitJsonSourceLayer } from './PcbScene3dCircuitJsonSourceLayer.mjs'
 import { PcbScene3dCopperTextFactory } from './PcbScene3dCopperTextFactory.mjs'
 import { PcbScene3dPreparedPolygon } from './PcbScene3dPreparedPolygon.mjs'
@@ -18,9 +19,10 @@ export class PcbScene3dCircuitJsonCopperTextBuilder {
     /**
      * Builds visible and mask-covered copper text primitives.
      * @param {{ elementsByType: Map<string, object[]> }} index CircuitJSON index.
+     * @param {{ yAxis?: 'up' | 'down' }} [conventions] Direction in which the rows count `y`.
      * @returns {object[]}
      */
-    static build(index) {
+    static build(index, conventions = {}) {
         const texts = TEXT_TYPES.flatMap(
             (type) => index.elementsByType.get(type) || []
         ).filter(PcbScene3dCircuitJsonCopperTextBuilder.#isVisibleText)
@@ -35,7 +37,8 @@ export class PcbScene3dCircuitJsonCopperTextBuilder {
             .map((text) =>
                 PcbScene3dCircuitJsonCopperTextBuilder.#buildText(
                     text,
-                    maskIndex
+                    maskIndex,
+                    conventions
                 )
             )
             .filter(Boolean)
@@ -95,9 +98,10 @@ export class PcbScene3dCircuitJsonCopperTextBuilder {
      * Builds one copper text primitive.
      * @param {object} text CircuitJSON text element.
      * @param {Map<string, object[]>} maskIndex Indexed solder-mask geometry.
+     * @param {{ yAxis?: 'up' | 'down' }} conventions Direction in which the rows count `y`.
      * @returns {object | null}
      */
-    static #buildText(text, maskIndex) {
+    static #buildText(text, maskIndex, conventions) {
         const side = PcbScene3dCircuitJsonCopperTextBuilder.#copperSide(text)
         if (!side) return null
 
@@ -122,6 +126,7 @@ export class PcbScene3dCircuitJsonCopperTextBuilder {
             sourceId: PcbScene3dCircuitJsonCopperTextBuilder.#sourceId(text),
             sourceType: String(text?.source_type || text?.sourceType || ''),
             ...geometry,
+            ...PcbScene3dCircuitJsonRowConventions.textFields(conventions),
             layer: side === 'bottom' ? 'B.Cu' : 'F.Cu',
             side: side === 'bottom' ? 'back' : 'front',
             layerId: PcbScene3dCircuitJsonLayer.layerId(side),

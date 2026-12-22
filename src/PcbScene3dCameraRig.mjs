@@ -1,3 +1,5 @@
+import { PcbAssemblySceneFrame } from './PcbAssemblySceneFrame.mjs'
+
 /**
  * Resolves camera presets and basic rig state for the PCB 3D scene.
  */
@@ -448,16 +450,12 @@ export class PcbScene3dCameraRig {
 
     /**
      * Resolves screen-up for bottom views from the scene coordinate contract.
-     * @param {{ coordinateSystem?: string }} sceneDescription Scene metadata.
+     * @param {{ yAxis?: string, coordinateSystem?: string }} sceneDescription Scene metadata.
      * @returns {{ x: number, y: number, z: number }}
      */
     static #bottomUpVector(sceneDescription) {
-        const coordinateSystem = String(
-            sceneDescription?.coordinateSystem || ''
-        ).toLowerCase()
+        const { ySign } = PcbAssemblySceneFrame.resolve(sceneDescription)
 
-        return coordinateSystem === 'kicad-3d-y-up'
-            ? { x: 0, y: 1, z: 0 }
-            : { x: 0, y: -1, z: 0 }
+        return { x: 0, y: ySign, z: 0 }
     }
 }

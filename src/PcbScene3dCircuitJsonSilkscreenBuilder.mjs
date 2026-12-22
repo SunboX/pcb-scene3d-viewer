@@ -1,6 +1,7 @@
 import { CircuitJsonUnits } from 'circuitjson-toolkit'
 import { PcbScene3dCircuitJsonLayer } from './PcbScene3dCircuitJsonLayer.mjs'
 import { PcbScene3dCircuitJsonDocumentationArtworkBuilder } from './PcbScene3dCircuitJsonDocumentationArtworkBuilder.mjs'
+import { PcbScene3dCircuitJsonRowConventions } from './PcbScene3dCircuitJsonRowConventions.mjs'
 import { PcbScene3dCircuitJsonSourceLayer } from './PcbScene3dCircuitJsonSourceLayer.mjs'
 
 const CURVE_SEGMENTS = 32
@@ -13,7 +14,7 @@ export class PcbScene3dCircuitJsonSilkscreenBuilder {
     /**
      * Builds basic silkscreen detail from known CircuitJSON drawing elements.
      * @param {{ elementsByType: Map<string, object[]> }} index CircuitJSON index.
-     * @param {{ showPcbNotes?: boolean }} [options] Builder options.
+     * @param {{ showPcbNotes?: boolean, yAxis?: 'up' | 'down' }} [options] Builder options.
      * @returns {{ top: object, bottom: object }}
      */
     static build(index, options = {}) {
@@ -41,14 +42,16 @@ export class PcbScene3dCircuitJsonSilkscreenBuilder {
         PcbScene3dCircuitJsonSilkscreenBuilder.#appendTexts(
             index.elementsByType.get('pcb_silkscreen_text') || [],
             top,
-            bottom
+            bottom,
+            options
         )
         PcbScene3dCircuitJsonSilkscreenBuilder.#appendTexts(
             (index.elementsByType.get('pcb_note_text') || []).filter(
                 PcbScene3dCircuitJsonSourceLayer.isSilkscreen
             ),
             top,
-            bottom
+            bottom,
+            options
         )
         if (options?.showPcbNotes === true) {
             PcbScene3dCircuitJsonDocumentationArtworkBuilder.append(
@@ -70,7 +73,8 @@ export class PcbScene3dCircuitJsonSilkscreenBuilder {
                         )
                 ),
                 top,
-                bottom
+                bottom,
+                options
             )
         }
 
@@ -336,9 +340,10 @@ export class PcbScene3dCircuitJsonSilkscreenBuilder {
      * @param {object[]} texts Source text elements.
      * @param {object} top Top-side silkscreen detail.
      * @param {object} bottom Bottom-side silkscreen detail.
+     * @param {{ yAxis?: 'up' | 'down' }} options Direction in which the rows count `y`.
      * @returns {void}
      */
-    static #appendTexts(texts, top, bottom) {
+    static #appendTexts(texts, top, bottom, options) {
         texts.forEach((text) => {
             if (text?.is_hidden === true || text?.isHidden === true) return
             const target = PcbScene3dCircuitJsonSilkscreenBuilder.#sideDetail(
@@ -346,9 +351,10 @@ export class PcbScene3dCircuitJsonSilkscreenBuilder {
                 top,
                 bottom
             )
-            target.texts.push(
-                PcbScene3dCircuitJsonSilkscreenBuilder.#textPrimitive(text)
-            )
+            target.texts.push({
+                ...PcbScene3dCircuitJsonSilkscreenBuilder.#textPrimitive(text),
+                ...PcbScene3dCircuitJsonRowConventions.textFields(options)
+            })
         })
     }
 

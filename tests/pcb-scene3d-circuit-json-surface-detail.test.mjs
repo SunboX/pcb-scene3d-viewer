@@ -71,7 +71,8 @@ test('direct CircuitJSON projects canonical copper text into scene detail', () =
         side: 'front',
         layerId: 1,
         hasSolderMask: true,
-        solderMaskOpening: false
+        solderMaskOpening: false,
+        yAxis: 'up'
     })
 })
 

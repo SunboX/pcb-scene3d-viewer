@@ -69,7 +69,9 @@ export class PcbScene3dModelPlacements {
         const mountSide = String(component?.mountSide || 'top')
         const isBottom = mountSide.toLowerCase() === 'bottom'
         // The row states the center of the body. A model stands on the board,
-        // half the height of the body below that center.
+        // half the height of the body below that center. The file does not say
+        // how high it stands, so the seating rules have to find its lowest
+        // plane.
         const halfHeight = Number(component?.body?.sizeMil?.height || 0) / 2
 
         return {
@@ -91,7 +93,8 @@ export class PcbScene3dModelPlacements {
             modelTransform: PcbScene3dModelPlacements.#modelTransform(
                 component?.modelTransform
             ),
-            externalModel: component.externalModel
+            externalModel: component.externalModel,
+            seatOnBoard: true
         }
     }
 

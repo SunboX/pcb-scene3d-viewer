@@ -9,7 +9,8 @@ const Y_UP_COORDINATE_SYSTEMS = new Set(['kicad-3d-y-up', 'circuitjson-mm'])
  */
 
 /**
- * Brings the content of a scene into the right-handed export frame. Many
+ * Tells how a scene counts, for the 3D view and the assembly export, and
+ * brings its content into the right-handed export frame. Many
  * scenes count `y` down, as their source files do. Read as if `y` pointed up,
  * such a board comes out as its own mirror image.
  *
@@ -39,6 +40,21 @@ export class PcbAssemblySceneFrame {
         ]
 
         return { ySign, componentTurn: turn || ySign }
+    }
+
+    /**
+     * Resolves the rotation of a component row from `x` towards `y` of the
+     * scene, the sense in which the axes of the scene turn.
+     * @param {{ rotationDeg?: number } | null | undefined} component Component row.
+     * @param {SceneFrame} frame Scene frame.
+     * @returns {number}
+     */
+    static componentRotationDeg(component, frame) {
+        return (
+            Number(component?.rotationDeg || 0) *
+                frame.componentTurn *
+                frame.ySign || 0
+        )
     }
 
     /**
@@ -89,10 +105,10 @@ export class PcbAssemblySceneFrame {
             mesh,
             {
                 ...component,
-                rotationDeg:
-                    Number(component?.rotationDeg || 0) *
-                    frame.componentTurn *
-                    frame.ySign
+                rotationDeg: PcbAssemblySceneFrame.componentRotationDeg(
+                    component,
+                    frame
+                )
             },
             frame
         )

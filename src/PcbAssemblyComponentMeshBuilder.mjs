@@ -5,6 +5,7 @@ import { PcbAssemblySceneFrame } from './PcbAssemblySceneFrame.mjs'
 import { PcbAssemblyStaticBodyMeshBuilder } from './PcbAssemblyStaticBodyMeshBuilder.mjs'
 import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlacementDefaults.mjs'
 import { PcbScene3dFootprintBodyBuilder } from './PcbScene3dFootprintBodyBuilder.mjs'
+import { PcbScene3dModelAlignment } from './PcbScene3dModelAlignment.mjs'
 import { PcbScene3dModelPlacements } from './PcbScene3dModelPlacements.mjs'
 
 const COMPONENT_COLOR = [0.55, 0.56, 0.58]
@@ -99,12 +100,11 @@ export class PcbAssemblyComponentMeshBuilder {
                 const loadedMeshes = (
                     Array.isArray(loaded) ? loaded : [loaded]
                 ).filter(Boolean)
-                const preparedMeshes = loadedMeshes.map((mesh) =>
-                    PcbAssemblyComponentMeshBuilder.#prepareLoadedComponentMesh(
-                        mesh,
+                const preparedMeshes =
+                    PcbAssemblyComponentMeshBuilder.#prepareLoadedComponentMeshes(
+                        loadedMeshes,
                         placement
                     )
-                )
                 // The file of a companion does not say how high it stands.
                 const seatShift = companions.has(placement)
                     ? PcbAssemblyModelSeating.shiftZ(
@@ -401,35 +401,64 @@ export class PcbAssemblyComponentMeshBuilder {
 
     /**
      * Applies the model-local transforms except the offset.
-     * @param {object} mesh Loaded component mesh.
+     * @param {object[]} meshes All loaded meshes of one model.
      * @param {object} placement Component placement.
-     * @returns {object}
+     * @returns {object[]}
      */
-    static #prepareLoadedComponentMesh(mesh, placement) {
+    static #prepareLoadedComponentMeshes(meshes, placement) {
         const modelTransform = placement?.modelTransform || {}
-        let prepared = PcbAssemblyComponentMeshBuilder.#cloneMesh(mesh)
-
-        prepared = PcbAssemblyComponentMeshBuilder.#scaleMesh(
-            prepared,
+        const scale =
             PcbAssemblyComponentMeshBuilder.#modelScale(modelTransform)
-        )
-        prepared = PcbAssemblyComponentMeshBuilder.#rotateMesh(
-            prepared,
-            modelTransform?.rotationDeg || {}
-        )
-        prepared = PcbAssemblyComponentMeshBuilder.#applyBoardNormalDirection(
-            prepared,
-            modelTransform?.boardNormalDirection
-        )
-        prepared = PcbAssemblyComponentMeshBuilder.#applyModelOrigin(
-            prepared,
-            modelTransform
-        )
+        const boardNormalRotation =
+            PcbScene3dModelAlignment.rotationDeg(modelTransform)
+        const turned = meshes.map((mesh) => {
+            const prepared = PcbAssemblyComponentMeshBuilder.#rotateMesh(
+                PcbAssemblyComponentMeshBuilder.#scaleMesh(
+                    PcbAssemblyComponentMeshBuilder.#cloneMesh(mesh),
+                    scale
+                ),
+                modelTransform?.rotationDeg || {}
+            )
 
-        return PcbAssemblyComponentMeshBuilder.#fitMeshToTarget(
-            prepared,
+            return boardNormalRotation
+                ? PcbAssemblyComponentMeshBuilder.#rotateMesh(
+                      prepared,
+                      boardNormalRotation,
+                      false
+                  )
+                : prepared
+        })
+
+        return PcbAssemblyComponentMeshBuilder.#alignMeshes(
+            turned,
             modelTransform
         )
+    }
+
+    /**
+     * Moves and scales the turned meshes of one model together.
+     * @param {object[]} meshes Turned meshes.
+     * @param {object} modelTransform Model transform metadata.
+     * @returns {object[]}
+     */
+    static #alignMeshes(meshes, modelTransform) {
+        const bounds = PcbAssemblyComponentMeshBuilder.#meshBounds3d(meshes)
+        const origin = PcbScene3dModelAlignment.origin(modelTransform, bounds)
+        const scale = PcbScene3dModelAlignment.scale(modelTransform, bounds)
+
+        return meshes.map((mesh) => {
+            const moved = origin
+                ? PcbAssemblyComponentMeshBuilder.#translateMesh3d(mesh, {
+                      x: -origin.x,
+                      y: -origin.y,
+                      z: -origin.z
+                  })
+                : mesh
+
+            return scale
+                ? PcbAssemblyComponentMeshBuilder.#scaleMesh(moved, scale)
+                : moved
+        })
     }
 
     /**
@@ -447,167 +476,6 @@ export class PcbAssemblyComponentMeshBuilder {
                 Number(vertex?.[1] || 0),
                 Number(vertex?.[2] || 0)
             ])
-        }
-    }
-
-    /**
-     * Applies model origin metadata.
-     * @param {object} mesh Mesh to transform.
-     * @param {object} modelTransform Model transform metadata.
-     * @returns {object}
-     */
-    static #applyModelOrigin(mesh, modelTransform) {
-        const origin =
-            PcbAssemblyComponentMeshBuilder.#explicitModelOrigin(
-                modelTransform
-            ) ||
-            PcbAssemblyComponentMeshBuilder.#alignedModelOrigin(
-                mesh,
-                modelTransform?.originAlignment
-            )
-
-        return origin
-            ? PcbAssemblyComponentMeshBuilder.#translateMesh3d(mesh, {
-                  x: -origin.x,
-                  y: -origin.y,
-                  z: -origin.z
-              })
-            : mesh
-    }
-
-    /**
-     * Resolves an explicit model origin.
-     * @param {object} modelTransform Model transform metadata.
-     * @returns {{ x: number, y: number, z: number } | null}
-     */
-    static #explicitModelOrigin(modelTransform) {
-        const origin = modelTransform?.originPositionMil
-        if (!origin) {
-            return null
-        }
-
-        return {
-            x: Number(origin.x || 0),
-            y: Number(origin.y || 0),
-            z: Number(origin.z || 0)
-        }
-    }
-
-    /**
-     * Resolves an inferred model origin from alignment metadata.
-     * @param {object} mesh Mesh data.
-     * @param {string | undefined} alignment Origin alignment.
-     * @returns {{ x: number, y: number, z: number } | null}
-     */
-    static #alignedModelOrigin(mesh, alignment) {
-        const value = String(alignment || '').toLowerCase()
-        if (!value) {
-            return null
-        }
-
-        const bounds = PcbAssemblyComponentMeshBuilder.#meshBounds3d(mesh)
-        if (!Number.isFinite(bounds.minX + bounds.maxX)) {
-            return null
-        }
-
-        const center = {
-            x: (bounds.minX + bounds.maxX) / 2,
-            y: (bounds.minY + bounds.maxY) / 2,
-            z: (bounds.minZ + bounds.maxZ) / 2
-        }
-        if (value === 'center') {
-            return center
-        }
-        if (value === 'center_of_component_on_board_surface') {
-            return {
-                x: center.x,
-                y: center.y,
-                z: bounds.minZ
-            }
-        }
-        return null
-    }
-
-    /**
-     * Fits a mesh to an optional target size.
-     * @param {object} mesh Mesh data.
-     * @param {object} modelTransform Model transform metadata.
-     * @returns {object}
-     */
-    static #fitMeshToTarget(mesh, modelTransform) {
-        const target = modelTransform?.targetSizeMil
-        if (!target) {
-            return mesh
-        }
-
-        const bounds = PcbAssemblyComponentMeshBuilder.#meshBounds3d(mesh)
-        const size = {
-            x: bounds.maxX - bounds.minX,
-            y: bounds.maxY - bounds.minY,
-            z: bounds.maxZ - bounds.minZ
-        }
-        const scale = {
-            x: size.x > 0 ? Number(target.x || 0) / size.x : 1,
-            y: size.y > 0 ? Number(target.y || 0) / size.y : 1,
-            z: size.z > 0 ? Number(target.z || 0) / size.z : 1
-        }
-
-        if (
-            !Number.isFinite(scale.x) ||
-            !Number.isFinite(scale.y) ||
-            !Number.isFinite(scale.z) ||
-            scale.x <= 0 ||
-            scale.y <= 0 ||
-            scale.z <= 0
-        ) {
-            return mesh
-        }
-
-        if (String(modelTransform?.objectFit || '') === 'fill_bounds') {
-            return PcbAssemblyComponentMeshBuilder.#scaleMesh(mesh, scale)
-        }
-
-        const uniformScale = Math.min(scale.x, scale.y, scale.z)
-        return PcbAssemblyComponentMeshBuilder.#scaleMesh(mesh, {
-            x: uniformScale,
-            y: uniformScale,
-            z: uniformScale
-        })
-    }
-
-    /**
-     * Applies a model board-normal direction.
-     * @param {object} mesh Mesh data.
-     * @param {string | undefined} direction Board normal direction.
-     * @returns {object}
-     */
-    static #applyBoardNormalDirection(mesh, direction) {
-        const rotation =
-            PcbAssemblyComponentMeshBuilder.#boardNormalRotation(direction)
-        return rotation
-            ? PcbAssemblyComponentMeshBuilder.#rotateMesh(mesh, rotation, false)
-            : mesh
-    }
-
-    /**
-     * Resolves a rotation that maps the model's board-normal axis to export Z.
-     * @param {string | undefined} direction Board normal direction.
-     * @returns {{ x?: number, y?: number, z?: number } | null}
-     */
-    static #boardNormalRotation(direction) {
-        switch (String(direction || '').toLowerCase()) {
-            case 'x+':
-                return { y: -90 }
-            case 'x-':
-                return { y: 90 }
-            case 'y+':
-                return { x: 90 }
-            case 'y-':
-                return { x: -90 }
-            case 'z-':
-                return { x: 180 }
-            default:
-                return null
         }
     }
 
@@ -753,29 +621,35 @@ export class PcbAssemblyComponentMeshBuilder {
     }
 
     /**
-     * Computes 3D mesh bounds.
-     * @param {object} mesh Mesh data.
+     * Computes the common 3D bounds of all meshes of one model.
+     * @param {object[]} meshes Model meshes.
      * @returns {{ minX: number, maxX: number, minY: number, maxY: number, minZ: number, maxZ: number }}
      */
-    static #meshBounds3d(mesh) {
-        return PcbAssemblyComponentMeshBuilder.#array(mesh?.vertices).reduce(
-            (bounds, vertex) => ({
-                minX: Math.min(bounds.minX, Number(vertex?.[0] || 0)),
-                maxX: Math.max(bounds.maxX, Number(vertex?.[0] || 0)),
-                minY: Math.min(bounds.minY, Number(vertex?.[1] || 0)),
-                maxY: Math.max(bounds.maxY, Number(vertex?.[1] || 0)),
-                minZ: Math.min(bounds.minZ, Number(vertex?.[2] || 0)),
-                maxZ: Math.max(bounds.maxZ, Number(vertex?.[2] || 0))
-            }),
-            {
-                minX: Infinity,
-                maxX: -Infinity,
-                minY: Infinity,
-                maxY: -Infinity,
-                minZ: Infinity,
-                maxZ: -Infinity
+    static #meshBounds3d(meshes) {
+        const bounds = {
+            minX: Infinity,
+            maxX: -Infinity,
+            minY: Infinity,
+            maxY: -Infinity,
+            minZ: Infinity,
+            maxZ: -Infinity
+        }
+        for (const mesh of meshes) {
+            for (const vertex of PcbAssemblyComponentMeshBuilder.#array(
+                mesh?.vertices
+            )) {
+                const [x, y, z] = [0, 1, 2].map((axis) =>
+                    Number(vertex?.[axis] || 0)
+                )
+                bounds.minX = Math.min(bounds.minX, x)
+                bounds.maxX = Math.max(bounds.maxX, x)
+                bounds.minY = Math.min(bounds.minY, y)
+                bounds.maxY = Math.max(bounds.maxY, y)
+                bounds.minZ = Math.min(bounds.minZ, z)
+                bounds.maxZ = Math.max(bounds.maxZ, z)
             }
-        )
+        }
+        return bounds
     }
 
     /**

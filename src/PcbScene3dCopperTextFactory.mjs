@@ -488,13 +488,18 @@ export class PcbScene3dCopperTextFactory {
      * @returns {{ x: number, y: number }}
      */
     static #transformTextPoint(text, point, glyphYUp) {
+        // The font draws its glyphs for boards that count `y` down. The text of
+        // a row that counts `y` up is turned over as a whole after its
+        // rotation, so that it still turns counter-clockwise.
+        const isYUpRow = text?.yAxis === 'up'
         const origin = {
             x: Number(text?.x || 0),
             y: Number(text?.y || 0)
         }
-        const sourcePoint = glyphYUp
-            ? PcbScene3dCopperTextFactory.#mirrorPointY(point, origin)
-            : point
+        const sourcePoint =
+            glyphYUp && !isYUpRow
+                ? PcbScene3dCopperTextFactory.#mirrorPointY(point, origin)
+                : point
 
         const glyphPoint = text?.mirrored
             ? PcbScene3dCopperTextFactory.#mirrorPointX(sourcePoint, origin)
@@ -505,11 +510,14 @@ export class PcbScene3dCopperTextFactory {
             text?.mirrored && text?.rotationFrame !== 'board'
                 ? rotation
                 : -rotation
-        return PcbScene3dCopperTextFactory.#rotatePoint(
+        const textPoint = PcbScene3dCopperTextFactory.#rotatePoint(
             glyphPoint,
             origin,
             angle
         )
+        return isYUpRow
+            ? PcbScene3dCopperTextFactory.#mirrorPointY(textPoint, origin)
+            : textPoint
     }
 
     /**

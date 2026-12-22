@@ -39,4 +39,15 @@ export class PcbScene3dCircuitJsonRowConventions {
             UPSTREAM
         )
     }
+
+    /**
+     * Builds the field that tells the text factory how a text row counts. The
+     * glyphs of the stroke font are drawn for boards that count `y` down, so
+     * only rows that count `y` up have to state it.
+     * @param {{ yAxis?: 'up' | 'down' } | null | undefined} conventions Row conventions.
+     * @returns {{ yAxis?: 'up' }}
+     */
+    static textFields(conventions) {
+        return conventions?.yAxis === 'up' ? { yAxis: 'up' } : {}
+    }
 }

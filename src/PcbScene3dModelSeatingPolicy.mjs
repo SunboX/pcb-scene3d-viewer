@@ -1,5 +1,7 @@
+import { PcbAssemblySceneFrame } from './PcbAssemblySceneFrame.mjs'
 import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
 import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlacementDefaults.mjs'
+import { PcbScene3dModelAlignment } from './PcbScene3dModelAlignment.mjs'
 
 /**
  * Applies scene-aware mount-plane corrections after generic model seating.
@@ -20,18 +22,39 @@ export class PcbScene3dModelSeatingPolicy {
     static #AUTHORED_Z_OFFSET_EPSILON_MIL = 0.001
 
     /**
-     * Checks whether generic mount-plane seating should be skipped.
+     * Checks whether generic mount-plane seating should be skipped. KiCad and
+     * CircuitJSON rows state the height of their models. So does a placement
+     * that states which point of its model lies on the stated position.
      * @param {object | null | undefined} sceneDescription Scene description.
+     * @param {{ seatOnBoard?: boolean, modelTransform?: object } | null | undefined} [placement] Model placement.
      * @returns {boolean}
      */
-    static shouldSkipGenericSeating(sceneDescription) {
+    static shouldSkipGenericSeating(sceneDescription, placement) {
         const sourceFormat = String(sceneDescription?.sourceFormat || '')
             .trim()
             .toLowerCase()
 
         return (
             sourceFormat === 'kicad' ||
-            sceneDescription?.coordinateSystem === 'kicad-3d-y-up'
+            sceneDescription?.coordinateSystem === 'kicad-3d-y-up' ||
+            PcbScene3dModelAlignment.statesOrigin(placement?.modelTransform) ||
+            (placement?.seatOnBoard !== true &&
+                PcbScene3dModelSeatingPolicy.#isUpstreamCircuitJson(
+                    sceneDescription
+                ))
+        )
+    }
+
+    /**
+     * Checks whether a scene follows the public CircuitJSON conventions, in
+     * which `y` counts up. Rows written by KiCad or Altium tools count it down.
+     * @param {object | null | undefined} sceneDescription Scene description.
+     * @returns {boolean}
+     */
+    static #isUpstreamCircuitJson(sceneDescription) {
+        return (
+            sceneDescription?.coordinateSystem === 'circuitjson-mm' &&
+            PcbAssemblySceneFrame.resolve(sceneDescription).ySign > 0
         )
     }
 

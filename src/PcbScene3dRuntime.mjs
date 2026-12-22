@@ -418,7 +418,10 @@ export class PcbScene3dRuntime {
             const fallbackBody = PcbScene3dFallbackBodyFactory.build(
                 THREE,
                 component,
-                { companionBase: isCompanionBase }
+                {
+                    companionBase: isCompanionBase,
+                    sceneDescription: this.#sceneDescription
+                }
             )
             if (isCompanionBase) {
                 fallbackBody.rootGroup.userData.scene3dFallbackExternalCompanion = true
@@ -968,7 +971,7 @@ export class PcbScene3dRuntime {
     /**
      * Resolves the scene-scale transform for one named preset.
      * @param {string} preset Preset name.
-     * @param {{ coordinateSystem?: string } | null} [sceneDescription] Scene coordinate metadata.
+     * @param {{ yAxis?: string, coordinateSystem?: string } | null} [sceneDescription] Scene coordinate metadata.
      * @returns {{ x: number, y: number, z: number }}
      */
     static resolveViewScale(preset, sceneDescription = null) {

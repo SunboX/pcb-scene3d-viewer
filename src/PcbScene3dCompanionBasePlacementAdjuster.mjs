@@ -1,3 +1,4 @@
+import { PcbAssemblySceneFrame } from './PcbAssemblySceneFrame.mjs'
 import { PcbScene3dExternalCompanionFallback } from './PcbScene3dExternalCompanionFallback.mjs'
 
 /**
@@ -43,6 +44,8 @@ export class PcbScene3dCompanionBasePlacementAdjuster {
      * @returns {object[]}
      */
     static #companionBases(sceneDescription) {
+        const frame = PcbAssemblySceneFrame.resolve(sceneDescription)
+
         return (
             Array.isArray(sceneDescription?.components)
                 ? sceneDescription.components
@@ -55,7 +58,10 @@ export class PcbScene3dCompanionBasePlacementAdjuster {
                 )
             )
             .map((component) =>
-                PcbScene3dCompanionBasePlacementAdjuster.#buildBase(component)
+                PcbScene3dCompanionBasePlacementAdjuster.#buildBase(
+                    component,
+                    frame
+                )
             )
             .filter(Boolean)
     }
@@ -63,9 +69,10 @@ export class PcbScene3dCompanionBasePlacementAdjuster {
     /**
      * Builds one companion base descriptor from a component.
      * @param {object} component Scene component.
+     * @param {import('./PcbAssemblySceneFrame.mjs').SceneFrame} frame Scene frame.
      * @returns {object | null}
      */
-    static #buildBase(component) {
+    static #buildBase(component, frame) {
         const size = component?.body?.sizeMil || {}
         const heightMil = Number(size.height || 0)
         const widthMil = Number(size.width || 0)
@@ -90,7 +97,10 @@ export class PcbScene3dCompanionBasePlacementAdjuster {
                 y: Number(component?.positionMil?.y || 0),
                 z: Number(component?.positionMil?.z || 0)
             },
-            rotationDeg: Number(component?.rotationDeg || 0),
+            rotationDeg: PcbAssemblySceneFrame.componentRotationDeg(
+                component,
+                frame
+            ),
             widthMil,
             depthMil,
             heightMil,

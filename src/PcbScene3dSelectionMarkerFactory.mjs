@@ -1,3 +1,4 @@
+import { PcbAssemblySceneFrame } from './PcbAssemblySceneFrame.mjs'
 import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
 
 /**
@@ -45,7 +46,7 @@ export class PcbScene3dSelectionMarkerFactory {
             ) ||
             PcbScene3dSelectionMarkerFactory.#boundsFromComponentBody(
                 component,
-                sceneDescription?.board
+                sceneDescription
             )
         const paddedBounds =
             PcbScene3dSelectionMarkerFactory.#expandBounds(bounds)
@@ -190,10 +191,11 @@ export class PcbScene3dSelectionMarkerFactory {
     /**
      * Resolves an axis-aligned board-space bounds box from component body data.
      * @param {object} component Scene component.
-     * @param {object | undefined} board Board metadata.
+     * @param {object | undefined} sceneDescription Scene description.
      * @returns {{ minX: number, minY: number, maxX: number, maxY: number } | null}
      */
-    static #boundsFromComponentBody(component, board) {
+    static #boundsFromComponentBody(component, sceneDescription) {
+        const board = sceneDescription?.board
         const centerX =
             Number(component?.boardPositionMil?.x) ||
             Number(component?.positionMil?.x || 0) + Number(board?.centerX || 0)
@@ -211,7 +213,11 @@ export class PcbScene3dSelectionMarkerFactory {
             return null
         }
 
-        const angle = (Number(component?.rotationDeg || 0) * Math.PI) / 180
+        const rotationDeg = PcbAssemblySceneFrame.componentRotationDeg(
+            component,
+            PcbAssemblySceneFrame.resolve(sceneDescription)
+        )
+        const angle = (rotationDeg * Math.PI) / 180
         const cos = Math.cos(angle)
         const sin = Math.sin(angle)
         return PcbScene3dSelectionMarkerFactory.#boundsFromPoints(

@@ -23,7 +23,8 @@ export class PcbScene3dModelBounds {
         if (
             options.placement?.externalModel?.preserveSourceOrigin ||
             PcbScene3dModelSeatingPolicy.shouldSkipGenericSeating(
-                options?.sceneDescription
+                options?.sceneDescription,
+                options?.placement
             )
         ) {
             return

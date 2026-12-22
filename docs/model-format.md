@@ -49,8 +49,8 @@ toolkits are responsible for creating this data.
 All dimensions are in mils. The runtime centers board detail around
 `board.centerX` and `board.centerY`.
 
-`yAxis` and `componentRotation` tell the assembly export how the scene counts, so
-that the exported board is not its mirror image. `yAxis` is the direction of `y` as
+`yAxis` and `componentRotation` tell the view and the assembly export how the scene
+counts, so that neither shows the mirror image of the board. `yAxis` is the direction of `y` as
 seen from the top. Without it, scenes in `kicad-3d-y-up` and `circuitjson-mm` count
 `up`, and all others `down`. `componentRotation` is the sense of
 `components[].rotationDeg` as seen from the top. Without it, rows turn from `x`
@@ -59,6 +59,9 @@ towards `y`. Rotations of `externalPlacements` always count counterclockwise.
 A component row can name its model itself in `externalModel`. It is shown and
 exported when no external placement belongs to the same component. The row states
 the center of the body, and the model stands on the board below it.
+
+Texts state `yAxis: 'up'` when their rows count `y` up. Their glyphs and angles then
+follow the axes of the scene.
 
 ## Components
 
@@ -139,6 +142,15 @@ instances:
     }
 }
 ```
+
+The view and the assembly export align models by the same steps, in this order:
+`scale` and `rotationDeg`, `boardNormalDirection` turned to the top, the point of
+`originPositionMil` or `originAlignment` moved to the origin, `targetSizeMil` with
+`objectFit`, and `offsetMil`. Bounds are those of all meshes of the file together.
+
+A model that states its origin keeps its height. So do models of CircuitJSON boards
+that count `y` up, because their rows state the position in space. Other models are
+seated on the board. A placement can ask for this with `seatOnBoard: true`.
 
 VRML files state no unit. The viewer takes their coordinates as mils, so the
 builder of a scene has to state the unit in `modelTransform.scale`: a file in

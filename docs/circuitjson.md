@@ -326,7 +326,8 @@ meters, as glTF defines them, needs 1000.
 CircuitJSON counts `y` up. The toolkits for KiCad and Altium Designer keep the
 axes of their source files, which count `y` down, and name the source in
 `source_project_metadata.software_used_string`. The adapter states the direction
-in `yAxis` and `componentRotation` of the scene, and the assembly export follows it.
+in `yAxis` and `componentRotation` of the scene. The 3D view and the assembly export
+follow it, so both show the board the same way round.
 
 Board outlines can be supplied as `pcb_board.outline`, using an array of points:
 

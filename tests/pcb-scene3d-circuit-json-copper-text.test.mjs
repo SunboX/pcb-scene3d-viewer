@@ -107,7 +107,8 @@ test('direct CircuitJSON maps paired copper and mask text to one exposed copper 
         sizeY: 60,
         thickness: 5,
         hasSolderMask: false,
-        solderMaskOpening: true
+        solderMaskOpening: true,
+        yAxis: 'up'
     })
     assert.deepEqual(PcbScene3dCopperDetailFilter.resolve(scene).copperTexts, [
         text
