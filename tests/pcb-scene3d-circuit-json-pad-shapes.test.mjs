@@ -40,29 +40,6 @@ function createFilledSilkscreenArtwork() {
     }))
 }
 
-/**
- * Builds a rotated rectangular outline around one center.
- * @param {{ x: number, y: number }} center Rectangle center.
- * @param {number} width Rectangle width.
- * @param {number} height Rectangle height.
- * @param {number} rotationDeg Counter-clockwise board-space rotation.
- * @returns {{ x: number, y: number }[]}
- */
-function rotatedRectangle(center, width, height, rotationDeg) {
-    const angle = (rotationDeg * Math.PI) / 180
-    const cosine = Math.cos(angle)
-    const sine = Math.sin(angle)
-    return [
-        [-width / 2, -height / 2],
-        [width / 2, -height / 2],
-        [width / 2, height / 2],
-        [-width / 2, height / 2]
-    ].map(([x, y]) => ({
-        x: center.x + x * cosine - y * sine,
-        y: center.y + x * sine + y * cosine
-    }))
-}
-
 test('PcbScene3dCircuitJsonAdapter maps pill SMT pads to rounded rectangles', () => {
     const renderModel = PcbScene3dCircuitJsonAdapter.build([
         createBoard(),
@@ -262,10 +239,10 @@ test('PcbScene3dCircuitJsonAdapter preserves polygon-plated pill slot geometry',
             hole_width: 2.6,
             hole_height: 0.6,
             pad_outline: [
-                { x: 0.7, y: 2.7 },
-                { x: 3.3, y: 2.7 },
-                { x: 3.3, y: 3.3 },
-                { x: 0.7, y: 3.3 }
+                { x: -1.3, y: -0.3 },
+                { x: 1.3, y: -0.3 },
+                { x: 1.3, y: 0.3 },
+                { x: -1.3, y: 0.3 }
             ],
             ccw_rotation: 0,
             layers: ['top', 'bottom']
@@ -296,7 +273,12 @@ test('PcbScene3dCircuitJsonAdapter keeps diagonal and vertical slots in board sp
                 y: center.y,
                 hole_width: 2.6,
                 hole_height: 0.6,
-                pad_outline: rotatedRectangle(center, 2.6, 0.6, rotation),
+                pad_outline: [
+                    { x: -1.3, y: -0.3 },
+                    { x: 1.3, y: -0.3 },
+                    { x: 1.3, y: 0.3 },
+                    { x: -1.3, y: 0.3 }
+                ],
                 ccw_rotation: rotation,
                 layers: ['top', 'bottom']
             }

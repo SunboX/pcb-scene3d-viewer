@@ -390,10 +390,10 @@ rotation-local coordinate system and preserves the pill drill dimensions:
     hole_width: 2.6,
     hole_height: 0.6,
     pad_outline: [
-        { x: 8.7, y: 7.7 },
-        { x: 11.3, y: 7.7 },
-        { x: 11.3, y: 8.3 },
-        { x: 8.7, y: 8.3 }
+        { x: -1.3, y: -0.3 },
+        { x: 1.3, y: -0.3 },
+        { x: 1.3, y: 0.3 },
+        { x: -1.3, y: 0.3 }
     ]
 }
 ```
@@ -405,8 +405,10 @@ the same rotation. Rectangular outer pads may independently use
 `rect_ccw_rotation`, while rotated pill drills use `hole_ccw_rotation`.
 
 SMT pads can use circular, rectangular, rotated rectangular, pill, or polygon
-geometry. The `points` of a `polygon` pad and the `pad_outline` of a
-`hole_with_polygon_pad` hole are board points. An outline that runs back on itself
+geometry. The `points` of a `polygon` pad are board points. The `pad_outline` of a
+`hole_with_polygon_pad` hole counts from its `x` and `y`, and `ccw_rotation` turns
+it together with the drill. Rows of KiCad documents without `pad_outline_origin`
+hold board points there, as earlier toolkits wrote them. An outline that runs back on itself
 to reach a free area or a separate island shows neither the slit nor the bridge.
 Pill pads are normalized as rounded rectangles so their copper keeps the
 expected capsule outline:

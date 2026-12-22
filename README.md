@@ -50,6 +50,9 @@ and height axes are already exchanged. See the
 Version 1.3.37 draws the line around filled shapes on the silkscreen. See the
 [1.3.37 release notes](docs/release-notes-v1.3.37.md).
 
+Version 1.3.39 places the outline of drilled pads where CircuitJSON puts it. See the
+[1.3.39 release notes](docs/release-notes-v1.3.39.md).
+
 Version 1.3.38 draws pads with an outline of their own in full. See the
 [1.3.38 release notes](docs/release-notes-v1.3.38.md).
 

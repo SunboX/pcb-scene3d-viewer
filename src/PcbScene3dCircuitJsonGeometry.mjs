@@ -325,8 +325,12 @@ export class PcbScene3dCircuitJsonGeometry {
      */
     static holeDrillSpec(hole, primitive = null) {
         const center = CircuitJsonUnits.pointMmToMil({
-            x: Number(hole?.x || 0) + Number(hole?.hole_offset_x || 0),
-            y: Number(hole?.y || 0) + Number(hole?.hole_offset_y || 0)
+            x:
+                primitive?.holeX ??
+                Number(hole?.x || 0) + Number(hole?.hole_offset_x || 0),
+            y:
+                primitive?.holeY ??
+                Number(hole?.y || 0) + Number(hole?.hole_offset_y || 0)
         })
         const width = CircuitJsonUnits.mmToMil(
             primitive?.holeWidth || hole?.hole_width || hole?.hole_diameter,

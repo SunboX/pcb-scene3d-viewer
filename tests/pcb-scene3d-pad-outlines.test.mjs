@@ -519,3 +519,82 @@ test('copper under the solder mask ends only below the copper of an outline', ()
         0.0001
     )
 })
+
+/** Place of an invented pad far away from the origin of its board. */
+const FAR = { x: 12, y: -7 }
+
+/**
+ * Asserts that both faces show the turned angle around its drill, in the 3D
+ * view and in the exported board.
+ * @param {object[]} rows Board rows.
+ * @param {number} angleDeg Turn from `x` towards `y` as the rows count.
+ * @param {(point: number[]) => number[]} [place] Brings a board point into the export.
+ * @returns {Promise<void>}
+ */
+async function assertAngleAtPad(rows, angleDeg, place = (point) => point) {
+    const scene = buildScene(rows)
+    const onBoard = (x, y) => {
+        const [[turnedX, turnedY]] = turned([[x, y]], angleDeg)
+        return [FAR.x + turnedX, FAR.y + turnedY]
+    }
+    for (const side of ['top', 'bottom']) {
+        for (const [copper, map] of [
+            [viewTriangles(scene, side), (point) => point],
+            [exportTriangles(await exportedPads(scene, side)), place]
+        ]) {
+            assertNear(area(copper), 7 - Math.PI * 0.09, 0.01)
+            assert.equal(covers(copper, ...map(onBoard(3.5, 0.5))), true)
+            assert.equal(covers(copper, ...map(onBoard(0.5, 3.5))), true)
+            assert.equal(covers(copper, ...map(onBoard(3, 3))), false)
+            assert.equal(covers(copper, ...map(onBoard(0.5, 0.5))), false)
+        }
+    }
+    const [drill] = PcbScene3dDrillPathFactory.resolveBoardDrillSpecs(
+        scene.detail
+    )
+    const [drillX, drillY] = onBoard(0.5, 0.5)
+    assertNear(drill.x * MIL, drillX)
+    assertNear(drill.y * MIL, drillY)
+}
+
+test('outlines of drilled pads count from their pad and turn with it', async () => {
+    for (const rotation of [0, 30, 90]) {
+        await assertAngleAtPad(
+            [
+                drilledPad(ANGLE, {
+                    ...FAR,
+                    hole_diameter: 0.6,
+                    hole_offset_x: 0.5,
+                    hole_offset_y: 0.5,
+                    ccw_rotation: rotation
+                })
+            ],
+            rotation
+        )
+    }
+})
+
+test('drilled pads of KiCad boards stay in place, however their outline counts', async () => {
+    const source = {
+        type: 'source_project_metadata',
+        software_used_string: 'kicad'
+    }
+    const fields = {
+        ...FAR,
+        hole_diameter: 0.6,
+        hole_offset_x: 0.5,
+        hole_offset_y: 0.5
+    }
+    const earlier = drilledPad(
+        ANGLE.map(([x, y]) => [FAR.x + x, FAR.y + y]),
+        fields
+    )
+    const current = drilledPad(ANGLE, {
+        ...fields,
+        pad_outline_origin: 'position'
+    })
+    for (const pad of [earlier, current]) {
+        // KiCad counts `y` down, exported boards count it up.
+        await assertAngleAtPad([source, pad], 0, ([x, y]) => [x, 0 - y])
+    }
+})
