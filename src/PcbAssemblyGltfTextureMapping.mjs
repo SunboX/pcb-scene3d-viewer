@@ -27,6 +27,22 @@ export class PcbAssemblyGltfTextureMapping {
     }
 
     /**
+     * Returns the picture that a model brings along, when a GLTF file may hold
+     * it and every vertex states its place in it.
+     * @param {{ vertices?: number[][], picture?: { uri: string, coordinates: number[][] } } | null | undefined} mesh Source mesh.
+     * @returns {({ uri: string, coordinates: number[][] } & import('./PcbAssemblyGltfTextures.mjs').TextureUse) | null}
+     */
+    static ownPicture(mesh) {
+        const picture = mesh?.picture
+
+        return GLTF_IMAGE_DATA_URI.test(String(picture?.uri || '')) &&
+            Array.isArray(picture.coordinates) &&
+            picture.coordinates.length === mesh?.vertices?.length
+            ? picture
+            : null
+    }
+
+    /**
      * Resolves which picture lies on a face.
      * @param {{ top: string, bottom: string }} pictures Usable pictures.
      * @param {number[]} normal Face normal in the axes of the mesh.

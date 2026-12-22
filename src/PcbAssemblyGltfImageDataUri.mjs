@@ -1,5 +1,10 @@
+const SIGNATURES = Object.freeze({
+    'image/png': [0x89, 0x50, 0x4e, 0x47],
+    'image/jpeg': [0xff, 0xd8, 0xff]
+})
+
 /**
- * Parses and packs GLTF image data URIs.
+ * Builds, parses, and packs GLTF image data URIs.
  */
 export class PcbAssemblyGltfImageDataUri {
     /**
@@ -45,6 +50,43 @@ export class PcbAssemblyGltfImageDataUri {
             ? PcbAssemblyGltfImageDataUri.#base64Bytes(payload)
             : new TextEncoder().encode(decodeURIComponent(payload))
         return { mimeType, bytes }
+    }
+
+    /**
+     * Builds the data URI of a picture. GLTF 2.0 knows PNG and JPEG only, and
+     * the first bytes of a file tell them apart.
+     * @param {Uint8Array | undefined} bytes Picture bytes.
+     * @returns {string} Data URI, empty for other content.
+     */
+    static create(bytes) {
+        const [mimeType] =
+            Object.entries(SIGNATURES).find(([, signature]) =>
+                signature.every((byte, index) => bytes?.[index] === byte)
+            ) || []
+
+        return mimeType
+            ? 'data:' +
+                  mimeType +
+                  ';base64,' +
+                  PcbAssemblyGltfImageDataUri.base64(bytes)
+            : ''
+    }
+
+    /**
+     * Encodes bytes as base64 in browser and Node runtimes.
+     * @param {Uint8Array} bytes Input bytes.
+     * @returns {string}
+     */
+    static base64(bytes) {
+        if (typeof Buffer !== 'undefined') {
+            return Buffer.from(bytes).toString('base64')
+        }
+
+        let binary = ''
+        bytes.forEach((byte) => {
+            binary += String.fromCharCode(byte)
+        })
+        return btoa(binary)
     }
 
     /**

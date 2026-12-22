@@ -379,7 +379,10 @@ Options:
   `color`, optional `opacity`, and optional board `texture`: `top` and `bottom`
   as PNG or JPEG data URIs, and the `bounds` (`minX`, `minY`, `maxX`, `maxY` in
   mesh coordinates) that both pictures cover. Without `bounds` they cover the
-  bounds of the mesh.
+  bounds of the mesh. A mesh with its own `picture` shows that one instead: `uri` as
+  PNG or JPEG data URI, `coordinates` with `[u, v]` for every vertex, counted from the
+  upper left corner of the picture, and optional `wrapS` and `wrapT` (`clamp`,
+  `mirror`, or `repeat`) and `isPixelated` for sharp pixels.
 - `format`: `gltf` or `glb`.
 - `binary`: optional boolean equivalent to `format: 'glb'`.
 - `includeSceneMetadata`: when `true`, emits a default camera and punctual light

@@ -62,7 +62,7 @@ export class ThreeMfFixtures {
 
     /**
      * Packs model parts into one file.
-     * @param {string | Record<string, string>} parts Text of the main part, or of all parts by name.
+     * @param {string | Record<string, string | Uint8Array>} parts Text of the main part, or content of all parts by name.
      * @param {string} [root] Name of the part that the package starts with.
      * @returns {Uint8Array}
      */
@@ -77,7 +77,10 @@ export class ThreeMfFixtures {
                         `<Relationship Target="/${root}" Id="rel0" ` +
                         'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>',
                     ...files
-                }).map(([name, text]) => [name, strToU8(text)])
+                }).map(([name, content]) => [
+                    name,
+                    typeof content === 'string' ? strToU8(content) : content
+                ])
             )
         )
     }

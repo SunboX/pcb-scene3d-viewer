@@ -11,6 +11,12 @@ const MIL_PER_UNIT = Object.freeze({
     foot: 12000,
     meter: 1000000 / 25.4
 })
+const WRAP_MODES = Object.freeze({
+    wrap: 'repeat',
+    mirror: 'mirror',
+    clamp: 'clamp',
+    none: 'clamp'
+})
 const MODEL_RELATIONSHIP = /\/3dmanufacturing\/.*\/3dmodel$/iu
 // Comments, CDATA sections and processing instructions match without a name.
 const TAG_PATTERN =
@@ -35,8 +41,8 @@ const ENTITIES = Object.freeze({
 /**
  * @typedef {object} ThreeMfTriangle
  * @property {number[]} corners Indexes of the three vertices.
- * @property {string} paletteId Id of the color list, empty for none.
- * @property {number[]} colorIndexes Index in the color list for every corner.
+ * @property {string} paletteId Id of the color list or of the list of places in a picture, empty for none.
+ * @property {number[]} colorIndexes Index in that list for every corner.
  */
 
 /**
@@ -48,10 +54,20 @@ const ENTITIES = Object.freeze({
  */
 
 /**
+ * @typedef {object} ThreeMfTexture
+ * @property {string} path Name of the picture in the package.
+ * @property {'clamp' | 'mirror' | 'repeat'} wrapS What lies beside the picture.
+ * @property {'clamp' | 'mirror' | 'repeat'} wrapT What lies above and below the picture.
+ * @property {boolean} isPixelated Whether the pixels of the picture stay sharp.
+ */
+
+/**
  * @typedef {object} ThreeMfPart
  * @property {number} milPerUnit Length of one unit in mils.
  * @property {Map<string, ThreeMfObject>} objects Objects by id.
  * @property {Map<string, number[][]>} palettes Color lists by id, every color as linear RGBA from 0 to 1.
+ * @property {Map<string, ThreeMfTexture>} textures Pictures by id.
+ * @property {Map<string, { textureId: string, coordinates: number[][] }>} textureGroups Lists of places in a picture by id, with `v` from the lower edge up.
  * @property {ThreeMfReference[]} items Objects that the file shows.
  */
 
@@ -61,21 +77,32 @@ const ENTITIES = Object.freeze({
  */
 export class PcbAssemblyThreeMfReader {
     /**
-     * Reads all model parts of a package.
+     * Reads all model parts of a package and the pictures they use.
      * @param {Uint8Array} bytes Package bytes.
-     * @returns {{ rootPath: string, parts: Map<string, ThreeMfPart> }}
+     * @returns {{ rootPath: string, parts: Map<string, ThreeMfPart>, pictures: Map<string, Uint8Array> }}
      */
     static read(bytes) {
         const { rootPath, files } = PcbAssemblyThreeMfReader.#open(bytes)
+        const parts = new Map(
+            [...files].map(([path, content]) => [
+                path,
+                PcbAssemblyThreeMfReader.#readPart(content)
+            ])
+        )
+        const picturePaths = new Set(
+            [...parts.values()].flatMap((part) =>
+                [...part.textures.values()].map((texture) => texture.path)
+            )
+        )
 
         return {
             rootPath,
-            parts: new Map(
-                [...files].map(([path, content]) => [
-                    path,
-                    PcbAssemblyThreeMfReader.#readPart(content)
-                ])
-            )
+            parts,
+            pictures: picturePaths.size
+                ? PcbAssemblyThreeMfReader.#unpack(bytes, (path) =>
+                      picturePaths.has(path)
+                  )
+                : new Map()
         }
     }
 
@@ -120,20 +147,15 @@ export class PcbAssemblyThreeMfReader {
      * @returns {{ rootPath: string, files: Map<string, Uint8Array> }}
      */
     static #open(bytes) {
-        const entries = Object.entries(
-            unzipSync(bytes, {
-                filter: ({ name }) => /\.(?:model|rels)$/iu.test(name)
-            })
-        ).map(([name, content]) => [
-            PcbAssemblyThreeMfReader.partKey(name),
-            content
-        ])
-        const files = new Map(
-            entries.filter(([path]) => path.endsWith('.model'))
+        const entries = PcbAssemblyThreeMfReader.#unpack(bytes, (path) =>
+            /\.(?:model|rels)$/u.test(path)
         )
-        const relationships = entries.find(([path]) => path === '_rels/.rels')
+        const files = new Map(
+            [...entries].filter(([path]) => path.endsWith('.model'))
+        )
+        const relationships = entries.get('_rels/.rels')
         const targets = relationships
-            ? [...PcbAssemblyThreeMfReader.#tags(relationships[1])]
+            ? [...PcbAssemblyThreeMfReader.#tags(relationships)]
                   .filter(
                       ({ name, attributes }) =>
                           name === 'Relationship' &&
@@ -154,6 +176,26 @@ export class PcbAssemblyThreeMfReader {
     }
 
     /**
+     * Unpacks some files of a package.
+     * @param {Uint8Array} bytes Package bytes.
+     * @param {(path: string) => boolean} isWanted Decides by the key of a file.
+     * @returns {Map<string, Uint8Array>} Contents by key.
+     */
+    static #unpack(bytes, isWanted) {
+        const files = unzipSync(bytes, {
+            filter: ({ name }) =>
+                isWanted(PcbAssemblyThreeMfReader.partKey(name))
+        })
+
+        return new Map(
+            Object.entries(files).map(([name, content]) => [
+                PcbAssemblyThreeMfReader.partKey(name),
+                content
+            ])
+        )
+    }
+
+    /**
      * Reads one model part.
      * @param {Uint8Array} content XML bytes.
      * @returns {ThreeMfPart}
@@ -163,10 +205,13 @@ export class PcbAssemblyThreeMfReader {
             milPerUnit: MIL_PER_UNIT.millimeter,
             objects: new Map(),
             palettes: new Map(),
+            textures: new Map(),
+            textureGroups: new Map(),
             items: []
         }
         let object = null
         let palette = null
+        let textureGroup = null
 
         for (const { name, attributes } of PcbAssemblyThreeMfReader.#tags(
             content
@@ -191,6 +236,27 @@ export class PcbAssemblyThreeMfReader {
                 case 'color':
                     palette?.push(
                         PcbAssemblyThreeMfReader.#color(attributes.get('color'))
+                    )
+                    break
+                case 'texture2d':
+                    part.textures.set(
+                        attributes.get('id') || '',
+                        PcbAssemblyThreeMfReader.#texture(attributes)
+                    )
+                    break
+                case 'texture2dgroup':
+                    textureGroup = {
+                        textureId: attributes.get('texid') || '',
+                        coordinates: []
+                    }
+                    part.textureGroups.set(
+                        attributes.get('id') || '',
+                        textureGroup
+                    )
+                    break
+                case 'tex2coord':
+                    textureGroup?.coordinates.push(
+                        ['u', 'v'].map((axis) => Number(attributes.get(axis)))
                     )
                     break
                 case 'object':
@@ -230,6 +296,27 @@ export class PcbAssemblyThreeMfReader {
         }
 
         return part
+    }
+
+    /**
+     * Reads the description of one picture.
+     * @param {Map<string, string>} attributes Attributes of the picture.
+     * @returns {ThreeMfTexture}
+     */
+    static #texture(attributes) {
+        const wrap = (name) => {
+            const style = attributes.get(name) || ''
+            return Object.hasOwn(WRAP_MODES, style)
+                ? WRAP_MODES[style]
+                : WRAP_MODES.wrap
+        }
+
+        return {
+            path: PcbAssemblyThreeMfReader.partKey(attributes.get('path')),
+            wrapS: wrap('tilestyleu'),
+            wrapT: wrap('tilestylev'),
+            isPixelated: attributes.get('filter') === 'nearest'
+        }
     }
 
     /**

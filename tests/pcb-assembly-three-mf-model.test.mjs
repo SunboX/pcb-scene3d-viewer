@@ -4,6 +4,7 @@ import test from 'node:test'
 import * as THREE from 'three'
 
 import { PcbAssemblyColor } from '../src/PcbAssemblyColor.mjs'
+import { PcbAssemblyGltfWriter } from '../src/PcbAssemblyGltfWriter.mjs'
 import { PcbAssemblyModelMeshLoader } from '../src/PcbAssemblyModelMeshLoader.mjs'
 import { PcbScene3dExternalModelGroupLoader } from '../src/PcbScene3dExternalModelGroupLoader.mjs'
 import { AssemblyExportFixtures as Fixtures } from './helpers/AssemblyExportFixtures.mjs'
@@ -328,5 +329,98 @@ test('whole boards hold 3MF models in the same place as WRL models', async () =>
             Fixtures.distinct(expectedBody.vertices)
         )
         assert.ok(Fixtures.volume(body) > 0)
+    }
+})
+
+/**
+ * Packs a wedge whose first triangle shows a picture.
+ * @param {Uint8Array | undefined} picture Picture bytes, `undefined` for a missing file.
+ * @param {string} [fields] Further attributes of the picture.
+ * @returns {Uint8Array}
+ */
+function pictured(picture, fields = '') {
+    return Files.pack({
+        ...(picture ? { '3D/Textures/Mark.PNG': picture } : {}),
+        '3D/3dmodel.model': Files.part(
+            `<m:texture2d id="3" path="/3D/Textures/mark.png" contenttype="image/png" ${fields}/>` +
+                '<m:texture2dgroup id="4" texid="3"><m:tex2coord u="0" v="0"/>' +
+                '<m:tex2coord u="0.25" v="1"/><m:tex2coord u="2" v="0.5"/></m:texture2dgroup>' +
+                `<object id="2">${Files.wedgeMesh(['pid="4" p1="0" p2="1" p3="2"'])}</object>`,
+            '<item objectid="2"/>'
+        )
+    })
+}
+
+test('pictures of 3MF files lie on the exported faces', async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])
+    const [mesh, rest] = await load(
+        pictured(png, 'tilestyleu="mirror" tilestylev="none" filter="nearest"')
+    )
+
+    assert.equal(mesh.faces.length, 1)
+    assert.equal(rest.faces.length, 3)
+    assert.equal(rest.picture, undefined)
+    // The corners of the triangle are the origin, the end in y, and that in x.
+    assert.deepEqual(
+        mesh.vertices.map((vertex) =>
+            vertex.map((value) => Math.round(value / MIL_PER_MM))
+        ),
+        [
+            [0, 0, 0],
+            [0, 1, 0],
+            [3, 0, 0]
+        ]
+    )
+    assert.deepEqual(mesh.picture.coordinates, [
+        [0, 1],
+        [0.25, 0],
+        [2, 0.5]
+    ])
+
+    const gltf = PcbAssemblyGltfWriter.write({ meshes: [mesh, rest] })
+    const material =
+        gltf.materials[gltf.meshes[0].primitives[0].material]
+            .pbrMetallicRoughness
+    const texture = gltf.textures[material.baseColorTexture.index]
+
+    assert.deepEqual(material.baseColorFactor, [1, 1, 1, 1])
+    assert.equal(
+        gltf.images[texture.source].uri,
+        'data:image/png;base64,' + Buffer.from(png).toString('base64')
+    )
+    assert.deepEqual(gltf.samplers[texture.sampler], {
+        magFilter: 9728,
+        minFilter: 9728,
+        wrapS: 33648,
+        wrapT: 33071
+    })
+    assert.equal(
+        gltf.accessors[gltf.meshes[0].primitives[0].attributes.TEXCOORD_0]
+            .count,
+        3
+    )
+    assert.equal(gltf.meshes[1].primitives[0].attributes.TEXCOORD_0, undefined)
+})
+
+test('pictures of 3MF files repeat when the file states nothing else', async () => {
+    const [mesh] = await load(
+        pictured(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))
+    )
+
+    assert.match(mesh.picture.uri, /^data:image\/jpeg;base64,/u)
+    assert.deepEqual(
+        [mesh.picture.wrapS, mesh.picture.wrapT, mesh.picture.isPixelated],
+        ['repeat', 'repeat', false]
+    )
+})
+
+test('missing and unknown pictures of 3MF files leave the faces white', async () => {
+    for (const picture of [undefined, new Uint8Array([1, 2, 3, 4])]) {
+        const [mesh, ...others] = await load(pictured(picture))
+
+        assert.equal(others.length, 0)
+        assert.equal(mesh.faces.length, 4)
+        assert.equal(mesh.picture, undefined)
+        assert.deepEqual(mesh.color, [1, 1, 1])
     }
 })

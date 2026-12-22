@@ -3,6 +3,7 @@ import { PcbAssemblyExportCoordinateFrame } from './PcbAssemblyExportCoordinateF
 import { PcbAssemblyGltfImageDataUri } from './PcbAssemblyGltfImageDataUri.mjs'
 import { PcbAssemblyGltfSceneCamera } from './PcbAssemblyGltfSceneCamera.mjs'
 import { PcbAssemblyGltfTextureMapping } from './PcbAssemblyGltfTextureMapping.mjs'
+import { PcbAssemblyGltfTextures } from './PcbAssemblyGltfTextures.mjs'
 import { PcbAssemblyPolygonTriangulator } from './PcbAssemblyPolygonTriangulator.mjs'
 
 const FLOAT_COMPONENT = 5126
@@ -56,17 +57,15 @@ export class PcbAssemblyGltfWriter {
                 assembly
             )
         }
-        if (binary) {
-            state.images = PcbAssemblyGltfImageDataUri.pack(
-                state.images,
-                (bytes) =>
-                    PcbAssemblyGltfWriter.#appendBufferView(
-                        state,
-                        bytes,
-                        undefined
-                    )
-            )
-        }
+        const images = binary
+            ? PcbAssemblyGltfImageDataUri.pack(state.textures.images, (bytes) =>
+                  PcbAssemblyGltfWriter.#appendBufferView(
+                      state,
+                      bytes,
+                      undefined
+                  )
+              )
+            : state.textures.images
 
         const buffer = PcbAssemblyGltfWriter.#concatBuffer(state.bufferParts)
         const gltf = {
@@ -98,20 +97,9 @@ export class PcbAssemblyGltfWriter {
         if (!binary) {
             gltf.buffers[0].uri =
                 'data:application/octet-stream;base64,' +
-                PcbAssemblyGltfWriter.#base64(buffer)
+                PcbAssemblyGltfImageDataUri.base64(buffer)
         }
-        if (state.images.length) {
-            gltf.samplers = [
-                {
-                    magFilter: 9729,
-                    minFilter: 9987,
-                    wrapS: 33071,
-                    wrapT: 33071
-                }
-            ]
-            gltf.images = state.images
-            gltf.textures = state.textures
-        }
+        Object.assign(gltf, state.textures.entries(images))
         if (state.cameras.length) {
             gltf.cameras = state.cameras
         }
@@ -139,10 +127,7 @@ export class PcbAssemblyGltfWriter {
             accessors: [],
             materials: [],
             materialIndexes: new Map(),
-            images: [],
-            imageIndexes: new Map(),
-            textures: [],
-            textureIndexes: new Map(),
+            textures: new PcbAssemblyGltfTextures(),
             meshIndexes: new Map(),
             meshes: [],
             nodes: [],
@@ -263,6 +248,7 @@ export class PcbAssemblyGltfWriter {
                 bottom: String(mesh?.texture?.bottom || ''),
                 bounds: mesh?.texture?.bounds || null
             },
+            picture: mesh?.picture || null,
             material: mesh?.material || null,
             vertexColors: Array.isArray(mesh?.vertexColors)
                 ? mesh.vertexColors
@@ -281,6 +267,7 @@ export class PcbAssemblyGltfWriter {
         const faces = Array.isArray(mesh?.faces) ? mesh.faces : []
         const pictures = PcbAssemblyGltfTextureMapping.pictures(mesh)
         const bounds = PcbAssemblyGltfTextureMapping.bounds(mesh)
+        const picture = PcbAssemblyGltfTextureMapping.ownPicture(mesh)
         const vertexColors = PcbAssemblyGltfWriter.#vertexColors(mesh)
         const groups = new Map()
 
@@ -290,15 +277,17 @@ export class PcbAssemblyGltfWriter {
                 indexes,
                 vertices
             )
-            const textureKind = PcbAssemblyGltfTextureMapping.faceKind(
-                pictures,
-                PcbAssemblyGltfWriter.#sourceFaceNormal(vertices, indexes)
-            )
+            const textureKind = picture
+                ? 'model'
+                : PcbAssemblyGltfTextureMapping.faceKind(
+                      pictures,
+                      PcbAssemblyGltfWriter.#sourceFaceNormal(vertices, indexes)
+                  )
             const materialIndex = PcbAssemblyGltfWriter.#materialIndex(
                 state,
                 mesh,
                 textureKind,
-                pictures[textureKind] || ''
+                picture || { uri: pictures[textureKind] || '' }
             )
             const groupKey = String(materialIndex) + ':' + textureKind
             const group =
@@ -311,8 +300,14 @@ export class PcbAssemblyGltfWriter {
                     group,
                     vertices,
                     triangle,
-                    bounds,
-                    textureKind !== 'solid',
+                    textureKind === 'solid'
+                        ? null
+                        : (index) =>
+                              picture?.coordinates[index] ||
+                              PcbAssemblyGltfTextureMapping.coordinates(
+                                  vertices[index],
+                                  bounds
+                              ),
                     vertexColors
                 )
             })
@@ -359,8 +354,7 @@ export class PcbAssemblyGltfWriter {
      * @param {object} group Primitive group.
      * @param {number[][]} vertices Source vertices.
      * @param {number[]} triangle Source vertex indexes.
-     * @param {{ minX: number, maxX: number, minY: number, maxY: number }} bounds XY bounds.
-     * @param {boolean} includeTexcoords Whether to emit texture coordinates.
+     * @param {((index: number) => number[]) | null} texcoordOf Resolves the place of a vertex in the picture, `null` without a picture.
      * @param {(number[] | null)[]} vertexColors Optional vertex colors.
      * @returns {void}
      */
@@ -368,8 +362,7 @@ export class PcbAssemblyGltfWriter {
         group,
         vertices,
         triangle,
-        bounds,
-        includeTexcoords,
+        texcoordOf,
         vertexColors
     ) {
         const points = triangle.map((index) =>
@@ -381,11 +374,8 @@ export class PcbAssemblyGltfWriter {
         points.forEach((point, index) => {
             group.positions.push(point[0], point[1], point[2])
             group.normals.push(normal[0], normal[1], normal[2])
-            if (includeTexcoords) {
-                const uv = PcbAssemblyGltfTextureMapping.coordinates(
-                    vertices[triangle[index]],
-                    bounds
-                )
+            if (texcoordOf) {
+                const uv = texcoordOf(triangle[index])
                 group.texcoords.push(uv[0], uv[1])
             }
             if (vertexColors.length) {
@@ -537,22 +527,25 @@ export class PcbAssemblyGltfWriter {
      * @param {object} state Writer state.
      * @param {object} mesh Source mesh.
      * @param {string} textureKind Texture kind.
-     * @param {string} textureUri Picture on the face, empty for none.
+     * @param {{ uri: string } & import('./PcbAssemblyGltfTextures.mjs').TextureUse} picture Picture on the face, with an empty URI for none.
      * @returns {number}
      */
-    static #materialIndex(state, mesh, textureKind, textureUri) {
+    static #materialIndex(state, mesh, textureKind, picture) {
+        const textureIndex = picture.uri
+            ? state.textures.index(picture.uri, picture)
+            : null
         const meshColor = PcbAssemblyGltfWriter.#color(
             PcbAssemblyColor.baseColorOf(mesh),
             mesh?.opacity
         )
         // A viewer multiplies picture and color. The picture has its own.
-        const color = textureUri ? [1, 1, 1, meshColor[3]] : meshColor
+        const color = picture.uri ? [1, 1, 1, meshColor[3]] : meshColor
         const key =
             color.join(',') +
             ':' +
             String(textureKind || 'solid') +
             ':' +
-            textureUri +
+            textureIndex +
             ':' +
             JSON.stringify(mesh?.material || null)
 
@@ -565,10 +558,8 @@ export class PcbAssemblyGltfWriter {
             metallicFactor: 0,
             roughnessFactor: 0.72
         }
-        if (textureUri) {
-            pbr.baseColorTexture = {
-                index: PcbAssemblyGltfWriter.#textureIndex(state, textureUri)
-            }
+        if (picture.uri) {
+            pbr.baseColorTexture = { index: textureIndex }
         }
 
         const material = {
@@ -587,42 +578,6 @@ export class PcbAssemblyGltfWriter {
         state.materials.push(material)
         state.materialIndexes.set(key, state.materials.length - 1)
         return state.materials.length - 1
-    }
-
-    /**
-     * Resolves a texture index for a data URI.
-     * @param {object} state Writer state.
-     * @param {string} uri Image data URI.
-     * @returns {number}
-     */
-    static #textureIndex(state, uri) {
-        if (state.textureIndexes.has(uri)) {
-            return state.textureIndexes.get(uri)
-        }
-
-        const imageIndex = PcbAssemblyGltfWriter.#imageIndex(state, uri)
-        state.textures.push({
-            sampler: 0,
-            source: imageIndex
-        })
-        state.textureIndexes.set(uri, state.textures.length - 1)
-        return state.textures.length - 1
-    }
-
-    /**
-     * Resolves an image index for a data URI.
-     * @param {object} state Writer state.
-     * @param {string} uri Image data URI.
-     * @returns {number}
-     */
-    static #imageIndex(state, uri) {
-        if (state.imageIndexes.has(uri)) {
-            return state.imageIndexes.get(uri)
-        }
-
-        state.images.push({ uri })
-        state.imageIndexes.set(uri, state.images.length - 1)
-        return state.images.length - 1
     }
 
     /**
@@ -849,23 +804,6 @@ export class PcbAssemblyGltfWriter {
      */
     static #paddingLength(byteLength) {
         return (4 - (byteLength % 4)) % 4
-    }
-
-    /**
-     * Encodes bytes as base64 in browser and Node runtimes.
-     * @param {Uint8Array} bytes Binary bytes.
-     * @returns {string}
-     */
-    static #base64(bytes) {
-        if (typeof Buffer !== 'undefined') {
-            return Buffer.from(bytes).toString('base64')
-        }
-
-        let binary = ''
-        bytes.forEach((byte) => {
-            binary += String.fromCharCode(byte)
-        })
-        return btoa(binary)
     }
 
     /**
