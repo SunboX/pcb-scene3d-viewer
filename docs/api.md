@@ -425,6 +425,18 @@ glTF, Three.js, and the STEP importer count them. All writers take them.
 - `displayColorOf(mesh)` returns the one display color that STEP and WRL files hold.
   Different vertex colors give their mean.
 
+### `PcbAssemblyPolygonTriangulator`
+
+Faces of assembly meshes may have any number of corners and notches. The GLTF writer and
+STEP files with triangles split them into triangles, WRL files hold convex faces, and
+STEP solids keep every face whole.
+
+- `triangulateFace(indexes, vertices)` returns triangles that cover the face and nothing
+  beside it, in its winding. Points on a straight edge stay corners, so that neighboring
+  faces share all edges.
+- `convexFaces(indexes, vertices)` returns a convex face as it is and splits any other one.
+- `normal(points)` returns the unit normal of a polygon, wherever its first corner lies.
+
 ### `PcbAssemblyBoardArtwork.apply(meshes, sceneDescription, pictures)`
 
 Attaches `pictures.top` and `pictures.bottom` to all board meshes that

@@ -592,11 +592,7 @@ export class PcbAssemblyGltfWriter {
             return [0, 0, 1]
         }
 
-        return PcbAssemblyGltfWriter.#triangleNormal([
-            points[0],
-            points[1],
-            points[2]
-        ])
+        return PcbAssemblyPolygonTriangulator.normal(points)
     }
 
     /**

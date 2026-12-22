@@ -648,37 +648,17 @@ export class PcbAssemblyStepWriter {
         const points = indexes.map((index) =>
             PcbAssemblyStepWriter.#scaledVertex(vertices[index])
         )
-        const anchor = points[0]
+        const normal = PcbAssemblyPolygonTriangulator.normal(points)
+        const firstEdge = points
+            .map((point) => PcbAssemblyStepWriter.#subtract(point, points[0]))
+            .find((edge) => PcbAssemblyStepWriter.#distance(edge) > 0.0000001)
 
-        for (let first = 1; first < points.length - 1; first += 1) {
-            const firstEdge = PcbAssemblyStepWriter.#subtract(
-                points[first],
-                anchor
-            )
-
-            if (PcbAssemblyStepWriter.#distance(firstEdge) <= 0.0000001) {
-                continue
-            }
-
-            for (let second = first + 1; second < points.length; second += 1) {
-                const secondEdge = PcbAssemblyStepWriter.#subtract(
-                    points[second],
-                    anchor
-                )
-                const normal = PcbAssemblyStepWriter.#normalize(
-                    PcbAssemblyStepWriter.#cross(firstEdge, secondEdge)
-                )
-
-                if (PcbAssemblyStepWriter.#distance(normal) > 0) {
-                    return {
-                        normal,
-                        xDirection: PcbAssemblyStepWriter.#normalize(firstEdge)
-                    }
-                }
-            }
-        }
-
-        return null
+        return firstEdge && PcbAssemblyStepWriter.#distance(normal) > 0
+            ? {
+                  normal,
+                  xDirection: PcbAssemblyStepWriter.#normalize(firstEdge)
+              }
+            : null
     }
 
     /**

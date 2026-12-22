@@ -24,6 +24,8 @@ The test suite covers:
   `Euler` of Three.js, in the view and in the export;
 - mirrored and turned texts of CircuitJSON boards on both sides, with and without a
   statement in the row;
+- area, winding, pictures, and closed edges of boards and copper with notches in WRL, GLTF, and
+  STEP files, as solids and as triangles;
 - VRML nodes, units of glTF files, and the syntax of STEP files;
 - units, components, model parts, colors, and pictures of 3MF files in the assembly export, and
   their unit in the view;

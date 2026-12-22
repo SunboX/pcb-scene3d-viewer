@@ -1,6 +1,7 @@
 import { PcbAssemblyColor } from './PcbAssemblyColor.mjs'
 import { PcbAssemblyExportCoordinateFrame } from './PcbAssemblyExportCoordinateFrame.mjs'
 import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
+import { PcbAssemblyPolygonTriangulator } from './PcbAssemblyPolygonTriangulator.mjs'
 
 /**
  * Writes PCB assembly meshes as VRML 2.0 WRL.
@@ -56,12 +57,10 @@ export class PcbAssemblyWrlWriter {
             '        ] }\n' +
             '        coordIndex [\n' +
             faces
-                .map(
-                    (face) =>
-                        '          ' +
-                        PcbAssemblyWrlWriter.#faceIndices(face) +
-                        ' -1,\n'
+                .flatMap((face) =>
+                    PcbAssemblyWrlWriter.#convexFaces(face, vertices)
                 )
+                .map((face) => '          ' + face.join(' ') + ' -1,\n')
                 .join('') +
             '        ]\n' +
             '      }\n' +
@@ -83,14 +82,19 @@ export class PcbAssemblyWrlWriter {
     }
 
     /**
-     * Formats one face index list.
+     * Splits one face into the convex faces that VRML expects. Programs may
+     * fill notches of other faces, and some do so in spite of `convex FALSE`.
      * @param {number[]} face Face indices.
-     * @returns {string}
+     * @param {number[][]} vertices Mesh vertices.
+     * @returns {number[][]}
      */
-    static #faceIndices(face) {
-        return (Array.isArray(face) ? face : [])
-            .map((index) => String(Number(index || 0)))
-            .join(' ')
+    static #convexFaces(face, vertices) {
+        return PcbAssemblyPolygonTriangulator.convexFaces(
+            (Array.isArray(face) ? face : []).map((index) =>
+                Number(index || 0)
+            ),
+            vertices
+        )
     }
 
     /**

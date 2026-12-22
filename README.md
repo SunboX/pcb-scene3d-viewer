@@ -47,6 +47,9 @@ second quarter-turn when the imported assembly envelope proves that its depth
 and height axes are already exchanged. See the
 [1.3.3 release notes](docs/release-notes-v1.3.3.md).
 
+Version 1.3.33 fills boards and copper with notches right in every exported file. See the
+[1.3.33 release notes](docs/release-notes-v1.3.33.md).
+
 Version 1.3.32 writes the texts of a board as letters into exported boards, where they were
 blocks. See the [1.3.32 release notes](docs/release-notes-v1.3.32.md).
 
