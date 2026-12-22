@@ -148,6 +148,14 @@ The view and the assembly export align models by the same steps, in this order:
 `originPositionMil` or `originAlignment` moved to the origin, `targetSizeMil` with
 `objectFit`, and `offsetMil`. Bounds are those of all meshes of the file together.
 
+The aligned model then takes its place on the board, again in the same way for
+both: `tiltDeg` of the placement, the side (on the bottom a model is turned over
+around its `x` axis), `rotationDeg` of the placement, and `positionMil`. `tiltDeg` is
+optional and holds the angles `{ x, y, z }` of a model that does not stand upright
+on its side, in degrees. They are intrinsic `XYZ` angles, right-handed with `z` away
+from the board: the matrix is `Rx * Ry * Rz`, as `Euler` of Three.js reads the
+order `XYZ`.
+
 A model that states its origin keeps its height. So do models of CircuitJSON boards
 that count `y` up, because their rows state the position in space. Other models are
 seated on the board. A placement can ask for this with `seatOnBoard: true`.

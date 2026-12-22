@@ -407,10 +407,35 @@ export class PcbScene3dExternalModels {
             placement
         })
         alignedGroup.position.z += modelOffset.z
-        adjustmentGroup.add(alignedGroup)
+        adjustmentGroup.add(
+            PcbScene3dExternalModels.#wrapTilt(THREE, alignedGroup, placement)
+        )
         mountRig.faceGroup.add(adjustmentGroup)
 
         return wrapperGroup
+    }
+
+    /**
+     * Tilts a model around the position of its placement.
+     * @param {any} THREE
+     * @param {any} modelGroup Aligned and seated model group.
+     * @param {{ tiltDeg?: { x: number, y: number, z: number } }} placement
+     * @returns {any}
+     */
+    static #wrapTilt(THREE, modelGroup, placement) {
+        const tilt = placement?.tiltDeg
+        if (!tilt) return modelGroup
+
+        const tiltGroup = new THREE.Group()
+        tiltGroup.rotation.set(
+            (tilt.x * Math.PI) / 180,
+            (tilt.y * Math.PI) / 180,
+            (tilt.z * Math.PI) / 180,
+            'XYZ'
+        )
+        tiltGroup.add(modelGroup)
+
+        return tiltGroup
     }
 
     /**

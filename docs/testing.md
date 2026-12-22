@@ -20,6 +20,8 @@ The test suite covers:
   simple bodies a board file describes, beside the ones of the view;
 - place, turn, alignment, and size of models, generated bodies, and texts of CircuitJSON
   boards in the view beside the export, for all sources of the rows;
+- rotations of CircuitJSON models around all axes on both sides of the board, against
+  `Euler` of Three.js, in the view and in the export;
 - VRML nodes, units of glTF files, and the syntax of STEP files;
 - units, components, model parts, colors, and pictures of 3MF files in the assembly export, and
   their unit in the view;

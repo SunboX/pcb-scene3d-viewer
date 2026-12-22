@@ -25,6 +25,7 @@ import { CircuitJsonCadModelAssetResolver } from './CircuitJsonCadModelAssetReso
 import { PcbScene3dDescriptorSafeRecord } from './PcbScene3dDescriptorSafeRecord.mjs'
 import { PcbScene3dCircuitJsonModelAsset } from './PcbScene3dCircuitJsonModelAsset.mjs'
 import { PcbScene3dCircuitJsonPadCorner } from './PcbScene3dCircuitJsonPadCorner.mjs'
+import { PcbScene3dModelBoardRotation } from './PcbScene3dModelBoardRotation.mjs'
 
 const DEFAULT_COMPONENT_HEIGHT_MIL = 60
 const RECTANGULAR_PAD_SHAPE = 2
@@ -128,7 +129,7 @@ export class PcbScene3dCircuitJsonAdapter {
             PcbScene3dCircuitJsonAdapter.#buildExternalPlacements(
                 index,
                 board,
-                resolvedOptions,
+                { ...resolvedOptions, yAxis: conventions.yAxis },
                 componentNames
             )
         const externalPlacementByComponentId =
@@ -445,9 +446,11 @@ export class PcbScene3dCircuitJsonAdapter {
             ),
             pcbComponentId: String(component?.pcb_component_id || ''),
             mountSide,
-            rotationDeg: PcbScene3dCircuitJsonAdapter.#placementRotationDeg(
+            ...PcbScene3dModelBoardRotation.ofRow(
                 cadComponent,
-                component
+                component,
+                mountSide,
+                options.yAxis
             ),
             positionMil: PcbScene3dCircuitJsonAdapter.#placementPositionMil(
                 cadComponent,
@@ -678,23 +681,6 @@ export class PcbScene3dCircuitJsonAdapter {
             y: point.y - Number(board?.centerY || 0),
             z
         }
-    }
-
-    /**
-     * Resolves placement rotation in board space.
-     * @param {object} cadComponent CAD component element.
-     * @param {object | undefined} component PCB component element.
-     * @returns {number}
-     */
-    static #placementRotationDeg(cadComponent, component) {
-        return Number(
-            cadComponent?.rotation?.z ??
-                cadComponent?.rotationDeg ??
-                cadComponent?.rotation ??
-                component?.rotation ??
-                component?.ccw_rotation ??
-                0
-        )
     }
 
     /**

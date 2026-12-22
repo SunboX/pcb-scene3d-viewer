@@ -1,4 +1,5 @@
 import earcut from 'earcut'
+import { PcbScene3dModelBoardRotation } from './PcbScene3dModelBoardRotation.mjs'
 
 const FULL_CIRCLE_DEGREES = 360
 
@@ -474,8 +475,9 @@ export class PcbAssemblyMeshUtils {
     }
 
     /**
-     * Applies a placement transform to one mesh. On the bottom side the mesh is
-     * turned over around its `x` axis, which keeps its shape.
+     * Applies a placement transform to one mesh: first the tilt of the model,
+     * then its side, its turn on the board and its position. On the bottom side
+     * the mesh is turned over around its `x` axis, which keeps its shape.
      * @param {{ name: string, vertices: number[][], faces: number[][], color?: number[] }} mesh Source mesh.
      * @param {object} placement Placement metadata.
      * @returns {{ name: string, vertices: number[][], faces: number[][], color?: number[] }}
@@ -488,14 +490,20 @@ export class PcbAssemblyMeshUtils {
         const position = placement?.positionMil || {}
         const mountSide = String(placement?.mountSide || 'top').toLowerCase()
         const sideSign = mountSide === 'bottom' ? -1 : 1
+        const tilt = placement?.tiltDeg
+            ? PcbScene3dModelBoardRotation.matrix(placement.tiltDeg)
+            : null
 
         return {
             ...mesh,
             vertices: mesh.vertices.map((vertex) => {
-                const modelPoint = PcbAssemblyMeshUtils.#applyModelTransform(
+                const uprightPoint = PcbAssemblyMeshUtils.#applyModelTransform(
                     vertex,
                     placement?.modelTransform
                 )
+                const modelPoint = tilt
+                    ? PcbScene3dModelBoardRotation.apply(tilt, uprightPoint)
+                    : uprightPoint
                 const y = modelPoint.y * sideSign
                 const z = modelPoint.z * sideSign
                 const rotatedX = modelPoint.x * cos - y * sin

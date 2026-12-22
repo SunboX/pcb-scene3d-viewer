@@ -458,6 +458,31 @@ Component model metadata can be supplied on `cad_component` elements with
 `model_gltf_url`, `model_stl_url`, or `model_obj_url`. The adapter emits
 external placement metadata for the host runtime or export pipeline to resolve.
 
+`cad_component.rotation` states the whole position of a model on the board, in
+degrees. The angles are intrinsic `XYZ` angles in the axes of the board,
+right-handed with `z` out of the top side, so the matrix is `Rx * Ry * Rz`. This is
+how tscircuit writes and reads them. A part on the bottom side is turned over by
+its angles as well, usually with 180 degrees around `y`, and its turn counts the
+other way:
+
+```js
+{
+    type: 'cad_component',
+    cad_component_id: 'cad_u2',
+    pcb_component_id: 'pcb_u2',
+    source_component_id: 'source_u2',
+    position: { x: 12, y: 8, z: -0.8 },
+    // A part on the bottom, turned by 30 degrees as seen from the top.
+    rotation: { x: 0, y: 180, z: -30 },
+    model_step_url: 'models/u2.step'
+}
+```
+
+Without `rotation` a model follows the side and the turn of its `pcb_component`.
+Rows of the toolkits for KiCad and Altium Designer state only the turn of the part
+in `rotation.z`. Their models follow the layer, and `model_rotation` holds the turn of
+the model in its footprint.
+
 Traces can be supplied as a `route` array. Each adjacent wire point pair becomes
 one track segment:
 
