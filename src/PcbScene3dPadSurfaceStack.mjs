@@ -75,7 +75,7 @@ export class PcbScene3dPadSurfaceStack {
      * @returns {{ bounds: { minX: number, maxX: number, minY: number, maxY: number } }}
      */
     static #resolveFootprint(point, pad, spec, mirrorY) {
-        const rotation = Number(pad?.rotation || 0)
+        const rotation = Number(pad?.rotation || 0) * (mirrorY ? -1 : 1)
         const offset = PcbScene3dPadSurfaceStack.#rotatePoint(
             { x: spec.offsetX, y: mirrorY ? -spec.offsetY : spec.offsetY },
             rotation

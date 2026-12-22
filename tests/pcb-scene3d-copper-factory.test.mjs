@@ -101,7 +101,8 @@ test('PcbScene3dCopperFactory separates top and bottom copper detail', () => {
     assert.equal(bottomPadRoot.position.y, -45)
     assert.equal(bottomPadRoot.children[0].position.z, 32.1)
     assert.equal(topPadRoot.rotation.z, Math.PI / 2)
-    assert.equal(bottomPadRoot.rotation.z, Math.PI / 2)
+    // The bottom face is drawn mirrored and turned over as a whole.
+    assert.equal(bottomPadRoot.rotation.z, -Math.PI / 2)
 })
 
 test('PcbScene3dCopperFactory rounds track endpoints like KiCad copper', () => {

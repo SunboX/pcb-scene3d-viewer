@@ -15,6 +15,7 @@ import { PcbScene3dCircuitJsonSilkscreenDetailBuilder } from './PcbScene3dCircui
 import { PcbScene3dFootprintBodyBuilder } from './PcbScene3dFootprintBodyBuilder.mjs'
 import { PcbScene3dCircuitJsonLayer } from './PcbScene3dCircuitJsonLayer.mjs'
 import { PcbScene3dCircuitJsonInput } from './PcbScene3dCircuitJsonInput.mjs'
+import { PcbScene3dCircuitJsonRowAngles } from './PcbScene3dCircuitJsonRowAngles.mjs'
 import { PcbScene3dCircuitJsonRowConventions } from './PcbScene3dCircuitJsonRowConventions.mjs'
 import { PcbScene3dCircuitJsonTraceRouteBuilder } from './PcbScene3dCircuitJsonTraceRouteBuilder.mjs'
 import { PcbScene3dCircuitJsonThermalSpokeBuilder } from './PcbScene3dCircuitJsonThermalSpokeBuilder.mjs'
@@ -105,15 +106,19 @@ export class PcbScene3dCircuitJsonAdapter {
                       context
                   )
                 : options
-        const board = PcbScene3dCircuitJsonGeometry.buildBoard(
-            index,
-            resolvedOptions
-        )
         const conventions = PcbScene3dCircuitJsonRowConventions.resolve(
             index,
             context.source?.format
         )
-        const detail = PcbScene3dCircuitJsonAdapter.#buildDetail(index, {
+        const flatIndex = PcbScene3dCircuitJsonRowAngles.apply(
+            index,
+            conventions
+        )
+        const board = PcbScene3dCircuitJsonGeometry.buildBoard(
+            flatIndex,
+            resolvedOptions
+        )
+        const detail = PcbScene3dCircuitJsonAdapter.#buildDetail(flatIndex, {
             ...resolvedOptions,
             yAxis: conventions.yAxis
         })
@@ -147,7 +152,8 @@ export class PcbScene3dCircuitJsonAdapter {
         return {
             sourceFormat: context.source?.format || 'circuitjson',
             coordinateSystem: 'circuitjson-mm',
-            ...conventions,
+            yAxis: conventions.yAxis,
+            componentRotation: conventions.componentRotation,
             board,
             components,
             externalPlacements,

@@ -6,6 +6,7 @@ import { PcbScene3dPadFactory } from './PcbScene3dPadFactory.mjs'
 import { PcbScene3dCopperDrillCutoutBuilder } from './PcbScene3dCopperDrillCutoutBuilder.mjs'
 import { PcbScene3dStrokeCutoutBuilder } from './PcbScene3dStrokeCutoutBuilder.mjs'
 import { PcbScene3dViaLayerSpan } from './PcbScene3dViaLayerSpan.mjs'
+import { PcbScene3dPadCopperSide } from './PcbScene3dPadCopperSide.mjs'
 
 /**
  * Builds board-space surface keepouts used to clip silkscreen primitives.
@@ -345,42 +346,7 @@ export class PcbScene3dSilkscreenCopperCutoutBuilder {
             return false
         }
 
-        if (
-            PcbScene3dSilkscreenCopperCutoutBuilder.#hasPadSideSize(pad, side)
-        ) {
-            return true
-        }
-
-        const alternateSide = side === 'bottom' ? 'top' : 'bottom'
-        const alternateSideHasSize =
-            PcbScene3dSilkscreenCopperCutoutBuilder.#hasPadSideSize(
-                pad,
-                alternateSide
-            )
-        const midHasSize =
-            Number(pad?.sizeMidX || 0) > 0 || Number(pad?.sizeMidY || 0) > 0
-
-        return (
-            !alternateSideHasSize &&
-            (midHasSize || Number(pad?.holeDiameter || 0) > 0)
-        )
-    }
-
-    /**
-     * Returns true when a pad has an explicit copper size on one face.
-     * @param {object} pad Normalized pad.
-     * @param {'top' | 'bottom'} side Board face.
-     * @returns {boolean}
-     */
-    static #hasPadSideSize(pad, side) {
-        if (side === 'bottom') {
-            return (
-                Number(pad?.sizeBottomX || 0) > 0 ||
-                Number(pad?.sizeBottomY || 0) > 0
-            )
-        }
-
-        return Number(pad?.sizeTopX || 0) > 0 || Number(pad?.sizeTopY || 0) > 0
+        return PcbScene3dPadCopperSide.reaches(pad, side)
     }
 
     /**

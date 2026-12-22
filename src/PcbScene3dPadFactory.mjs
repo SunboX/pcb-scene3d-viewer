@@ -4,6 +4,7 @@ import { PcbScene3dBoardEdgeCutoutBuilder } from './PcbScene3dBoardEdgeCutoutBui
 import { PcbScene3dCutoutGeometryFilter } from './PcbScene3dCutoutGeometryFilter.mjs'
 import { PcbScene3dGeometryFaceRefiner } from './PcbScene3dGeometryFaceRefiner.mjs'
 import { PcbScene3dPadSurfaceStack } from './PcbScene3dPadSurfaceStack.mjs'
+import { PcbScene3dPadCopperSide } from './PcbScene3dPadCopperSide.mjs'
 
 /**
  * Builds copper pad meshes for the interactive 3D PCB scene.
@@ -78,7 +79,10 @@ export class PcbScene3dPadFactory {
             const root = new THREE.Group()
             const mesh = new THREE.Mesh(geometry, material)
             root.position.set(point.x, point.y, 0)
-            root.rotation.z = (Number(pad?.rotation || 0) * Math.PI) / 180
+            root.rotation.z =
+                (PcbScene3dPadFactory.#faceAngle(pad?.rotation, mirrorY) *
+                    Math.PI) /
+                180
             mesh.position.set(
                 spec.offsetX,
                 mirrorY ? -spec.offsetY : spec.offsetY,
@@ -328,27 +332,7 @@ export class PcbScene3dPadFactory {
             return false
         }
 
-        const preferredSideHasSize = PcbScene3dPadFactory.#hasSideSize(
-            pad,
-            side
-        )
-        if (preferredSideHasSize) {
-            return true
-        }
-
-        const alternateSideHasSize = PcbScene3dPadFactory.#hasSideSize(
-            pad,
-            side === 'bottom' ? 'top' : 'bottom'
-        )
-        const midHasSize =
-            Number(pad?.sizeMidX || 0) > 0 || Number(pad?.sizeMidY || 0) > 0
-
-        return (
-            (!alternateSideHasSize && midHasSize) ||
-            (!alternateSideHasSize &&
-                !midHasSize &&
-                Number(pad?.holeDiameter || 0) > 0)
-        )
+        return PcbScene3dPadCopperSide.reaches(pad, side)
     }
 
     /**
@@ -404,23 +388,6 @@ export class PcbScene3dPadFactory {
     }
 
     /**
-     * Returns true when one face has an explicit copper size.
-     * @param {{ sizeTopX?: number, sizeTopY?: number, sizeBottomX?: number, sizeBottomY?: number }} pad
-     * @param {'top' | 'bottom'} side
-     * @returns {boolean}
-     */
-    static #hasSideSize(pad, side) {
-        if (side === 'bottom') {
-            return (
-                Number(pad?.sizeBottomX || 0) > 0 ||
-                Number(pad?.sizeBottomY || 0) > 0
-            )
-        }
-
-        return Number(pad?.sizeTopX || 0) > 0 || Number(pad?.sizeTopY || 0) > 0
-    }
-
-    /**
      * Normalizes one face selector to a supported side.
      * @param {string | undefined} side
      * @returns {'top' | 'bottom'}
@@ -447,6 +414,18 @@ export class PcbScene3dPadFactory {
             x: point.x,
             y: mirrorY ? -point.y : point.y
         }
+    }
+
+    /**
+     * Resolves a board angle in the axes of one face. The bottom face is drawn
+     * mirrored and turned over afterwards, so its angles run the other way.
+     * @param {unknown} angleDeg Board angle in degrees.
+     * @param {boolean} mirrorY Whether the face is drawn mirrored.
+     * @returns {number}
+     */
+    static #faceAngle(angleDeg, mirrorY) {
+        const angle = Number(angleDeg || 0)
+        return mirrorY ? -angle : angle
     }
 
     /**
@@ -725,7 +704,10 @@ export class PcbScene3dPadFactory {
      * @returns {{ x: number, y: number, diameter: number, slotLength?: number | null, rotationDeg?: number | null }}
      */
     static #toPadLocalDrillCutout(pad, spec, drillSpec, mirrorY) {
-        const padRotationDeg = Number(pad?.rotation || 0)
+        const padRotationDeg = PcbScene3dPadFactory.#faceAngle(
+            pad?.rotation,
+            mirrorY
+        )
         const relative = {
             x: Number(drillSpec?.x || 0) - Number(pad?.x || 0),
             y: Number(drillSpec?.y || 0) - Number(pad?.y || 0)
@@ -751,7 +733,10 @@ export class PcbScene3dPadFactory {
             diameter,
             slotLength,
             rotationDeg: PcbScene3dPadFactory.#normalizeAngle(
-                Number(drillSpec?.rotationDeg || 0) - padRotationDeg
+                PcbScene3dPadFactory.#faceAngle(
+                    drillSpec?.rotationDeg,
+                    mirrorY
+                ) - padRotationDeg
             )
         }
     }

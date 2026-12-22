@@ -285,6 +285,19 @@ glyph-relative rotation follows the handedness of the text. A left-aligned
 single line may provide `strokeSpanMil`, the distance between its outer stroke
 centerlines, with the first centerline at the insertion X coordinate.
 
+Tracks, arcs, fills, polygons, and copper texts state their layer as `layerId`, or as
+a name in `layer`, `layerName`, or `side`: 1 is the top, 32 the bottom. Copper on
+inner layers is drawn neither in the 3D view nor in exported boards, since the board
+is one solid body. The layer of a pad without a hole decides in the same way which
+faces it has copper on. Pads with a hole, on the multi-layer 74, or without a layer
+have it on every face they state a size for.
+
+Pad `rotation` turns from `x` towards `y` in board axes, on the bottom as on the top.
+Scenes must not reverse it for the bottom, as altium-toolkit did before 1.4.74. The
+CircuitJSON adapter brings the angles of all rows into this sense: rows of KiCad
+boards count `y` down and angles counter-clockwise, and the angles in parts on the
+bottom the other way.
+
 Through-hole pads can describe offset or slotted drills with `holeOffsetX`,
 `holeOffsetY`, `holeSlotLength`, and board-space `holeRotation`; pad `rotation`
 is not added to the drill angle. Board substrate export uses

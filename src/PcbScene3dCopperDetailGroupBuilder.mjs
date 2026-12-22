@@ -5,6 +5,7 @@ import { PcbScene3dCopperFactory } from './PcbScene3dCopperFactory.mjs'
 import { PcbScene3dMaskCoveredCopperMaterial } from './PcbScene3dMaskCoveredCopperMaterial.mjs'
 import { PcbScene3dPadFactory } from './PcbScene3dPadFactory.mjs'
 import { PcbScene3dViaFactory } from './PcbScene3dViaFactory.mjs'
+import { PcbScene3dPadCopperSide } from './PcbScene3dPadCopperSide.mjs'
 
 /**
  * Builds deferred copper-detail groups for the 3D runtime.
@@ -451,22 +452,7 @@ export class PcbScene3dCopperDetailGroupBuilder {
             return false
         }
 
-        if (PcbScene3dCopperDetailGroupBuilder.#hasSideSize(pad, side)) {
-            return true
-        }
-
-        const oppositeSide = side === 'bottom' ? 'top' : 'bottom'
-        if (
-            PcbScene3dCopperDetailGroupBuilder.#hasSideSize(pad, oppositeSide)
-        ) {
-            return false
-        }
-
-        return (
-            Number(pad?.sizeMidX || 0) > 0 ||
-            Number(pad?.sizeMidY || 0) > 0 ||
-            Number(pad?.holeDiameter || 0) > 0
-        )
+        return PcbScene3dPadCopperSide.reaches(pad, side)
     }
 
     /**
@@ -482,19 +468,6 @@ export class PcbScene3dCopperDetailGroupBuilder {
                 : 'hasTopSolderMaskOpening'
 
         return typeof pad?.[fieldName] === 'boolean' ? pad[fieldName] : null
-    }
-
-    /**
-     * Checks whether one pad has an explicit copper size for a side.
-     * @param {object} pad Pad detail row.
-     * @param {'top' | 'bottom'} side Board side.
-     * @returns {boolean}
-     */
-    static #hasSideSize(pad, side) {
-        return side === 'bottom'
-            ? Number(pad?.sizeBottomX || 0) > 0 ||
-                  Number(pad?.sizeBottomY || 0) > 0
-            : Number(pad?.sizeTopX || 0) > 0 || Number(pad?.sizeTopY || 0) > 0
     }
 
     /**

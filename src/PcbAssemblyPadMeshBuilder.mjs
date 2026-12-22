@@ -1,4 +1,6 @@
 import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
+import { PcbScene3dCopperLayerFilter } from './PcbScene3dCopperLayerFilter.mjs'
+import { PcbScene3dPadCopperSide } from './PcbScene3dPadCopperSide.mjs'
 
 const GEOMETRY_EPSILON = 0.001
 
@@ -166,20 +168,23 @@ export class PcbAssemblyPadMeshBuilder {
      * @returns {number[][] | null}
      */
     static #holeLoop(pad, x, y) {
-        const diameter = PcbAssemblyPadMeshBuilder.#firstPositive([
-            pad?.holeDiameter,
-            pad?.drillDiameter,
-            pad?.holeSize,
-            pad?.drill,
-            pad?.holeGeometry?.diameter,
-            pad?.holeGeometry?.width
-        ])
+        const diameter = PcbAssemblyPadMeshBuilder.#holeDiameter(pad)
         if (!diameter) {
             return null
         }
 
-        const holeX = x + Number(pad?.holeOffsetX || 0)
-        const holeY = y + Number(pad?.holeOffsetY || 0)
+        // The offset lies in board axes, the loop turns with the pad later on.
+        const [[holeX, holeY]] = PcbAssemblyPadMeshBuilder.#rotatedPoints(
+            [
+                [
+                    x + Number(pad?.holeOffsetX || 0),
+                    y + Number(pad?.holeOffsetY || 0)
+                ]
+            ],
+            x,
+            y,
+            -Number(pad?.rotation || 0)
+        )
         if (Number(pad?.holeShape) === 1) {
             const width = PcbAssemblyPadMeshBuilder.#firstPositive([
                 pad?.holeWidth,
@@ -228,49 +233,85 @@ export class PcbAssemblyPadMeshBuilder {
     }
 
     /**
+     * Resolves the drill diameter of a pad.
+     * @param {object} pad Pad primitive.
+     * @returns {number} Zero without a hole.
+     */
+    static #holeDiameter(pad) {
+        return PcbAssemblyPadMeshBuilder.#firstPositive([
+            pad?.holeDiameter,
+            pad?.drillDiameter,
+            pad?.holeSize,
+            pad?.drill,
+            pad?.holeGeometry?.diameter,
+            pad?.holeGeometry?.width
+        ])
+    }
+
+    /**
      * Resolves side-specific pad dimensions.
      * @param {object} pad Pad primitive.
      * @param {'top' | 'bottom'} side Pad side.
      * @returns {{ width: number, height: number } | null}
      */
     static #padSize(pad, side) {
-        const prefix = side === 'bottom' ? 'Bottom' : 'Top'
-        let width = PcbAssemblyPadMeshBuilder.#firstPositive([
-            pad?.['size' + prefix + 'X']
-        ])
-        let height = PcbAssemblyPadMeshBuilder.#firstPositive([
-            pad?.['size' + prefix + 'Y']
-        ])
-
-        if (side === 'top' && !width) {
-            width = PcbAssemblyPadMeshBuilder.#firstPositive([
-                pad?.width,
-                pad?.sizeX,
-                pad?.diameter,
-                pad?.sizeMidX,
-                pad?.sizeBottomX
+        const prefix = side === 'bottom' ? 'sizeBottom' : 'sizeTop'
+        const candidates = PcbScene3dPadCopperSide.reaches(pad, side)
+            ? [
+                  [pad?.[prefix + 'X'], pad?.[prefix + 'Y']],
+                  [pad?.sizeMidX, pad?.sizeMidY]
+              ]
+            : []
+        if (PcbAssemblyPadMeshBuilder.#hasPlainSize(pad, side)) {
+            candidates.push([
+                pad?.width ?? pad?.sizeX ?? pad?.diameter,
+                pad?.height ?? pad?.sizeY ?? pad?.diameter
             ])
         }
-        if (side === 'top' && !height) {
-            height = PcbAssemblyPadMeshBuilder.#firstPositive([
-                pad?.height,
-                pad?.sizeY,
-                pad?.diameter,
-                pad?.sizeMidY,
-                pad?.sizeBottomY,
-                width
+
+        for (const [sizeX, sizeY] of candidates) {
+            const width = PcbAssemblyPadMeshBuilder.#firstPositive([
+                sizeX,
+                sizeY
             ])
-        }
-        if (width && !height) {
-            height = width
+            const height = PcbAssemblyPadMeshBuilder.#firstPositive([
+                sizeY,
+                sizeX
+            ])
+            if (width) {
+                return {
+                    width: Math.max(width, 1),
+                    height: Math.max(height, 1)
+                }
+            }
         }
 
-        return width && height
-            ? {
-                  width: Math.max(width, 1),
-                  height: Math.max(height, 1)
-              }
-            : null
+        return null
+    }
+
+    /**
+     * Returns true when the size a pad states for no face in particular counts
+     * for one board face. A pad with a hole reaches both faces, any other one
+     * the face of its layer, or the top without a layer.
+     * @param {object} pad Pad primitive.
+     * @param {'top' | 'bottom'} side Pad side.
+     * @returns {boolean}
+     */
+    static #hasPlainSize(pad, side) {
+        const statesFaceSize = [
+            pad?.sizeTopX,
+            pad?.sizeTopY,
+            pad?.sizeMidX,
+            pad?.sizeMidY,
+            pad?.sizeBottomX,
+            pad?.sizeBottomY
+        ].some((size) => Number(size || 0) > 0)
+        if (statesFaceSize) return false
+        if (PcbAssemblyPadMeshBuilder.#holeDiameter(pad)) return true
+
+        return PcbScene3dCopperLayerFilter.hasLayer(pad)
+            ? PcbScene3dCopperLayerFilter.side(pad) === side
+            : side === 'top'
     }
 
     /**
@@ -297,8 +338,9 @@ export class PcbAssemblyPadMeshBuilder {
     static #padShape(pad, side) {
         const prefix = side === 'bottom' ? 'Bottom' : 'Top'
         const rounded = pad?.['roundedRectShape' + prefix]
-        if (Number.isInteger(Number(rounded))) {
-            return Number(rounded)
+        // An empty field states no shape, it is not the shape number zero.
+        if (Number.isInteger(rounded)) {
+            return rounded
         }
 
         return Number(

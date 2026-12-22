@@ -4,6 +4,7 @@ import { PcbAssemblyComponentMeshBuilder } from './PcbAssemblyComponentMeshBuild
 import { PcbAssemblyFillGeometryResolver } from './PcbAssemblyFillGeometryResolver.mjs'
 import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
 import { PcbAssemblyPadMeshBuilder } from './PcbAssemblyPadMeshBuilder.mjs'
+import { PcbScene3dCopperLayerFilter } from './PcbScene3dCopperLayerFilter.mjs'
 import { PcbAssemblySceneFrame } from './PcbAssemblySceneFrame.mjs'
 import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlacementDefaults.mjs'
 
@@ -152,14 +153,16 @@ export class PcbAssemblyGeometryBuilder {
         const tracks = PcbAssemblyGeometryBuilder.#array(detail.tracks)
         for (let index = 0; index < tracks.length; index += 1) {
             const track = tracks[index]
-            const side = PcbAssemblyGeometryBuilder.#resolveSide(track)
-            const mesh = PcbAssemblyGeometryBuilder.#trackMesh(
-                'copper-' + side + '-track-' + (index + 1),
-                track,
-                side === 'bottom' ? bottomZ : topZ,
-                COPPER_THICKNESS_MIL,
-                COPPER_COLOR
-            )
+            const side = PcbAssemblyGeometryBuilder.#copperSide(track)
+            const mesh =
+                side &&
+                PcbAssemblyGeometryBuilder.#trackMesh(
+                    'copper-' + side + '-track-' + (index + 1),
+                    track,
+                    side === 'bottom' ? bottomZ : topZ,
+                    COPPER_THICKNESS_MIL,
+                    COPPER_COLOR
+                )
             if (mesh) meshes.push(mesh)
             await PcbAssemblyGeometryBuilder.#advanceItem(
                 progress,
@@ -173,14 +176,16 @@ export class PcbAssemblyGeometryBuilder {
         const arcs = PcbAssemblyGeometryBuilder.#array(detail.arcs)
         for (let index = 0; index < arcs.length; index += 1) {
             const arc = arcs[index]
-            const side = PcbAssemblyGeometryBuilder.#resolveSide(arc)
-            const mesh = PcbAssemblyMeshUtils.prism(
-                'copper-' + side + '-arc-' + (index + 1),
-                PcbAssemblyMeshUtils.arcBandPoints(arc),
-                side === 'bottom' ? bottomZ : topZ,
-                COPPER_THICKNESS_MIL,
-                COPPER_COLOR
-            )
+            const side = PcbAssemblyGeometryBuilder.#copperSide(arc)
+            const mesh =
+                side &&
+                PcbAssemblyMeshUtils.prism(
+                    'copper-' + side + '-arc-' + (index + 1),
+                    PcbAssemblyMeshUtils.arcBandPoints(arc),
+                    side === 'bottom' ? bottomZ : topZ,
+                    COPPER_THICKNESS_MIL,
+                    COPPER_COLOR
+                )
             if (mesh) meshes.push(mesh)
             await PcbAssemblyGeometryBuilder.#advanceItem(
                 progress,
@@ -197,14 +202,16 @@ export class PcbAssemblyGeometryBuilder {
         ]
         for (let index = 0; index < fills.length; index += 1) {
             const fill = fills[index]
-            const side = PcbAssemblyGeometryBuilder.#resolveSide(fill)
-            const fillMeshes = PcbAssemblyGeometryBuilder.#fillMeshes(
-                'copper-' + side + '-fill-' + (index + 1),
-                fill,
-                side === 'bottom' ? bottomZ : topZ,
-                COPPER_THICKNESS_MIL,
-                COPPER_COLOR
-            )
+            const side = PcbAssemblyGeometryBuilder.#copperSide(fill)
+            const fillMeshes = side
+                ? PcbAssemblyGeometryBuilder.#fillMeshes(
+                      'copper-' + side + '-fill-' + (index + 1),
+                      fill,
+                      side === 'bottom' ? bottomZ : topZ,
+                      COPPER_THICKNESS_MIL,
+                      COPPER_COLOR
+                  )
+                : []
             meshes.push(...fillMeshes)
             await PcbAssemblyGeometryBuilder.#advanceItem(
                 progress,
@@ -275,14 +282,16 @@ export class PcbAssemblyGeometryBuilder {
         )
         for (let index = 0; index < copperTexts.length; index += 1) {
             const text = copperTexts[index]
-            const side = PcbAssemblyGeometryBuilder.#resolveSide(text)
-            const mesh = PcbAssemblyGeometryBuilder.#textMesh(
-                'copper-' + side + '-text-' + (index + 1),
-                text,
-                side === 'bottom' ? bottomZ : topZ,
-                COPPER_COLOR,
-                COPPER_THICKNESS_MIL
-            )
+            const side = PcbAssemblyGeometryBuilder.#copperSide(text)
+            const mesh =
+                side &&
+                PcbAssemblyGeometryBuilder.#textMesh(
+                    'copper-' + side + '-text-' + (index + 1),
+                    text,
+                    side === 'bottom' ? bottomZ : topZ,
+                    COPPER_COLOR,
+                    COPPER_THICKNESS_MIL
+                )
             if (mesh) meshes.push(mesh)
             await PcbAssemblyGeometryBuilder.#advanceItem(
                 progress,
@@ -680,23 +689,14 @@ export class PcbAssemblyGeometryBuilder {
     }
 
     /**
-     * Resolves a copper side from layer metadata.
+     * Resolves the outer face of a copper primitive. The board is one solid
+     * body, so copper on inner layers has no place in the export.
      * @param {object} item Detail primitive.
-     * @returns {'top' | 'bottom'}
+     * @returns {'top' | 'bottom' | null} The top without any layer statement.
      */
-    static #resolveSide(item) {
-        const raw = String(
-            item?.side ||
-                item?.layerSide ||
-                item?.layer ||
-                item?.layerName ||
-                ''
-        ).toLowerCase()
-
-        return raw.includes('bottom') ||
-            raw.includes('back') ||
-            raw.includes('b.')
-            ? 'bottom'
+    static #copperSide(item) {
+        return PcbScene3dCopperLayerFilter.hasLayer(item)
+            ? PcbScene3dCopperLayerFilter.side(item)
             : 'top'
     }
 

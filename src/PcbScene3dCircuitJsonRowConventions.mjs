@@ -1,7 +1,14 @@
 const UPSTREAM = Object.freeze({ yAxis: 'up', componentRotation: 'ccw' })
 
 const TOOLKIT_CONVENTIONS = new Map([
-    ['kicad', Object.freeze({ yAxis: 'down', componentRotation: 'ccw' })],
+    [
+        'kicad',
+        Object.freeze({
+            yAxis: 'down',
+            componentRotation: 'ccw',
+            bottomPartsMirrorAngles: true
+        })
+    ],
     ['altium', Object.freeze({ yAxis: 'down', componentRotation: 'cw' })]
 ])
 
@@ -17,11 +24,12 @@ const TOOLKIT_SOFTWARE = new Map([
  */
 export class PcbScene3dCircuitJsonRowConventions {
     /**
-     * Resolves the direction of `y` and the sense of component rotations, both
-     * as seen from the top.
+     * Resolves the direction of `y` and the sense of rotations, both as seen
+     * from the top. Rows of KiCad boards state the angles of flat shapes in
+     * parts on the bottom as that side is seen, so they count the other way.
      * @param {{ elementsByType: Map<string, object[]> }} index CircuitJSON index.
      * @param {string | undefined} sourceFormat Format of the source document, if known.
-     * @returns {{ yAxis: 'up' | 'down', componentRotation: 'ccw' | 'cw' }}
+     * @returns {{ yAxis: 'up' | 'down', componentRotation: 'ccw' | 'cw', bottomPartsMirrorAngles?: boolean }}
      */
     static resolve(index, sourceFormat) {
         const metadata = index.elementsByType.get('source_project_metadata')

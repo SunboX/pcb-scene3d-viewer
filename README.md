@@ -47,8 +47,8 @@ second quarter-turn when the imported assembly envelope proves that its depth
 and height axes are already exchanged. See the
 [1.3.3 release notes](docs/release-notes-v1.3.3.md).
 
-Version 1.3.26 puts the pictures of 3MF models onto exported GLTF and GLB boards. See
-the [1.3.26 release notes](docs/release-notes-v1.3.26.md).
+Version 1.3.27 puts copper on the board side and at the angle it has on the board, in the 3D
+view and in exported boards. See the [1.3.27 release notes](docs/release-notes-v1.3.27.md).
 
 Version 1.3.25 exports boards in the colors of their models. See the
 [1.3.25 release notes](docs/release-notes-v1.3.25.md).
