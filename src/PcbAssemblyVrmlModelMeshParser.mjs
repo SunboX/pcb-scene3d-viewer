@@ -1,6 +1,6 @@
+import { PcbAssemblyAffineMatrix } from './PcbAssemblyAffineMatrix.mjs'
 import { PcbAssemblyVrmlReader } from './PcbAssemblyVrmlReader.mjs'
 
-const IDENTITY = Object.freeze([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0])
 const DEFAULT_DIFFUSE_COLOR = [0.8, 0.8, 0.8]
 
 /**
@@ -17,7 +17,11 @@ export class PcbAssemblyVrmlModelMeshParser {
         const meshes = []
 
         for (const node of PcbAssemblyVrmlReader.read(text)) {
-            PcbAssemblyVrmlModelMeshParser.#appendNode(node, IDENTITY, meshes)
+            PcbAssemblyVrmlModelMeshParser.#appendNode(
+                node,
+                PcbAssemblyAffineMatrix.IDENTITY,
+                meshes
+            )
         }
 
         return meshes.map((mesh, index) => ({
@@ -43,7 +47,7 @@ export class PcbAssemblyVrmlModelMeshParser {
 
         const ownMatrix =
             node.type === 'Transform'
-                ? PcbAssemblyVrmlModelMeshParser.#multiply(
+                ? PcbAssemblyAffineMatrix.multiply(
                       matrix,
                       PcbAssemblyVrmlModelMeshParser.#transformMatrix(node)
                   )
@@ -83,8 +87,7 @@ export class PcbAssemblyVrmlModelMeshParser {
         const points =
             geometry.fields.get('coord')?.[0]?.fields?.get('point') || []
         const isClockwise = geometry.fields.get('ccw')?.[0] === 'FALSE'
-        const isMirrored =
-            PcbAssemblyVrmlModelMeshParser.#determinant(matrix) < 0
+        const isMirrored = PcbAssemblyAffineMatrix.determinant(matrix) < 0
         const faces = PcbAssemblyVrmlModelMeshParser.#faces(
             geometry.fields.get('coordIndex') || [],
             Math.floor(points.length / 3)
@@ -99,7 +102,7 @@ export class PcbAssemblyVrmlModelMeshParser {
                 if (!vertexIndexes.has(source)) {
                     vertexIndexes.set(source, vertices.length)
                     vertices.push(
-                        PcbAssemblyVrmlModelMeshParser.#transformPoint(
+                        PcbAssemblyAffineMatrix.transformPoint(
                             matrix,
                             points.slice(source * 3, source * 3 + 3)
                         )
@@ -195,7 +198,7 @@ export class PcbAssemblyVrmlModelMeshParser {
             [scale[0], 0, 0, 0, 0, scale[1], 0, 0, 0, 0, scale[2], 0],
             turn([axisX, axisY, axisZ, -angle]),
             move(center.map((value) => -value))
-        ].reduce(PcbAssemblyVrmlModelMeshParser.#multiply)
+        ].reduce(PcbAssemblyAffineMatrix.multiply)
     }
 
     /**
@@ -214,7 +217,7 @@ export class PcbAssemblyVrmlModelMeshParser {
      */
     static #rotation([axisX, axisY, axisZ, angle]) {
         const length = Math.hypot(axisX, axisY, axisZ)
-        if (!(length > 0)) return [...IDENTITY]
+        if (!(length > 0)) return [...PcbAssemblyAffineMatrix.IDENTITY]
 
         const [x, y, z] = [axisX / length, axisY / length, axisZ / length]
         const cos = Math.cos(angle)
@@ -235,53 +238,5 @@ export class PcbAssemblyVrmlModelMeshParser {
             z * z * rest + cos,
             0
         ]
-    }
-
-    /**
-     * Multiplies two matrices of three rows. The fourth row is always the same.
-     * @param {number[]} left Left matrix.
-     * @param {number[]} right Right matrix.
-     * @returns {number[]}
-     */
-    static #multiply(left, right) {
-        const result = []
-
-        for (let row = 0; row < 12; row += 4) {
-            for (let column = 0; column < 4; column += 1) {
-                result.push(
-                    left[row] * right[column] +
-                        left[row + 1] * right[column + 4] +
-                        left[row + 2] * right[column + 8] +
-                        (column === 3 ? left[row + 3] : 0)
-                )
-            }
-        }
-
-        return result
-    }
-
-    /**
-     * Applies a matrix to one point.
-     * @param {number[]} matrix Matrix.
-     * @param {number[]} point Point.
-     * @returns {number[]}
-     */
-    static #transformPoint(matrix, [x, y, z]) {
-        return [0, 4, 8].map(
-            (row) =>
-                matrix[row] * x +
-                matrix[row + 1] * y +
-                matrix[row + 2] * z +
-                matrix[row + 3]
-        )
-    }
-
-    /**
-     * Resolves the determinant, which is negative when a matrix mirrors.
-     * @param {number[]} matrix Matrix.
-     * @returns {number}
-     */
-    static #determinant([a, b, c, , d, e, f, , g, h, i]) {
-        return a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
     }
 }

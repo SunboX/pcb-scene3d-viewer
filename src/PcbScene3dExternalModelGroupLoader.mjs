@@ -1,4 +1,5 @@
 import { PcbAssemblyModelMeshLoader } from './PcbAssemblyModelMeshLoader.mjs'
+import { PcbAssemblyThreeMfReader } from './PcbAssemblyThreeMfReader.mjs'
 import { PcbScene3dBufferAttributeFactory } from './PcbScene3dBufferAttributeFactory.mjs'
 import { PcbScene3dDescriptorSafeRecord } from './PcbScene3dDescriptorSafeRecord.mjs'
 import { PcbScene3dFacetedModelGroupBuilder } from './PcbScene3dFacetedModelGroupBuilder.mjs'
@@ -7,7 +8,6 @@ import { PcbScene3dModelContent } from './PcbScene3dModelContent.mjs'
 import { PcbScene3dModelIdentity } from './PcbScene3dModelIdentity.mjs'
 
 const FACETED_FORMATS = new Set(['glb', 'gltf', 'obj', 'stl'])
-const MM_TO_MIL = 1000 / 25.4
 
 /**
  * Loads raw external model geometry before placement-specific wrapping.
@@ -422,7 +422,8 @@ export class PcbScene3dExternalModelGroupLoader {
     }
 
     /**
-     * Loads a 3MF model with the Three.js loader and converts millimeters to mils.
+     * Loads a 3MF model with the Three.js loader, which leaves the unit of the
+     * file to its caller, and converts it to mils.
      * @param {any} model Resolved 3MF model metadata.
      * @param {string} versionKey Cache-busting loader version.
      * @param {object} runtime Loader runtime.
@@ -437,7 +438,7 @@ export class PcbScene3dExternalModelGroupLoader {
         const group = loader.parse(
             PcbScene3dExternalModelGroupLoader.#arrayBuffer(bytes)
         )
-        group?.scale?.setScalar?.(MM_TO_MIL)
+        group?.scale?.setScalar?.(PcbAssemblyThreeMfReader.milPerUnit(bytes))
         return group
     }
 

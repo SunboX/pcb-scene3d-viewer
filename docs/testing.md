@@ -21,6 +21,8 @@ The test suite covers:
 - place, turn, alignment, and size of models, generated bodies, and texts of CircuitJSON
   boards in the view beside the export, for all sources of the rows;
 - VRML nodes, units of glTF files, and the syntax of STEP files;
+- units, components, model parts, and colors of 3MF files in the assembly export, and
+  their unit in the view;
 - sizes of made-up VRML, OBJ, and STL bodies in the view, the assembly, and part
   archives, with every way to state their unit;
 - optional shell renderer and CSS contract;

@@ -166,6 +166,9 @@ OBJ models can carry sidecar material libraries in `resources`, `relatedFiles`,
 shininess, alpha, and vertex colors are preserved in the parsed mesh metadata.
 GLTF/GLB material alpha, mesh opacity, and `COLOR_0` vertex colors are
 preserved in imported and exported GLTF/GLB materials and primitives.
+3MF files are read with their units, the matrices of items and components, all model
+parts of the package, base materials, and color groups. The assembly export has no
+pictures for 3MF textures and leaves their triangles white.
 GLTF/GLB import consumes triangle primitives and ignores unsupported primitive
 modes such as points or lines. Remote `.gltf` files can reference external
 `buffers[].uri` sidecars; when URL-backed model loading is enabled, the loader

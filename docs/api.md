@@ -229,7 +229,9 @@ beside absolute or project-relative main model paths. WRL texture references
 are replaced with local or explicitly fetched data URIs before Three.js parses
 the model, preventing implicit texture networking. STL, OBJ, GLTF, and GLB use
 the shared faceted mesh pipeline so runtime and assembly export preserve the
-same units, material color, opacity, and vertex-color behavior.
+same units, material color, opacity, and vertex-color behavior. 3MF files are drawn
+by Three.js in the runtime and read by the viewer's own reader for the assembly
+export, both in the unit that the file states.
 
 STEP imports resolve `occt-import-js.js`, `occt-import-js.wasm`, and
 `occt-import-js-worker.js` from the installed `@sunbox/occt-import-js` package.

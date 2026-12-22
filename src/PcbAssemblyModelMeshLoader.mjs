@@ -1,5 +1,6 @@
 import { PcbAssemblyGltfModelMeshParser } from './PcbAssemblyGltfModelMeshParser.mjs'
 import { PcbAssemblyTextModelMeshParser } from './PcbAssemblyTextModelMeshParser.mjs'
+import { PcbAssemblyThreeMfModelMeshParser } from './PcbAssemblyThreeMfModelMeshParser.mjs'
 import { PcbAssemblyVrmlModelMeshParser } from './PcbAssemblyVrmlModelMeshParser.mjs'
 import { PcbScene3dDescriptorSafeRecord } from './PcbScene3dDescriptorSafeRecord.mjs'
 import { PcbScene3dModelContent } from './PcbScene3dModelContent.mjs'
@@ -66,6 +67,17 @@ export class PcbAssemblyModelMeshLoader {
 
         if (format === 'glb') {
             return await PcbAssemblyGltfModelMeshParser.parseGlbModel(model)
+        }
+
+        if (format === '3mf') {
+            return PcbAssemblyThreeMfModelMeshParser.parse(
+                await PcbScene3dModelContent.bytes(
+                    model,
+                    this.#modelOptions,
+                    '3MF'
+                ),
+                String(model?.name || '')
+            )
         }
 
         throw new Error('Unsupported model format: ' + (format || 'unknown'))
