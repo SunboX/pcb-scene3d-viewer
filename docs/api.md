@@ -380,6 +380,7 @@ Options:
 - `includeSceneMetadata`: when `true`, emits a default camera and punctual light
   for third-party GLTF viewers.
 
+Meshes count in mils. The files count in meters with `y` up, as glTF defines it.
 Returns a GLTF JSON object for `gltf` and a `Uint8Array` for `glb`. RGBA colors
 or opacity values below `1` are emitted as blended GLTF materials. Mesh
 `vertexColors` are exported as `COLOR_0`, and mesh `material` metadata is
@@ -388,6 +389,7 @@ preserved in material extras.
 ### `new PcbAssemblyModelMeshLoader(options?)`
 
 Loads STEP, WRL, STL, OBJ, GLTF, and GLB external models into assembly meshes.
+WRL models are read with their `Transform`, `Switch`, and `LOD` nodes.
 By default the loader only reads embedded payloads, session files, and provided
 byte buffers. Network loading is opt-in through either an injected `fetch`
 function or `allowNetworkModelFetch: true`. Remote `.gltf` buffer sidecars are

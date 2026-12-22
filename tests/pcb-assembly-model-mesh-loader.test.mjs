@@ -3,6 +3,7 @@ import test from 'node:test'
 import { PcbAssemblyModelMeshLoader } from '../src/scene3d.mjs'
 
 const MIL100_MM = 2.54
+const MIL100_METERS = 0.00254
 
 /**
  * Encodes bytes as a base64 data URI payload.
@@ -23,9 +24,11 @@ function dataUri(bytes) {
 function createTriangleBinaryBuffer() {
     const bytes = new Uint8Array(48)
     const view = new DataView(bytes.buffer)
-    ;[0, 0, 0, MIL100_MM, 0, 0, 0, MIL100_MM, 0].forEach((value, index) => {
-        view.setFloat32(index * 4, value, true)
-    })
+    ;[0, 0, 0, MIL100_METERS, 0, 0, 0, 0, -MIL100_METERS].forEach(
+        (value, index) => {
+            view.setFloat32(index * 4, value, true)
+        }
+    )
     ;[0, 1, 2].forEach((value, index) => {
         view.setUint32(36 + index * 4, value, true)
     })

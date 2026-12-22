@@ -1,7 +1,10 @@
 import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
 import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
+import { PcbAssemblyModelSeating } from './PcbAssemblyModelSeating.mjs'
+import { PcbAssemblySceneFrame } from './PcbAssemblySceneFrame.mjs'
 import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlacementDefaults.mjs'
 import { PcbScene3dFootprintBodyBuilder } from './PcbScene3dFootprintBodyBuilder.mjs'
+import { PcbScene3dModelPlacements } from './PcbScene3dModelPlacements.mjs'
 
 const COMPONENT_COLOR = [0.55, 0.56, 0.58]
 
@@ -53,7 +56,7 @@ export class PcbAssemblyComponentMeshBuilder {
 
     /**
      * Builds external component model meshes.
-     * @param {{ externalPlacements?: object[] }} sceneDescription Prepared scene description.
+     * @param {{ components?: object[], externalPlacements?: object[] }} sceneDescription Prepared scene description.
      * @param {(placement: object) => Promise<object | object[]>} loader Model mesh loader.
      * @param {object[]} diagnostics Mutable diagnostics list.
      * @param {{ advance?: (units: number, message: string, detail?: { stage?: string, completed?: number, total?: number }) => Promise<void> } | null} progress Progress tracker.
@@ -66,9 +69,16 @@ export class PcbAssemblyComponentMeshBuilder {
         progress
     ) {
         const meshes = []
-        const placements = PcbAssemblyComponentMeshBuilder.#array(
-            sceneDescription?.externalPlacements
-        ).filter(
+        const frame = PcbAssemblySceneFrame.resolve(sceneDescription)
+        const companions = new Set(
+            PcbScene3dModelPlacements.companions(sceneDescription)
+        )
+        const placements = [
+            ...PcbAssemblyComponentMeshBuilder.#array(
+                sceneDescription?.externalPlacements
+            ),
+            ...companions
+        ].filter(
             (placement) =>
                 placement?.externalModel &&
                 placement?.renderAsBoundingBox !== true
@@ -83,14 +93,32 @@ export class PcbAssemblyComponentMeshBuilder {
 
             try {
                 const loaded = await loader(placement)
-                const loadedMeshes = Array.isArray(loaded) ? loaded : [loaded]
-                loadedMeshes.filter(Boolean).forEach((mesh, index) => {
+                const loadedMeshes = (
+                    Array.isArray(loaded) ? loaded : [loaded]
+                ).filter(Boolean)
+                const preparedMeshes = loadedMeshes.map((mesh) =>
+                    PcbAssemblyComponentMeshBuilder.#prepareLoadedComponentMesh(
+                        mesh,
+                        placement
+                    )
+                )
+                // The file of a companion does not say how high it stands.
+                const seatShift = companions.has(placement)
+                    ? PcbAssemblyModelSeating.shiftZ(
+                          preparedMeshes,
+                          sceneDescription,
+                          placement
+                      )
+                    : 0
+                preparedMeshes.forEach((mesh, index) => {
                     meshes.push(
                         PcbAssemblyComponentMeshBuilder.#componentModelMesh(
                             mesh,
                             placement,
-                            loadedMeshes.length,
-                            index
+                            seatShift,
+                            preparedMeshes.length,
+                            index,
+                            frame
                         )
                     )
                 })
@@ -128,26 +156,36 @@ export class PcbAssemblyComponentMeshBuilder {
     }
 
     /**
-     * Prepares and places one loaded component model mesh.
-     * @param {object} mesh Loaded mesh.
+     * Places one prepared component model mesh.
+     * @param {object} prepared Model mesh, scaled and turned in its own axes.
      * @param {object} placement Component placement.
+     * @param {number} seatShift Height that puts the model on its mount plane.
      * @param {number} meshCount Number of loaded meshes for this placement.
      * @param {number} meshIndex Loaded mesh index.
+     * @param {import('./PcbAssemblySceneFrame.mjs').SceneFrame} frame Scene frame.
      * @returns {object}
      */
-    static #componentModelMesh(mesh, placement, meshCount, meshIndex) {
+    static #componentModelMesh(
+        prepared,
+        placement,
+        seatShift,
+        meshCount,
+        meshIndex,
+        frame
+    ) {
         const designator = PcbAssemblyMeshUtils.safeName(
             placement?.designator || 'component'
         )
-        const prepared =
-            PcbAssemblyComponentMeshBuilder.#prepareLoadedComponentMesh(
-                mesh,
-                placement
-            )
+        const offset = PcbAssemblyComponentMeshBuilder.#modelOffset(
+            placement?.modelTransform
+        )
 
-        return PcbAssemblyMeshUtils.transformMesh(
+        return PcbAssemblySceneFrame.placeModel(
             {
-                ...prepared,
+                ...PcbAssemblyComponentMeshBuilder.#translateMesh3d(prepared, {
+                    ...offset,
+                    z: offset.z + seatShift
+                }),
                 name:
                     'component-' +
                     designator +
@@ -161,7 +199,8 @@ export class PcbAssemblyComponentMeshBuilder {
             {
                 ...placement,
                 modelTransform: null
-            }
+            },
+            frame
         )
     }
 
@@ -185,6 +224,7 @@ export class PcbAssemblyComponentMeshBuilder {
                 .filter(Boolean)
         )
         const includeModels = options.includeModels !== false
+        const frame = PcbAssemblySceneFrame.resolve(sceneDescription)
 
         return PcbAssemblyComponentMeshBuilder.#array(
             sceneDescription?.components
@@ -199,7 +239,8 @@ export class PcbAssemblyComponentMeshBuilder {
             .flatMap((component, index) =>
                 PcbAssemblyComponentMeshBuilder.#fallbackComponentMeshes(
                     component,
-                    index
+                    index,
+                    frame
                 )
             )
     }
@@ -208,9 +249,10 @@ export class PcbAssemblyComponentMeshBuilder {
      * Builds all fallback meshes for one component.
      * @param {object} component Component scene entry.
      * @param {number} index Component index.
+     * @param {import('./PcbAssemblySceneFrame.mjs').SceneFrame} frame Scene frame.
      * @returns {object[]}
      */
-    static #fallbackComponentMeshes(component, index) {
+    static #fallbackComponentMeshes(component, index, frame) {
         const designator = PcbAssemblyMeshUtils.safeName(
             component?.designator || 'fallback-' + (index + 1)
         )
@@ -232,12 +274,13 @@ export class PcbAssemblyComponentMeshBuilder {
         ]
 
         return localMeshes.map((mesh) =>
-            PcbAssemblyMeshUtils.transformMesh(
+            PcbAssemblySceneFrame.placeComponentBody(
                 {
                     ...mesh,
                     ...opacity
                 },
-                component
+                component,
+                frame
             )
         )
     }
@@ -249,9 +292,6 @@ export class PcbAssemblyComponentMeshBuilder {
      * @returns {object[]}
      */
     static #fallbackAccessoryMeshes(designator, component) {
-        const mirrorZ =
-            String(component?.mountSide || 'top').toLowerCase() === 'bottom'
-
         return PcbScene3dFootprintBodyBuilder.accessoryBoxes(
             component?.body
         ).map((box) =>
@@ -260,7 +300,7 @@ export class PcbAssemblyComponentMeshBuilder {
                 {
                     x: box.x,
                     y: box.y,
-                    z: mirrorZ ? -Number(box.z || 0) : box.z,
+                    z: box.z,
                     width: box.width,
                     depth: box.depth,
                     height: box.height,
@@ -329,7 +369,7 @@ export class PcbAssemblyComponentMeshBuilder {
     }
 
     /**
-     * Applies model-local transforms that need whole-mesh context.
+     * Applies the model-local transforms except the offset.
      * @param {object} mesh Loaded component mesh.
      * @param {object} placement Component placement.
      * @returns {object}
@@ -354,14 +394,10 @@ export class PcbAssemblyComponentMeshBuilder {
             prepared,
             modelTransform
         )
-        prepared = PcbAssemblyComponentMeshBuilder.#fitMeshToTarget(
+
+        return PcbAssemblyComponentMeshBuilder.#fitMeshToTarget(
             prepared,
             modelTransform
-        )
-
-        return PcbAssemblyComponentMeshBuilder.#translateMesh3d(
-            prepared,
-            PcbAssemblyComponentMeshBuilder.#modelOffset(modelTransform)
         )
     }
 

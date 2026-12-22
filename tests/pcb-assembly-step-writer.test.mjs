@@ -325,3 +325,47 @@ try {
     assert.equal(summary.success, true)
     assert.ok(summary.meshCount > 0)
 })
+
+test('PcbAssemblyStepWriter follows the clear text encoding of ISO 10303-21', () => {
+    const parts = Array.from({ length: 200 }, (_, index) =>
+        PcbAssemblyMeshUtils.cylinder('part-' + index, {
+            x: index * 100,
+            radius: 40,
+            height: 20
+        })
+    )
+    for (const meshes of [parts.slice(0, 2), parts]) {
+        const step = PcbAssemblyStepWriter.write({ name: 'syntax', meshes })
+        const entities = [...step.matchAll(/^#\d+\s*=\s*(.*);$/gmu)].map(
+            (match) => match[1]
+        )
+        const reals = entities.filter((entity) =>
+            /^(?:CARTESIAN_POINT|DIRECTION|COLOUR_RGB)\(/u.test(entity)
+        )
+        const complex = entities.filter((entity) => entity.startsWith('('))
+
+        assert.ok(reals.length)
+        for (const entity of reals) {
+            const values = entity
+                .slice(entity.indexOf("',") + 2)
+                .match(/[-+]?[\d.]+(?:E[-+]?\d+)?/gu)
+            assert.ok(
+                values.every((value) => value.includes('.')),
+                entity
+            )
+        }
+        // An entity of several types stands in brackets, its types in order.
+        assert.equal(complex.length, 4)
+        for (const entity of complex) {
+            const types = entity.match(/[A-Z_]+(?=\()/gu)
+            const outer = types.filter((type) => !/_MEASURE$/u.test(type))
+            assert.deepEqual(outer, [...outer].sort())
+            assert.ok(entity.endsWith('))'))
+        }
+        assert.ok(
+            entities.every((entity) =>
+                /^(?:\(|[A-Z_0-9]+\(.*\)$)/u.test(entity)
+            )
+        )
+    }
+})

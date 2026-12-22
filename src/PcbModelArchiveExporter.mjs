@@ -2,6 +2,7 @@ import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
 import { zipSync } from 'fflate'
 import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
 import { PcbAssemblyModelMeshLoader } from './PcbAssemblyModelMeshLoader.mjs'
+import { PcbAssemblySceneFrame } from './PcbAssemblySceneFrame.mjs'
 import { PcbAssemblyStepWriter } from './PcbAssemblyStepWriter.mjs'
 import { PcbModelArchiveSourceBundle } from './PcbModelArchiveSourceBundle.mjs'
 import { PcbScene3dModelContent } from './PcbScene3dModelContent.mjs'
@@ -225,6 +226,7 @@ export class PcbModelArchiveExporter {
                 typeof modelMeshLoader === 'function' ||
                 modelMeshLoader instanceof PcbAssemblyModelMeshLoader
             ) && loader instanceof PcbAssemblyModelMeshLoader
+        const frame = PcbAssemblySceneFrame.resolve(sceneDescription)
         try {
             const entries = []
             const skippedEntries = []
@@ -233,7 +235,8 @@ export class PcbModelArchiveExporter {
                     const meshes =
                         await PcbModelArchiveExporter.#buildStitchedMeshes(
                             candidate,
-                            loader
+                            loader,
+                            frame
                         )
                     if (!meshes.length) {
                         continue
@@ -390,15 +393,17 @@ export class PcbModelArchiveExporter {
      * Builds transformed, component-local meshes for one stitched component.
      * @param {{ designator: string, externalPlacements: object[], staticBodyPlacements: object[] }} candidate Stitched component candidate.
      * @param {((placement: object) => Promise<object | object[]> | object | object[]) | PcbAssemblyModelMeshLoader} loader Mesh loader.
+     * @param {import('./PcbAssemblySceneFrame.mjs').SceneFrame} frame Scene frame.
      * @returns {Promise<object[]>}
      */
-    static async #buildStitchedMeshes(candidate, loader) {
+    static async #buildStitchedMeshes(candidate, loader, frame) {
         const anchor = PcbModelArchiveExporter.#stitchedAnchor(candidate)
         const staticMeshes = candidate.staticBodyPlacements
             .map((placement) =>
                 PcbModelArchiveExporter.#staticBodyMesh(
                     candidate.designator,
-                    placement
+                    placement,
+                    frame
                 )
             )
             .filter(Boolean)
@@ -411,14 +416,15 @@ export class PcbModelArchiveExporter {
             )
             loaded.filter(Boolean).forEach((mesh, index) => {
                 externalMeshes.push(
-                    PcbAssemblyMeshUtils.transformMesh(
+                    PcbAssemblySceneFrame.placeModel(
                         {
                             ...mesh,
                             name:
                                 mesh.name ||
                                 candidate.designator + '-model-' + (index + 1)
                         },
-                        placement
+                        placement,
+                        frame
                     )
                 )
             })
@@ -428,7 +434,7 @@ export class PcbModelArchiveExporter {
             [...staticMeshes, ...externalMeshes],
             {
                 x: -anchor.x,
-                y: -anchor.y,
+                y: -anchor.y * frame.ySign,
                 z: -anchor.z
             }
         )
@@ -438,9 +444,10 @@ export class PcbModelArchiveExporter {
      * Builds one mesh for an authored static carrier body.
      * @param {string} designator Component designator.
      * @param {object} placement Static body placement.
+     * @param {import('./PcbAssemblySceneFrame.mjs').SceneFrame} frame Scene frame.
      * @returns {object | null}
      */
-    static #staticBodyMesh(designator, placement) {
+    static #staticBodyMesh(designator, placement, frame) {
         const geometry = placement?.geometry || {}
         const kind = String(geometry?.kind || '').toLowerCase()
         const height = Number(geometry?.heightMil || 0)
@@ -471,7 +478,9 @@ export class PcbModelArchiveExporter {
             )
         }
 
-        return mesh ? PcbAssemblyMeshUtils.transformMesh(mesh, placement) : null
+        return mesh
+            ? PcbAssemblySceneFrame.placeSceneBody(mesh, placement, frame)
+            : null
     }
 
     /**

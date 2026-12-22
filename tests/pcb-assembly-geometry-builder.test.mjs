@@ -590,8 +590,8 @@ test('PcbAssemblyGeometryBuilder emits fallback component bodies for missing mod
     assert.deepEqual(meshBounds(fallback), {
         minX: 10,
         maxX: 90,
-        minY: -40,
-        maxY: 0
+        minY: 0,
+        maxY: 40
     })
     assert.equal(findMesh(geometry.meshes, 'component-J1-body'), undefined)
     assert.equal(
@@ -800,8 +800,8 @@ test('PcbAssemblyGeometryBuilder emits bounding-box bodies instead of explicit m
     assert.deepEqual(meshBounds(fallback), {
         minX: 40,
         maxX: 160,
-        minY: -30,
-        maxY: 50
+        minY: -50,
+        maxY: 30
     })
 })
 
@@ -859,8 +859,8 @@ test('PcbAssemblyGeometryBuilder leaves drilled pad openings uncovered', async (
     const topPad = findMesh(geometry.meshes, 'pad-top-1')
     const bottomPad = findMesh(geometry.meshes, 'pad-bottom-1')
 
-    assert.deepEqual(planarCentroidsInsideRadius(topPad, 10, [100, 10]), [])
-    assert.deepEqual(planarCentroidsInsideRadius(bottomPad, 10, [100, 10]), [])
+    assert.deepEqual(planarCentroidsInsideRadius(topPad, 10, [100, -10]), [])
+    assert.deepEqual(planarCentroidsInsideRadius(bottomPad, 10, [100, -10]), [])
     assert.ok(topPad.vertices.length > 8)
     assert.ok(bottomPad.vertices.length > 8)
 })
@@ -885,8 +885,8 @@ test('PcbAssemblyGeometryBuilder keeps copper beside slotted circular pad drills
 
     assert.ok(topPad)
     assert.ok(bottomPad)
-    assert.deepEqual(planarCentroidsInsideRadius(topPad, 10, [100, 10]), [])
-    assert.deepEqual(planarCentroidsInsideRadius(bottomPad, 10, [100, 10]), [])
+    assert.deepEqual(planarCentroidsInsideRadius(topPad, 10, [100, -10]), [])
+    assert.deepEqual(planarCentroidsInsideRadius(bottomPad, 10, [100, -10]), [])
 })
 
 test('PcbAssemblyGeometryBuilder applies pad drill offsets to board and copper openings', async () => {
@@ -898,9 +898,9 @@ test('PcbAssemblyGeometryBuilder applies pad drill offsets to board and copper o
     const topPad = findMesh(geometry.meshes, 'pad-top-1')
     const bottomPad = findMesh(geometry.meshes, 'pad-bottom-1')
 
-    assert.deepEqual(planarCentroidsInsideRadius(board, 10, [125, -5]), [])
-    assert.deepEqual(planarCentroidsInsideRadius(topPad, 10, [125, -5]), [])
-    assert.deepEqual(planarCentroidsInsideRadius(bottomPad, 10, [125, -5]), [])
+    assert.deepEqual(planarCentroidsInsideRadius(board, 10, [125, 5]), [])
+    assert.deepEqual(planarCentroidsInsideRadius(topPad, 10, [125, 5]), [])
+    assert.deepEqual(planarCentroidsInsideRadius(bottomPad, 10, [125, 5]), [])
 })
 
 test('PcbAssemblyGeometryBuilder preserves authored holes in copper fill meshes', async () => {
@@ -911,7 +911,7 @@ test('PcbAssemblyGeometryBuilder preserves authored holes in copper fill meshes'
     const fill = findMesh(geometry.meshes, 'copper-top-fill-1')
 
     assert.ok(fill)
-    assert.deepEqual(planarCentroidsInsideRadius(fill, 18, [100, 30]), [])
+    assert.deepEqual(planarCentroidsInsideRadius(fill, 18, [100, -30]), [])
     assert.ok(fill.vertices.length > 8)
 })
 
@@ -927,8 +927,8 @@ test('PcbAssemblyGeometryBuilder exports rectangular copper fills', async () => 
     assert.deepEqual(bounds, {
         minX: 20,
         maxX: 180,
-        minY: -30,
-        maxY: 90
+        minY: -90,
+        maxY: 30
     })
 })
 
@@ -940,7 +940,7 @@ test('PcbAssemblyGeometryBuilder preserves multi-contour copper polygon holes', 
     const fill = findMesh(geometry.meshes, 'copper-top-fill-1')
 
     assert.ok(fill)
-    assert.deepEqual(planarCentroidsInsideRadius(fill, 18, [100, 30]), [])
+    assert.deepEqual(planarCentroidsInsideRadius(fill, 18, [100, -30]), [])
     assert.ok(fill.vertices.length > 8)
 })
 
@@ -952,7 +952,7 @@ test('PcbAssemblyGeometryBuilder exports ring-based copper polygon holes', async
     const fill = findMesh(geometry.meshes, 'copper-bottom-fill-1')
 
     assert.ok(fill)
-    assert.deepEqual(planarCentroidsInsideRadius(fill, 18, [100, 30]), [])
+    assert.deepEqual(planarCentroidsInsideRadius(fill, 18, [100, -30]), [])
     assert.ok(fill.vertices.length > 8)
 })
 
@@ -969,8 +969,8 @@ test('PcbAssemblyGeometryBuilder exports B-Rep shape array islands', async () =>
     assert.deepEqual(meshBounds(firstIsland), {
         minX: 20,
         maxX: 60,
-        minY: -30,
-        maxY: 10
+        minY: -10,
+        maxY: 30
     })
     assert.deepEqual(planarCentroidsInsideRadius(secondIsland, 9, [150, 0]), [])
 })

@@ -6,6 +6,8 @@ import {
     PcbAssemblyMeshUtils
 } from '../src/scene3d.mjs'
 
+const MM_PER_METER = 1000
+
 /**
  * Builds one deterministic board mesh.
  * @returns {object}
@@ -174,8 +176,14 @@ test('PcbAssemblyGltfWriter writes embedded JSON GLTF with exported PCB axes', (
     assert.equal(gltf.scene, 0)
     assert.equal(gltf.nodes[0].mesh, 0)
     assert.equal(gltf.meshes[0].name, 'board')
-    assert.deepEqual(rounded(positionBounds.min), [-1.27, -0.127, -1.016])
-    assert.deepEqual(rounded(positionBounds.max), [1.27, 0.127, 1.016])
+    assert.deepEqual(
+        rounded(positionBounds.min.map((value) => value * MM_PER_METER)),
+        [-1.27, -0.127, -1.016]
+    )
+    assert.deepEqual(
+        rounded(positionBounds.max.map((value) => value * MM_PER_METER)),
+        [1.27, 0.127, 1.016]
+    )
     assert.deepEqual(
         gltf.materials[primitive.material].pbrMetallicRoughness.baseColorFactor,
         [0.05, 0.32, 0.18, 1]

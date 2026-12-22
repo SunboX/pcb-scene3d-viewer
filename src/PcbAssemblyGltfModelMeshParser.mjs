@@ -1,6 +1,6 @@
+import { PcbAssemblyExportCoordinateFrame } from './PcbAssemblyExportCoordinateFrame.mjs'
 import { PcbScene3dModelContent } from './PcbScene3dModelContent.mjs'
 
-const MM_TO_MIL = 1000 / 25.4
 const GLB_MAGIC = 0x46546c67
 const GLB_VERSION = 2
 const JSON_CHUNK_TYPE = 0x4e4f534a
@@ -292,7 +292,7 @@ export class PcbAssemblyGltfModelMeshParser {
             positionAccessor
         )
         const vertices = positions.map((point) =>
-            PcbAssemblyGltfModelMeshParser.#pointMmToMil(
+            PcbAssemblyExportCoordinateFrame.vertexMetersToMil(
                 PcbAssemblyGltfModelMeshParser.#transformPoint(matrix, point)
             )
         )
@@ -809,15 +809,6 @@ export class PcbAssemblyGltfModelMeshParser {
             matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13],
             matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14]
         ]
-    }
-
-    /**
-     * Converts one point from millimeters into internal mils.
-     * @param {number[]} point Point in millimeters.
-     * @returns {number[]}
-     */
-    static #pointMmToMil(point) {
-        return [0, 1, 2].map((index) => Number(point?.[index] || 0) * MM_TO_MIL)
     }
 
     /**

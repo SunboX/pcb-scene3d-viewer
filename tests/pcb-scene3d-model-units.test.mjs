@@ -261,8 +261,6 @@ test('formats that state their unit keep the scale they had', () => {
     for (const [field, format] of [
         ['model_step_url', 'step'],
         ['model_stp_url', 'stp'],
-        ['model_glb_url', 'glb'],
-        ['model_gltf_url', 'gltf'],
         ['model_3mf_url', '3mf'],
         ['model_obj_url', 'obj'],
         ['model_stl_url', 'stl']
@@ -279,6 +277,56 @@ test('formats that state their unit keep the scale they had', () => {
             null,
             field
         )
+    }
+})
+
+test('glTF files count in the unit of their row, which is millimeters', () => {
+    for (const [cad, scale] of [
+        [{}, 0.001],
+        [{ model_unit_to_mm_scale_factor: 1 }, 0.001],
+        [{ model_unit_to_mm_scale_factor: 1000 }, 1]
+    ]) {
+        for (const [field, format] of [
+            ['model_glb_url', 'glb'],
+            ['model_gltf_url', 'gltf'],
+            ['model_glb_url', 'gltf']
+        ]) {
+            const [{ modelTransform }] = sceneWithModel(
+                { [field]: 'body.glb', ...cad },
+                { format }
+            ).externalPlacements
+
+            assert.equal(modelTransform?.scale.x ?? 1, scale, field)
+        }
+    }
+})
+
+test('a glTF file that stands in for another format counts in meters', () => {
+    const [{ modelTransform }] = sceneWithModel(
+        { model_step_url: 'body.step', model_unit_to_mm_scale_factor: 1 },
+        { format: 'glb' }
+    ).externalPlacements
+
+    assert.equal(modelTransform?.scale.x ?? 1, 1)
+})
+
+test('the board side of a glTF row is told in the axes of the loaded model', () => {
+    for (const [stated, loaded] of [
+        ['y+', 'z+'],
+        ['z+', 'y-'],
+        ['z-', 'y+'],
+        ['y-', 'z-'],
+        ['x+', 'x+']
+    ]) {
+        const [{ modelTransform }] = sceneWithModel(
+            {
+                model_glb_url: 'body.glb',
+                model_board_normal_direction: stated
+            },
+            { format: 'glb' }
+        ).externalPlacements
+
+        assert.equal(modelTransform.boardNormalDirection, loaded, stated)
     }
 })
 

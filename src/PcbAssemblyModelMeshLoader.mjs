@@ -1,5 +1,6 @@
 import { PcbAssemblyGltfModelMeshParser } from './PcbAssemblyGltfModelMeshParser.mjs'
 import { PcbAssemblyTextModelMeshParser } from './PcbAssemblyTextModelMeshParser.mjs'
+import { PcbAssemblyVrmlModelMeshParser } from './PcbAssemblyVrmlModelMeshParser.mjs'
 import { PcbScene3dDescriptorSafeRecord } from './PcbScene3dDescriptorSafeRecord.mjs'
 import { PcbScene3dModelContent } from './PcbScene3dModelContent.mjs'
 import { PcbScene3dStepLoader } from './PcbScene3dStepLoader.mjs'
@@ -300,7 +301,7 @@ export class PcbAssemblyModelMeshLoader {
      */
     async #loadWrlMeshes(model) {
         const text = await PcbAssemblyModelMeshLoader.#readModelText(model)
-        const meshes = PcbAssemblyModelMeshLoader.#parseWrlIndexedFaceSets(text)
+        const meshes = PcbAssemblyVrmlModelMeshParser.parse(text)
         if (!meshes.length) {
             throw new Error('No IndexedFaceSet geometry was found in WRL.')
         }
@@ -360,44 +361,6 @@ export class PcbAssemblyModelMeshLoader {
     }
 
     /**
-     * Parses simple VRML IndexedFaceSet geometry blocks.
-     * @param {string} text WRL source.
-     * @returns {object[]}
-     */
-    static #parseWrlIndexedFaceSets(text) {
-        const pointBlocks = PcbAssemblyModelMeshLoader.#matchBlocks(
-            text,
-            /Coordinate\s*\{[\s\S]*?point\s*\[([\s\S]*?)\]/giu
-        )
-        const indexBlocks = PcbAssemblyModelMeshLoader.#matchBlocks(
-            text,
-            /coordIndex\s*\[([\s\S]*?)\]/giu
-        )
-        const colors = PcbAssemblyModelMeshLoader.#parseWrlDiffuseColors(text)
-        const meshCount = Math.min(pointBlocks.length, indexBlocks.length)
-        const meshes = []
-
-        for (let index = 0; index < meshCount; index += 1) {
-            const vertices = PcbAssemblyModelMeshLoader.#parseTriplets(
-                pointBlocks[index]
-            )
-            const faces = PcbAssemblyModelMeshLoader.#parseCoordIndex(
-                indexBlocks[index]
-            )
-            if (vertices.length && faces.length) {
-                meshes.push({
-                    name: 'wrl-mesh-' + (index + 1),
-                    vertices,
-                    faces,
-                    ...(colors[index] ? { color: colors[index] } : {})
-                })
-            }
-        }
-
-        return meshes
-    }
-
-    /**
      * Returns true when a model already carries local content.
      * @param {object} model Model metadata.
      * @returns {boolean}
@@ -450,62 +413,6 @@ export class PcbAssemblyModelMeshLoader {
             )
         }
         return new Uint8Array()
-    }
-
-    /**
-     * Returns regex capture groups.
-     * @param {string} text Source text.
-     * @param {RegExp} pattern Capture pattern.
-     * @returns {string[]}
-     */
-    static #matchBlocks(text, pattern) {
-        return [...String(text || '').matchAll(pattern)].map(
-            (match) => match[1] || ''
-        )
-    }
-
-    /**
-     * Parses numeric triplets.
-     * @param {string} text Numeric source.
-     * @returns {number[][]}
-     */
-    static #parseTriplets(text) {
-        const values = PcbAssemblyModelMeshLoader.#numbers(text)
-        const triplets = []
-
-        for (let index = 0; index + 2 < values.length; index += 3) {
-            triplets.push([values[index], values[index + 1], values[index + 2]])
-        }
-
-        return triplets
-    }
-
-    /**
-     * Parses VRML coordIndex face lists.
-     * @param {string} text Numeric source.
-     * @returns {number[][]}
-     */
-    static #parseCoordIndex(text) {
-        const values = PcbAssemblyModelMeshLoader.#numbers(text)
-        const faces = []
-        let face = []
-
-        values.forEach((value) => {
-            if (Number(value) === -1) {
-                if (face.length >= 3) {
-                    faces.push(face)
-                }
-                face = []
-                return
-            }
-            face.push(Number(value))
-        })
-
-        if (face.length >= 3) {
-            faces.push(face)
-        }
-
-        return faces
     }
 
     /**
@@ -656,27 +563,6 @@ export class PcbAssemblyModelMeshLoader {
     }
 
     /**
-     * Parses VRML material diffuse colors in source order.
-     * @param {string} text VRML source.
-     * @returns {number[][]}
-     */
-    static #parseWrlDiffuseColors(text) {
-        return [
-            ...String(text || '').matchAll(
-                /diffuseColor\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)/giu
-            )
-        ]
-            .map((match) =>
-                PcbAssemblyModelMeshLoader.#normalizeColor([
-                    Number(match[1]),
-                    Number(match[2]),
-                    Number(match[3])
-                ])
-            )
-            .filter(Boolean)
-    }
-
-    /**
      * Normalizes an RGB color to clamped components.
      * @param {unknown} color Candidate color.
      * @returns {number[] | null}
@@ -700,19 +586,6 @@ export class PcbAssemblyModelMeshLoader {
         return Array.isArray(color)
             ? color.map((value) => value.toFixed(6)).join(',')
             : 'default'
-    }
-
-    /**
-     * Parses all numbers from source text.
-     * @param {string} text Numeric source.
-     * @returns {number[]}
-     */
-    static #numbers(text) {
-        return (
-            String(text || '').match(/[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?/gu) || []
-        )
-            .map((value) => Number(value))
-            .filter((value) => Number.isFinite(value))
     }
 
     /**

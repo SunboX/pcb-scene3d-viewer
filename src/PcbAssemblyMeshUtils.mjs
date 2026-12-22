@@ -54,7 +54,7 @@ export class PcbAssemblyMeshUtils {
      * @returns {{ name: string, vertices: number[][], faces: number[][], color?: number[] } | null}
      */
     static prism(name, points, z, thickness, color = undefined) {
-        const loop = PcbAssemblyMeshUtils.cleanLoop(points)
+        const loop = PcbAssemblyMeshUtils.#counterClockwiseLoop(points)
         if (loop.length < 3) {
             return null
         }
@@ -108,9 +108,9 @@ export class PcbAssemblyMeshUtils {
         thickness,
         color = undefined
     ) {
-        const outer = PcbAssemblyMeshUtils.cleanLoop(outerPoints)
+        const outer = PcbAssemblyMeshUtils.#counterClockwiseLoop(outerPoints)
         const holes = (Array.isArray(holeLoops) ? holeLoops : [])
-            .map((loop) => PcbAssemblyMeshUtils.cleanLoop(loop))
+            .map((loop) => PcbAssemblyMeshUtils.#counterClockwiseLoop(loop))
             .filter((loop) => loop.length >= 3)
         if (outer.length < 3) {
             return null
@@ -418,6 +418,22 @@ export class PcbAssemblyMeshUtils {
     }
 
     /**
+     * Cleans one loop and lets it run counterclockwise. The faces of a prism
+     * point outwards only then, and outlines come in both directions.
+     * @param {number[][]} points Loop points.
+     * @returns {number[][]}
+     */
+    static #counterClockwiseLoop(points) {
+        const loop = PcbAssemblyMeshUtils.cleanLoop(points)
+        const doubleArea = loop.reduce((sum, [x, y], index) => {
+            const [nextX, nextY] = loop[(index + 1) % loop.length]
+            return sum + x * nextY - nextX * y
+        }, 0)
+
+        return doubleArea < 0 ? [...loop].reverse() : loop
+    }
+
+    /**
      * Removes duplicate and invalid polygon points.
      * @param {number[][]} points Candidate points.
      * @returns {number[][]}
@@ -458,7 +474,8 @@ export class PcbAssemblyMeshUtils {
     }
 
     /**
-     * Applies a placement transform to one mesh.
+     * Applies a placement transform to one mesh. On the bottom side the mesh is
+     * turned over around its `x` axis, which keeps its shape.
      * @param {{ name: string, vertices: number[][], faces: number[][], color?: number[] }} mesh Source mesh.
      * @param {object} placement Placement metadata.
      * @returns {{ name: string, vertices: number[][], faces: number[][], color?: number[] }}
@@ -470,7 +487,7 @@ export class PcbAssemblyMeshUtils {
         const sin = Math.sin(rotationRad)
         const position = placement?.positionMil || {}
         const mountSide = String(placement?.mountSide || 'top').toLowerCase()
-        const zSign = mountSide === 'bottom' ? -1 : 1
+        const sideSign = mountSide === 'bottom' ? -1 : 1
 
         return {
             ...mesh,
@@ -479,9 +496,10 @@ export class PcbAssemblyMeshUtils {
                     vertex,
                     placement?.modelTransform
                 )
-                const z = modelPoint.z * zSign
-                const rotatedX = modelPoint.x * cos - modelPoint.y * sin
-                const rotatedY = modelPoint.x * sin + modelPoint.y * cos
+                const y = modelPoint.y * sideSign
+                const z = modelPoint.z * sideSign
+                const rotatedX = modelPoint.x * cos - y * sin
+                const rotatedY = modelPoint.x * sin + y * cos
 
                 return [
                     rotatedX + Number(position.x || 0),

@@ -47,6 +47,10 @@ second quarter-turn when the imported assembly envelope proves that its depth
 and height axes are already exchanged. See the
 [1.3.3 release notes](docs/release-notes-v1.3.3.md).
 
+Version 1.3.20 exports assemblies as the board is, not as its mirror image, writes
+glTF files in meters, and reads `Transform` nodes of VRML models. See the
+[1.3.20 release notes](docs/release-notes-v1.3.20.md).
+
 Version 1.3.19 shows VRML models of CircuitJSON boards in their true size. See the
 [1.3.19 release notes](docs/release-notes-v1.3.19.md).
 
@@ -206,6 +210,7 @@ const controller = new PcbScene3dController(viewportNode, document)
 - [CircuitJSON usage](docs/circuitjson.md)
 - [1.3.5 release notes](docs/release-notes-v1.3.5.md)
 - [1.3.6 release notes](docs/release-notes-v1.3.6.md)
+- [1.3.20 release notes](docs/release-notes-v1.3.20.md)
 - [1.3.19 release notes](docs/release-notes-v1.3.19.md)
 - [1.3.18 release notes](docs/release-notes-v1.3.18.md)
 - [1.3.17 release notes](docs/release-notes-v1.3.17.md)

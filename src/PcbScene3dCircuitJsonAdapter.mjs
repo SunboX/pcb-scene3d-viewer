@@ -15,6 +15,7 @@ import { PcbScene3dCircuitJsonSilkscreenDetailBuilder } from './PcbScene3dCircui
 import { PcbScene3dFootprintBodyBuilder } from './PcbScene3dFootprintBodyBuilder.mjs'
 import { PcbScene3dCircuitJsonLayer } from './PcbScene3dCircuitJsonLayer.mjs'
 import { PcbScene3dCircuitJsonInput } from './PcbScene3dCircuitJsonInput.mjs'
+import { PcbScene3dCircuitJsonRowConventions } from './PcbScene3dCircuitJsonRowConventions.mjs'
 import { PcbScene3dCircuitJsonTraceRouteBuilder } from './PcbScene3dCircuitJsonTraceRouteBuilder.mjs'
 import { PcbScene3dCircuitJsonThermalSpokeBuilder } from './PcbScene3dCircuitJsonThermalSpokeBuilder.mjs'
 import { PcbScene3dCircuitJsonModelUrlResolver } from './PcbScene3dCircuitJsonModelUrlResolver.mjs'
@@ -142,6 +143,10 @@ export class PcbScene3dCircuitJsonAdapter {
         return {
             sourceFormat: context.source?.format || 'circuitjson',
             coordinateSystem: 'circuitjson-mm',
+            ...PcbScene3dCircuitJsonRowConventions.resolve(
+                index,
+                context.source?.format
+            ),
             board,
             components,
             externalPlacements,

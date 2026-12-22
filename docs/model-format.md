@@ -9,6 +9,8 @@ toolkits are responsible for creating this data.
 {
     sourceFormat: 'altium' | 'kicad' | string,
     coordinateSystem: 'kicad-3d-y-up' | undefined,
+    yAxis: 'up' | 'down' | undefined,
+    componentRotation: 'ccw' | 'cw' | undefined,
     board: {
         widthMil,
         heightMil,
@@ -46,6 +48,17 @@ toolkits are responsible for creating this data.
 
 All dimensions are in mils. The runtime centers board detail around
 `board.centerX` and `board.centerY`.
+
+`yAxis` and `componentRotation` tell the assembly export how the scene counts, so
+that the exported board is not its mirror image. `yAxis` is the direction of `y` as
+seen from the top. Without it, scenes in `kicad-3d-y-up` and `circuitjson-mm` count
+`up`, and all others `down`. `componentRotation` is the sense of
+`components[].rotationDeg` as seen from the top. Without it, rows turn from `x`
+towards `y`. Rotations of `externalPlacements` always count counterclockwise.
+
+A component row can name its model itself in `externalModel`. It is shown and
+exported when no external placement belongs to the same component. The row states
+the center of the body, and the model stands on the board below it.
 
 ## Components
 
@@ -130,8 +143,9 @@ instances:
 VRML files state no unit. The viewer takes their coordinates as mils, so the
 builder of a scene has to state the unit in `modelTransform.scale`: a file in
 tenths of an inch, as KiCad and its libraries use them, needs a scale of 100.
-The viewer turns the other formats into mils itself: coordinates of OBJ, STL, GLB,
-and GLTF files count as millimeters, and STEP and 3MF files state their unit. The
+The viewer turns the other formats into mils itself: coordinates of OBJ and STL
+files count as millimeters, those of GLB and GLTF files as meters with `y` up, and
+STEP and 3MF files state their unit. The
 CircuitJSON adapter works the scale of VRML files out, see
 [CircuitJSON usage](circuitjson.md).
 

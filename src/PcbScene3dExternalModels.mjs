@@ -10,6 +10,7 @@ import { PcbScene3dExternalModelSourceOriginPolicy } from './PcbScene3dExternalM
 import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlacementDefaults.mjs'
 import { PcbScene3dModelBounds } from './PcbScene3dModelBounds.mjs'
 import { PcbScene3dModelIdentity } from './PcbScene3dModelIdentity.mjs'
+import { PcbScene3dModelPlacements } from './PcbScene3dModelPlacements.mjs'
 import { PcbScene3dModelContent } from './PcbScene3dModelContent.mjs'
 import { PcbScene3dMountRig } from './PcbScene3dMountRig.mjs'
 import { PcbScene3dStepLoader } from './PcbScene3dStepLoader.mjs'
@@ -193,62 +194,7 @@ export class PcbScene3dExternalModels {
             return [boardAssemblyPlacement]
         }
 
-        const explicitPlacements = Array.isArray(
-            renderSceneDescription?.externalPlacements
-        )
-            ? renderSceneDescription.externalPlacements
-            : []
-        const explicitKeys = new Set(
-            explicitPlacements
-                .map((placement) => PcbScene3dComponentKey.of(placement))
-                .filter(Boolean)
-        )
-        const fallbackPlacements = Array.isArray(
-            renderSceneDescription?.components
-        )
-            ? renderSceneDescription.components
-                  .filter(
-                      (component) =>
-                          component?.externalModel &&
-                          !explicitKeys.has(
-                              PcbScene3dComponentKey.of(component)
-                          )
-                  )
-                  .map((component) =>
-                      PcbScene3dExternalModels.#buildFallbackPlacement(
-                          component
-                      )
-                  )
-            : []
-
-        return [...explicitPlacements, ...fallbackPlacements]
-    }
-
-    /**
-     * Builds one legacy component placement into the explicit placement shape.
-     * @param {{ designator?: string, mountSide?: string, rotationDeg?: number, positionMil?: { x?: number, y?: number, z?: number }, modelTransform?: object, externalModel?: any }} component
-     * @returns {any}
-     */
-    static #buildFallbackPlacement(component) {
-        return {
-            designator: String(component?.designator || 'component'),
-            ...(component?.componentKey
-                ? { componentKey: component.componentKey }
-                : {}),
-            mountSide: String(component?.mountSide || 'top'),
-            rotationDeg: Number(component?.rotationDeg || 0),
-            positionMil: {
-                x: Number(component?.positionMil?.x || 0),
-                y: Number(component?.positionMil?.y || 0),
-                z: Number(component?.positionMil?.z || 0)
-            },
-            bodyPositionMil: { x: 0, y: 0 },
-            bodyRotationDeg: 0,
-            modelTransform: PcbScene3dExternalModels.#normalizeModelTransform(
-                component?.modelTransform
-            ),
-            externalModel: component?.externalModel || null
-        }
+        return PcbScene3dModelPlacements.resolve(renderSceneDescription)
     }
 
     /**

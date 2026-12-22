@@ -1,6 +1,8 @@
 const DEFAULT_ASPECT_RATIO = 1
 const DEFAULT_YFOV = 0.7
 const FIT_MARGIN = 1.18
+const MIN_DISTANCE_METERS = 0.001
+const EMPTY_HALF_SIZE_METERS = 0.0005
 
 /**
  * Resolves fitted GLTF camera metadata for exported PCB assemblies.
@@ -8,7 +10,7 @@ const FIT_MARGIN = 1.18
 export class PcbAssemblyGltfSceneCamera {
     /**
      * Resolves a perspective camera pose and projection from scene bounds.
-     * @param {{ min?: number[], max?: number[] }} bounds Exported scene bounds.
+     * @param {{ min?: number[], max?: number[] }} bounds Exported scene bounds in meters.
      * @param {{ sceneCameraPreset?: string, sceneCameraAspectRatio?: number, sceneCameraFovDegrees?: number }} [options] Camera options.
      * @returns {{ center: number[], distance: number, position: number[], rotation: number[], perspective: object }}
      */
@@ -36,8 +38,8 @@ export class PcbAssemblyGltfSceneCamera {
         )
         const perspective = {
             yfov,
-            znear: Math.max(distance / 1000, 0.01),
-            zfar: Math.max(distance * 10, distance + 10)
+            znear: distance / 1000,
+            zfar: distance * 10
         }
 
         if (PcbAssemblyGltfSceneCamera.#hasAspectRatioOption(options)) {
@@ -67,10 +69,14 @@ export class PcbAssemblyGltfSceneCamera {
         const max = Array.isArray(bounds?.max) ? bounds.max : []
         const normalized = {
             min: [0, 1, 2].map((index) =>
-                Number.isFinite(Number(min[index])) ? Number(min[index]) : -0.5
+                Number.isFinite(Number(min[index]))
+                    ? Number(min[index])
+                    : -EMPTY_HALF_SIZE_METERS
             ),
             max: [0, 1, 2].map((index) =>
-                Number.isFinite(Number(max[index])) ? Number(max[index]) : 0.5
+                Number.isFinite(Number(max[index]))
+                    ? Number(max[index])
+                    : EMPTY_HALF_SIZE_METERS
             )
         }
 
@@ -249,7 +255,7 @@ export class PcbAssemblyGltfSceneCamera {
         return Math.max(
             requiredDistance * FIT_MARGIN,
             PcbAssemblyGltfSceneCamera.#diagonal(bounds) * 0.55,
-            1
+            MIN_DISTANCE_METERS
         )
     }
 

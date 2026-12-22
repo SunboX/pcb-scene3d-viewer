@@ -673,12 +673,12 @@ export class PcbAssemblyGltfWriter {
     }
 
     /**
-     * Converts a source vertex to exported millimeters.
+     * Converts a source vertex to exported meters.
      * @param {number[]} vertex Source vertex in mils.
      * @returns {number[]}
      */
     static #exportedVertex(vertex) {
-        return PcbAssemblyExportCoordinateFrame.vertexMilToMm(
+        return PcbAssemblyExportCoordinateFrame.vertexMilToMeters(
             vertex || [0, 0, 0]
         )
     }
@@ -728,7 +728,7 @@ export class PcbAssemblyGltfWriter {
     /**
      * Computes exported scene bounds.
      * @param {object[]} meshes Source meshes.
-     * @returns {{ min: number[], max: number[] }}
+     * @returns {{ min?: number[], max?: number[] }}
      */
     static #sceneBounds(meshes) {
         const bounds = {
@@ -752,10 +752,7 @@ export class PcbAssemblyGltfWriter {
         })
 
         if (!bounds.min.every(Number.isFinite)) {
-            return {
-                min: [-0.5, -0.5, -0.5],
-                max: [0.5, 0.5, 0.5]
-            }
+            return {}
         }
         return bounds
     }

@@ -201,7 +201,7 @@ export class PcbAssemblyStepWriter {
             '(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.))'
         )
         const solidAngleUnitId = this.#add(
-            '(NAMED_UNIT(*) SOLID_ANGLE_UNIT() SI_UNIT($,.STERADIAN.))'
+            '(NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT())'
         )
         const uncertaintyId = this.#add(
             'UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-06),#' +
@@ -209,7 +209,7 @@ export class PcbAssemblyStepWriter {
                 ",'distance_accuracy_value','')"
         )
         const representationContextId = this.#add(
-            'GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#' +
+            '(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#' +
                 uncertaintyId +
                 ')) GLOBAL_UNIT_ASSIGNED_CONTEXT((#' +
                 lengthUnitId +
@@ -217,7 +217,7 @@ export class PcbAssemblyStepWriter {
                 angleUnitId +
                 ',#' +
                 solidAngleUnitId +
-                ")) REPRESENTATION_CONTEXT('','')"
+                ")) REPRESENTATION_CONTEXT('',''))"
         )
 
         return { axisId, representationContextId, productDefinitionId }
@@ -914,15 +914,13 @@ export class PcbAssemblyStepWriter {
     }
 
     /**
-     * Formats a STEP numeric literal.
+     * Formats a STEP real number, which always holds a decimal point.
      * @param {number} value Numeric value.
      * @returns {string}
      */
     static #formatNumber(value) {
-        const number = Number(value || 0)
-        return Math.abs(number) < 0.0000001
-            ? '0.'
-            : Number(number.toFixed(6)).toString()
+        const text = String(Number(Number(value || 0).toFixed(6)) || 0)
+        return text.includes('.') ? text : text + '.'
     }
 
     /**

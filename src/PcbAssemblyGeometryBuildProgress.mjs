@@ -1,3 +1,5 @@
+import { PcbScene3dModelPlacements } from './PcbScene3dModelPlacements.mjs'
+
 /**
  * Tracks measured progress while PCB assembly meshes are built.
  *
@@ -46,7 +48,7 @@ export class PcbAssemblyGeometryBuildProgress {
 
     /**
      * Creates a progress tracker sized to the prepared scene detail.
-     * @param {{ detail?: object, externalPlacements?: object[] }} sceneDescription Prepared scene description.
+     * @param {{ detail?: object, components?: object[], externalPlacements?: object[] }} sceneDescription Prepared scene description.
      * @param {((progress: { value: number, message: string, stage?: string, completed?: number, total?: number }) => void) | undefined} onProgress Progress callback.
      * @param {{ startValue?: number, endValue?: number }} [options] Progress range options.
      * @returns {PcbAssemblyGeometryBuildProgress}
@@ -193,13 +195,13 @@ export class PcbAssemblyGeometryBuildProgress {
 
     /**
      * Counts component model loading work units.
-     * @param {{ externalPlacements?: object[] }} sceneDescription Prepared scene description.
+     * @param {{ components?: object[], externalPlacements?: object[] }} sceneDescription Prepared scene description.
      * @returns {number}
      */
     static #countComponentUnits(sceneDescription) {
-        return PcbAssemblyGeometryBuildProgress.#array(
-            sceneDescription?.externalPlacements
-        ).filter((placement) => placement?.externalModel).length
+        return PcbScene3dModelPlacements.resolve(sceneDescription).filter(
+            (placement) => placement?.externalModel
+        ).length
     }
 
     /**

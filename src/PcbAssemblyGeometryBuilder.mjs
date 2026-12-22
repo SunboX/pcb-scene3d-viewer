@@ -3,6 +3,7 @@ import { PcbAssemblyComponentMeshBuilder } from './PcbAssemblyComponentMeshBuild
 import { PcbAssemblyFillGeometryResolver } from './PcbAssemblyFillGeometryResolver.mjs'
 import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
 import { PcbAssemblyPadMeshBuilder } from './PcbAssemblyPadMeshBuilder.mjs'
+import { PcbAssemblySceneFrame } from './PcbAssemblySceneFrame.mjs'
 import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlacementDefaults.mjs'
 
 const COPPER_THICKNESS_MIL = 2.2
@@ -60,13 +61,14 @@ export class PcbAssemblyGeometryBuilder {
             progress
         )
         diagnostics.push(...componentResult.diagnostics)
+        const frame = PcbAssemblySceneFrame.resolve(renderSceneDescription)
         const meshes = [
             ...PcbAssemblyGeometryBuilder.#translateMeshes(
                 pcbMeshes,
                 PcbAssemblyGeometryBuilder.#boardLocalOffset(
                     renderSceneDescription
                 )
-            ),
+            ).map((mesh) => PcbAssemblySceneFrame.orientSceneMesh(mesh, frame)),
             ...componentResult.meshes
         ]
 

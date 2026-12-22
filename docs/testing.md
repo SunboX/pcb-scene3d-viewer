@@ -14,6 +14,9 @@ The test suite covers:
 - external STEP/STP, WRL/VRML, STL, OBJ, GLTF/GLB, and 3MF live loading;
 - direct ESM and package-owned worker loading for the installed OCCT importer;
 - model ZIP archive export;
+- place, turn, and faces of made-up boards and models in the exported assembly,
+  for scenes that count `y` up or down, compared with the view;
+- VRML nodes, units of glTF files, and the syntax of STEP files;
 - sizes of made-up VRML, OBJ, and STL bodies in the view, the assembly, and part
   archives, with every way to state their unit;
 - optional shell renderer and CSS contract;

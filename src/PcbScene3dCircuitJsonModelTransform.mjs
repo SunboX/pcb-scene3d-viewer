@@ -2,7 +2,17 @@ import { CircuitJsonUnits } from 'circuitjson-toolkit'
 
 const VRML_FORMAT = 'wrl'
 const VRML_LIBRARY_UNIT_MM = 2.54
+const GLTF_FORMAT = 'gltf'
+const GLTF_UNIT_MM = 1000
 const MM_TO_MIL = 1000 / 25.4
+
+// The loader turns glTF files, whose `y` points up, into scene axes.
+const GLTF_LOADED_DIRECTIONS = new Map([
+    ['y+', 'z+'],
+    ['y-', 'z-'],
+    ['z+', 'y-'],
+    ['z-', 'y+']
+])
 
 /**
  * Normalizes CAD component model placement hints from CircuitJSON.
@@ -35,8 +45,9 @@ export class PcbScene3dCircuitJsonModelTransform {
             cadComponent?.model_object_fit
         )
         const boardNormalDirection =
-            PcbScene3dCircuitJsonModelTransform.#stringValue(
-                cadComponent?.model_board_normal_direction
+            PcbScene3dCircuitJsonModelTransform.#boardNormalDirection(
+                cadComponent,
+                formats
             )
         const targetSizeMil = PcbScene3dCircuitJsonModelTransform.#sizeMmToMil(
             cadComponent?.model_size || cadComponent?.size
@@ -128,35 +139,70 @@ export class PcbScene3dCircuitJsonModelTransform {
 
     /**
      * Resolves the factor between the loaded coordinates and scene mils. The
-     * loaders read every format but VRML as millimeters and convert it to mils.
-     * VRML files state no unit, so their plain numbers are converted here.
+     * loaders read STEP, STL, OBJ and 3MF as millimeters and glTF as meters and
+     * convert both to mils. VRML files state no unit, so their plain numbers
+     * are converted here.
      * @param {object} cadComponent CAD component element.
      * @param {{ authoredFormat?: string, loadedFormat?: string }} formats Model formats.
      * @returns {number}
      */
     static #unitScale(cadComponent, formats) {
-        const authored = PcbScene3dCircuitJsonModelTransform.#formatFamily(
-            formats?.authoredFormat
-        )
-        const loaded =
-            PcbScene3dCircuitJsonModelTransform.#formatFamily(
-                formats?.loadedFormat
-            ) || authored
-        const isVrml = loaded === VRML_FORMAT
-        // The stated unit belongs to the file the row refers to. A model of
-        // another format that stands in for it counts in its own unit, which
-        // for VRML files of part libraries is a tenth of an inch.
+        const { authored, loaded } =
+            PcbScene3dCircuitJsonModelTransform.#formatFamilies(formats)
+        const loadedUnitMm =
+            { [VRML_FORMAT]: 1 / MM_TO_MIL, [GLTF_FORMAT]: GLTF_UNIT_MM }[
+                loaded
+            ] || 1
+        // The stated unit belongs to the file the row refers to, and a row
+        // without one means millimeters. A model of another format that stands
+        // in for it counts in its own unit, which for VRML files of part
+        // libraries is a tenth of an inch.
         const unitMm =
             loaded === authored
                 ? PcbScene3dCircuitJsonModelTransform.#positiveFinite(
                       cadComponent?.model_unit_to_mm_scale_factor,
                       1
                   )
-                : isVrml
+                : loaded === VRML_FORMAT
                   ? VRML_LIBRARY_UNIT_MM
-                  : 1
+                  : loadedUnitMm
 
-        return isVrml ? unitMm * MM_TO_MIL : unitMm
+        return unitMm / loadedUnitMm
+    }
+
+    /**
+     * Resolves the direction that points away from the board, in the axes of
+     * the loaded model.
+     * @param {object} cadComponent CAD component element.
+     * @param {{ authoredFormat?: string, loadedFormat?: string }} formats Model formats.
+     * @returns {string | null}
+     */
+    static #boardNormalDirection(cadComponent, formats) {
+        const direction = PcbScene3dCircuitJsonModelTransform.#stringValue(
+            cadComponent?.model_board_normal_direction
+        )
+        const { authored, loaded } =
+            PcbScene3dCircuitJsonModelTransform.#formatFamilies(formats)
+
+        return direction && authored === GLTF_FORMAT && loaded === GLTF_FORMAT
+            ? GLTF_LOADED_DIRECTIONS.get(direction.toLowerCase()) || direction
+            : direction
+    }
+
+    /**
+     * Resolves the format a row refers to and the one that is loaded for it.
+     * @param {{ authoredFormat?: string, loadedFormat?: string }} formats Model formats.
+     * @returns {{ authored: string, loaded: string }}
+     */
+    static #formatFamilies(formats) {
+        const authored = PcbScene3dCircuitJsonModelTransform.#formatFamily(
+            formats?.authoredFormat
+        )
+        const loaded = PcbScene3dCircuitJsonModelTransform.#formatFamily(
+            formats?.loadedFormat
+        )
+
+        return { authored, loaded: loaded || authored }
     }
 
     /**
@@ -168,7 +214,9 @@ export class PcbScene3dCircuitJsonModelTransform {
         const name = String(format || '')
             .trim()
             .toLowerCase()
-        return { stp: 'step', vrml: VRML_FORMAT }[name] || name
+        return (
+            { stp: 'step', vrml: VRML_FORMAT, glb: GLTF_FORMAT }[name] || name
+        )
     }
 
     /**

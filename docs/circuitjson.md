@@ -319,7 +319,14 @@ of their own: a file in tenths of an inch, as KiCad uses them, needs 2.54. The
 factor belongs to the file that the row names. When the resolver of the host
 delivers a file of another format in its place, such as a STEP model for a
 `model_wrl_url`, that file counts in its own unit; a VRML file in place of
-another format counts in tenths of an inch, as part libraries write them.
+another format counts in tenths of an inch, as part libraries write them. The
+points of GLB and GLTF files count as this factor says as well, so a file in
+meters, as glTF defines them, needs 1000.
+
+CircuitJSON counts `y` up. The toolkits for KiCad and Altium Designer keep the
+axes of their source files, which count `y` down, and name the source in
+`source_project_metadata.software_used_string`. The adapter states the direction
+in `yAxis` and `componentRotation` of the scene, and the assembly export follows it.
 
 Board outlines can be supplied as `pcb_board.outline`, using an array of points:
 

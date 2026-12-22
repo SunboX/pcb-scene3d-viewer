@@ -1,4 +1,3 @@
-import earcut from 'earcut'
 import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
 
 const MAX_HOLE_POINTS = 64
@@ -33,114 +32,14 @@ export class PcbAssemblyBoardSubstrateBuilder {
             sceneDescription,
             outer
         )
-        if (!holes.length) {
-            return PcbAssemblyMeshUtils.prism(name, outer, 0, thickness, color)
-        }
-
-        return PcbAssemblyBoardSubstrateBuilder.#prismWithHoles(
+        return PcbAssemblyMeshUtils.prismWithHoles(
             name,
             outer,
             holes,
+            0,
             thickness,
             color
         )
-    }
-
-    /**
-     * Builds an extruded board polygon with inner drill walls.
-     * @param {string} name Mesh name.
-     * @param {number[][]} outer Outer board loop.
-     * @param {number[][][]} holes Inner hole loops.
-     * @param {number} thickness Board thickness in mils.
-     * @param {number[]} color Board RGB color.
-     * @returns {object | null}
-     */
-    static #prismWithHoles(name, outer, holes, thickness, color) {
-        const loops = [outer, ...holes]
-        const holeIndexes = []
-        const points = []
-        const flat = []
-
-        for (const loop of loops) {
-            if (points.length) {
-                holeIndexes.push(points.length)
-            }
-            for (const point of loop) {
-                points.push(point)
-                flat.push(point[0], point[1])
-            }
-        }
-
-        const triangles = earcut(flat, holeIndexes, 2)
-        if (!triangles.length) {
-            return PcbAssemblyMeshUtils.prism(name, outer, 0, thickness, color)
-        }
-
-        const halfThickness = Math.max(Number(thickness || 0), 0.001) / 2
-        const bottomZ = -halfThickness
-        const topZ = halfThickness
-        const topOffset = points.length
-        const vertices = [
-            ...points.map((point) => [point[0], point[1], bottomZ]),
-            ...points.map((point) => [point[0], point[1], topZ])
-        ]
-        const faces = []
-
-        for (let index = 0; index + 2 < triangles.length; index += 3) {
-            const a = triangles[index]
-            const b = triangles[index + 1]
-            const c = triangles[index + 2]
-            faces.push([c, b, a])
-            faces.push([a + topOffset, b + topOffset, c + topOffset])
-        }
-
-        let loopStart = 0
-        PcbAssemblyBoardSubstrateBuilder.#appendLoopWalls(
-            faces,
-            loopStart,
-            outer.length,
-            topOffset,
-            false
-        )
-        loopStart += outer.length
-        for (const hole of holes) {
-            PcbAssemblyBoardSubstrateBuilder.#appendLoopWalls(
-                faces,
-                loopStart,
-                hole.length,
-                topOffset,
-                true
-            )
-            loopStart += hole.length
-        }
-
-        return {
-            name,
-            vertices,
-            faces,
-            ...(Array.isArray(color) ? { color } : {})
-        }
-    }
-
-    /**
-     * Appends side-wall faces for one polygon loop.
-     * @param {number[][]} faces Mutable face list.
-     * @param {number} start Loop start index.
-     * @param {number} length Loop length.
-     * @param {number} topOffset Top vertex offset.
-     * @param {boolean} reverse Whether to reverse wall orientation.
-     * @returns {void}
-     */
-    static #appendLoopWalls(faces, start, length, topOffset, reverse) {
-        for (let index = 0; index < length; index += 1) {
-            const current = start + index
-            const next = start + ((index + 1) % length)
-            faces.push(
-                reverse
-                    ? [next, current, current + topOffset, next + topOffset]
-                    : [current, next, next + topOffset, current + topOffset]
-            )
-        }
     }
 
     /**

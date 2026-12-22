@@ -63,7 +63,7 @@ test('assembly geometry preserves rectangular drill loops in board and copper', 
     const meshes = ['board', 'pad-top-1', 'pad-bottom-1'].map((name) =>
         geometry.meshes.find((mesh) => mesh.name === name)
     )
-    const expectedCorner = [75.358984, -27.320508]
+    const expectedCorner = [75.358984, 27.320508]
 
     for (const mesh of meshes) {
         assert.ok(mesh)
