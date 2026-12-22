@@ -1,3 +1,4 @@
+import { PcbAssemblyColor } from './PcbAssemblyColor.mjs'
 import { PcbAssemblyExportCoordinateFrame } from './PcbAssemblyExportCoordinateFrame.mjs'
 import { PcbAssemblyGltfImageDataUri } from './PcbAssemblyGltfImageDataUri.mjs'
 import { PcbAssemblyGltfSceneCamera } from './PcbAssemblyGltfSceneCamera.mjs'
@@ -253,9 +254,10 @@ export class PcbAssemblyGltfWriter {
                     Number(index || 0)
                 )
             ),
-            color: PcbAssemblyGltfWriter.#color(mesh?.color, mesh?.opacity).map(
-                (value) => PcbAssemblyGltfWriter.#roundedKeyNumber(value)
-            ),
+            color: PcbAssemblyGltfWriter.#color(
+                PcbAssemblyColor.baseColorOf(mesh),
+                mesh?.opacity
+            ).map((value) => PcbAssemblyGltfWriter.#roundedKeyNumber(value)),
             texture: {
                 top: String(mesh?.texture?.top || ''),
                 bottom: String(mesh?.texture?.bottom || ''),
@@ -327,17 +329,7 @@ export class PcbAssemblyGltfWriter {
      * @returns {(number[] | null)[]}
      */
     static #vertexColors(mesh) {
-        const vertexColors = Array.isArray(mesh?.vertexColors)
-            ? mesh.vertexColors
-            : []
-        const vertices = Array.isArray(mesh?.vertices) ? mesh.vertices : []
-        if (
-            !vertices.length ||
-            vertexColors.length !== vertices.length ||
-            !vertexColors.some(Boolean)
-        ) {
-            return []
-        }
+        const vertexColors = PcbAssemblyColor.vertexColorsOf(mesh) || []
 
         return vertexColors.map((color) =>
             Array.isArray(color) && color.length >= 3
@@ -550,7 +542,7 @@ export class PcbAssemblyGltfWriter {
      */
     static #materialIndex(state, mesh, textureKind, textureUri) {
         const meshColor = PcbAssemblyGltfWriter.#color(
-            mesh?.color,
+            PcbAssemblyColor.baseColorOf(mesh),
             mesh?.opacity
         )
         // A viewer multiplies picture and color. The picture has its own.
@@ -737,25 +729,17 @@ export class PcbAssemblyGltfWriter {
     }
 
     /**
-     * Converts RGBA input into a GLTF material color.
-     * @param {unknown} color Candidate color.
+     * Converts a mesh color into a GLTF color. Both count linear values.
+     * @param {number[]} color Linear RGB or RGBA color.
      * @param {unknown} opacity Optional opacity override.
      * @returns {number[]}
      */
     static #color(color, opacity = undefined) {
-        const fallback = [0.55, 0.56, 0.58]
-        if (!Array.isArray(color)) {
-            return [
-                ...fallback,
-                PcbAssemblyGltfWriter.#alpha(opacity, undefined)
-            ]
-        }
-
         const rgb = [0, 1, 2].map((index) => {
             const value = Number(color[index])
             return Number.isFinite(value)
                 ? Math.min(Math.max(value, 0), 1)
-                : fallback[index]
+                : PcbAssemblyColor.DEFAULT[index]
         })
         return [...rgb, PcbAssemblyGltfWriter.#alpha(opacity, color[3])]
     }

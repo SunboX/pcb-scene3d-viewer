@@ -1,3 +1,4 @@
+import { PcbAssemblyColor } from './PcbAssemblyColor.mjs'
 import { PcbAssemblyExportCoordinateFrame } from './PcbAssemblyExportCoordinateFrame.mjs'
 import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
 
@@ -41,7 +42,7 @@ export class PcbAssemblyWrlWriter {
             PcbAssemblyWrlWriter.#safeVrmlName(mesh?.name || 'mesh') +
             ' Shape {\n' +
             '      appearance Appearance { material Material { diffuseColor ' +
-            PcbAssemblyWrlWriter.#color(mesh?.color) +
+            PcbAssemblyWrlWriter.#color(mesh) +
             ' } }\n' +
             '      geometry IndexedFaceSet {\n' +
             '        solid TRUE\n' +
@@ -93,18 +94,13 @@ export class PcbAssemblyWrlWriter {
     }
 
     /**
-     * Formats one RGB color.
-     * @param {number[] | undefined} color RGB color.
+     * Formats the display color of one mesh.
+     * @param {object} mesh Mesh data.
      * @returns {string}
      */
-    static #color(color) {
-        const normalized = Array.isArray(color) ? color : [0.55, 0.56, 0.58]
-        return [0, 1, 2]
-            .map((index) =>
-                PcbAssemblyWrlWriter.#formatNumber(
-                    Math.max(Math.min(Number(normalized[index] || 0), 1), 0)
-                )
-            )
+    static #color(mesh) {
+        return PcbAssemblyColor.displayColorOf(mesh)
+            .map((value) => PcbAssemblyWrlWriter.#formatNumber(value))
             .join(' ')
     }
 

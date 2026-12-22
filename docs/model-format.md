@@ -164,6 +164,10 @@ CircuitJSON adapter works the scale of VRML files out, see
 OBJ models can carry sidecar material libraries in `resources`, `relatedFiles`,
 `assets`, or similar metadata collections. OBJ diffuse, ambient, specular,
 shininess, alpha, and vertex colors are preserved in the parsed mesh metadata.
+WRL, OBJ, MTL, and 3MF files and body colors of a board state display colors (sRGB),
+GLTF and GLB files linear ones, and the STEP importer turns the display colors of STEP
+files into linear ones. Assembly meshes hold linear colors for all of them. A color of
+the material and colors of the vertices multiply.
 GLTF/GLB material alpha, mesh opacity, and `COLOR_0` vertex colors are
 preserved in imported and exported GLTF/GLB materials and primitives.
 3MF files are read with their units, the matrices of items and components, all model

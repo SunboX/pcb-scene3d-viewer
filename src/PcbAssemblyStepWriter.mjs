@@ -1,3 +1,4 @@
+import { PcbAssemblyColor } from './PcbAssemblyColor.mjs'
 import { PcbAssemblyExportCoordinateFrame } from './PcbAssemblyExportCoordinateFrame.mjs'
 import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
 import { PcbAssemblyPolygonTriangulator } from './PcbAssemblyPolygonTriangulator.mjs'
@@ -254,7 +255,7 @@ export class PcbAssemblyStepWriter {
                 shellId +
                 ')'
         )
-        this.#writePresentationStyle(solidId, mesh?.color)
+        this.#writePresentationStyle(solidId, mesh)
         return solidId
     }
 
@@ -291,18 +292,18 @@ export class PcbAssemblyStepWriter {
                 PcbAssemblyStepWriter.#triangleList(tessellation.triangles) +
                 '))'
         )
-        this.#writePresentationStyle(surfaceSetId, mesh?.color)
+        this.#writePresentationStyle(surfaceSetId, mesh)
         return surfaceSetId
     }
 
     /**
      * Writes a STEP presentation style for one shape item.
      * @param {number} itemId Styled representation item id.
-     * @param {number[] | undefined} color RGB color.
+     * @param {object} mesh Assembly mesh.
      * @returns {void}
      */
-    #writePresentationStyle(itemId, color) {
-        const rgb = PcbAssemblyStepWriter.#colorComponents(color)
+    #writePresentationStyle(itemId, mesh) {
+        const rgb = PcbAssemblyColor.displayColorOf(mesh)
         const colorId = this.#add(
             "COLOUR_RGB(''," +
                 rgb.map((value) => PcbAssemblyStepWriter.#formatNumber(value)) +
@@ -736,40 +737,6 @@ export class PcbAssemblyStepWriter {
                     ')'
             )
             .join(',')
-    }
-
-    /**
-     * Returns display-space RGB components for one mesh color.
-     * @param {number[] | undefined} color Mesh RGB color.
-     * @returns {number[]}
-     */
-    static #colorComponents(color) {
-        const normalized = Array.isArray(color) ? color : [0.55, 0.56, 0.58]
-        return [0, 1, 2].map((index) =>
-            PcbAssemblyStepWriter.#linearToSrgb(
-                PcbAssemblyStepWriter.#clampColorChannel(normalized[index])
-            )
-        )
-    }
-
-    /**
-     * Clamps one color channel to the STEP RGB range.
-     * @param {unknown} value Candidate color channel.
-     * @returns {number}
-     */
-    static #clampColorChannel(value) {
-        return Math.max(Math.min(Number(value || 0), 1), 0)
-    }
-
-    /**
-     * Converts one linear RGB channel to display-space sRGB.
-     * @param {number} value Linear RGB channel.
-     * @returns {number}
-     */
-    static #linearToSrgb(value) {
-        return value <= 0.0031308
-            ? value * 12.92
-            : 1.055 * Math.pow(value, 1 / 2.4) - 0.055
     }
 
     /**

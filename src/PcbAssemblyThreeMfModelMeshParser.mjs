@@ -165,26 +165,16 @@ export class PcbAssemblyThreeMfModelMeshParser {
 
     /**
      * Builds the color fields of a mesh. The color of a mesh and those of its
-     * vertices multiply. A blend gets the strongest value of every channel, so
-     * that formats with one color per mesh come close to it.
+     * vertices multiply, so a blend has a white mesh.
      * @param {{ color: number[] | null, vertexColors: number[][] }} group Group.
      * @returns {{ color: number[], opacity?: number, vertexColors?: number[][] }}
      */
     static #colorFields({ color, vertexColors }) {
         if (!color) {
-            const strongest = [0, 1, 2].map((channel) =>
-                vertexColors.reduce(
-                    (value, vertexColor) =>
-                        Math.max(value, vertexColor[channel]),
-                    0
-                )
-            )
             return {
-                color: strongest,
+                color: [1, 1, 1],
                 vertexColors: vertexColors.map((vertexColor) =>
-                    strongest.map((value, channel) =>
-                        value > 0 ? vertexColor[channel] / value : 0
-                    )
+                    vertexColor.slice(0, 3)
                 )
             }
         }

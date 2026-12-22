@@ -1,3 +1,4 @@
+import { PcbAssemblyColor } from './PcbAssemblyColor.mjs'
 import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
 import { PcbAssemblySceneFrame } from './PcbAssemblySceneFrame.mjs'
 
@@ -211,15 +212,19 @@ export class PcbAssemblyStaticBodyMeshBuilder {
             stated?.rgb?.blue
         ].map((channel) => Number(channel))
         if (channels.every((channel) => Number.isFinite(channel))) {
-            return channels.map((channel) =>
-                Math.min(1, Math.max(0, channel / 0xff))
+            return PcbAssemblyColor.fromDisplay(
+                channels.map((channel) =>
+                    Math.min(1, Math.max(0, channel / 0xff))
+                )
             )
         }
 
         const packed = Number(stated?.raw ?? placement?.geometry?.color)
         const color = Number.isInteger(packed) ? packed : DEFAULT_COLOR
 
-        return [16, 8, 0].map((shift) => ((color >> shift) & 0xff) / 0xff)
+        return PcbAssemblyColor.fromDisplay(
+            [16, 8, 0].map((shift) => ((color >> shift) & 0xff) / 0xff)
+        )
     }
 
     /**

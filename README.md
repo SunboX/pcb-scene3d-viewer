@@ -47,6 +47,9 @@ second quarter-turn when the imported assembly envelope proves that its depth
 and height axes are already exchanged. See the
 [1.3.3 release notes](docs/release-notes-v1.3.3.md).
 
+Version 1.3.25 exports boards in the colors of their models. See the
+[1.3.25 release notes](docs/release-notes-v1.3.25.md).
+
 Version 1.3.23 exports boards with their 3MF models and draws 3MF files in the unit
 that they state. See the [1.3.23 release notes](docs/release-notes-v1.3.23.md).
 

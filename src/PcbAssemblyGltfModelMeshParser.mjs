@@ -490,7 +490,8 @@ export class PcbAssemblyGltfModelMeshParser {
     }
 
     /**
-     * Resolves material properties for one primitive.
+     * Resolves material properties for one primitive. glTF states linear
+     * colors, as assembly meshes hold them.
      * @param {object} gltf GLTF JSON.
      * @param {object} primitive GLTF primitive.
      * @returns {{ color?: number[] }}
@@ -502,13 +503,14 @@ export class PcbAssemblyGltfModelMeshParser {
                   materialIndex
               ]
             : null
-        const color =
-            material?.pbrMetallicRoughness?.baseColorFactor ||
-            material?.baseColorFactor
+        if (!material) return {}
 
-        if (!Array.isArray(color) || color.length < 3) {
-            return {}
-        }
+        const stated =
+            material.pbrMetallicRoughness?.baseColorFactor ||
+            material.baseColorFactor
+        // A material without the factor is white, as glTF defines it.
+        const color =
+            Array.isArray(stated) && stated.length >= 3 ? stated : [1, 1, 1]
 
         const rgb = [0, 1, 2].map((index) =>
             PcbAssemblyGltfModelMeshParser.#clampUnit(color[index])

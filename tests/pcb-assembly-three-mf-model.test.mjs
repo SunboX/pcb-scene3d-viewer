@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import * as THREE from 'three'
 
+import { PcbAssemblyColor } from '../src/PcbAssemblyColor.mjs'
 import { PcbAssemblyModelMeshLoader } from '../src/PcbAssemblyModelMeshLoader.mjs'
 import { PcbScene3dExternalModelGroupLoader } from '../src/PcbScene3dExternalModelGroupLoader.mjs'
 import { AssemblyExportFixtures as Fixtures } from './helpers/AssemblyExportFixtures.mjs'
@@ -228,9 +229,14 @@ test('triangles that blend 3MF colors keep the color of every corner', async () 
     const shown = mesh.faces[0].map(
         (index) =>
             '#' +
-            mesh.color
-                .map((value, channel) =>
-                    Math.round(value * mesh.vertexColors[index][channel] * 255)
+            PcbAssemblyColor.toDisplay(
+                mesh.color.map(
+                    (value, channel) =>
+                        value * mesh.vertexColors[index][channel]
+                )
+            )
+                .map((value) =>
+                    Math.round(value * 255)
                         .toString(16)
                         .padStart(2, '0')
                 )

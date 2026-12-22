@@ -1,3 +1,4 @@
+import { PcbAssemblyColor } from './PcbAssemblyColor.mjs'
 import { PcbScene3dBufferAttributeFactory } from './PcbScene3dBufferAttributeFactory.mjs'
 
 /**
@@ -109,23 +110,21 @@ export class PcbScene3dFacetedModelGroupBuilder {
      * @returns {{ values: number[], itemSize: number, transparent: boolean }}
      */
     static #vertexColors(mesh, vertices) {
-        if (!Array.isArray(mesh?.vertexColors)) {
+        const vertexColors = PcbAssemblyColor.vertexColorsOf(mesh)
+        if (!vertexColors) {
             return { values: [], itemSize: 3, transparent: false }
         }
-        const fallback = PcbScene3dFacetedModelGroupBuilder.#color(mesh)
-        const itemSize = mesh.vertexColors.some(
+        const itemSize = vertexColors.some(
             (color) => Array.isArray(color) && color.length >= 4
         )
             ? 4
             : 3
         let transparent = false
         const values = vertices.flatMap((_vertex, index) => {
-            const color = mesh.vertexColors[index]
+            const color = vertexColors[index]
             const channels = [0, 1, 2].map((channel) =>
-                PcbScene3dFacetedModelGroupBuilder.#unit(
-                    color?.[channel],
-                    fallback[channel]
-                )
+                // White leaves the color of the mesh as it is.
+                PcbScene3dFacetedModelGroupBuilder.#unit(color?.[channel], 1)
             )
             if (itemSize === 4) {
                 const alpha = PcbScene3dFacetedModelGroupBuilder.#unit(
@@ -161,9 +160,11 @@ export class PcbScene3dFacetedModelGroupBuilder {
         const source = mesh?.material || {}
         if (THREE.MeshPhongMaterial && Array.isArray(source.specularColor)) {
             options.specular = new THREE.Color(
-                Number(source.specularColor[0] || 0),
-                Number(source.specularColor[1] || 0),
-                Number(source.specularColor[2] || 0)
+                ...PcbAssemblyColor.fromDisplay(
+                    [0, 1, 2].map((index) =>
+                        Number(source.specularColor[index] || 0)
+                    )
+                )
             )
             options.shininess = Number(source.shininess || 30)
             return new THREE.MeshPhongMaterial(options)
@@ -176,16 +177,18 @@ export class PcbScene3dFacetedModelGroupBuilder {
     }
 
     /**
-     * Resolves one normalized base color.
+     * Resolves one normalized base color. Assembly meshes and materials of
+     * Three.js both count linear values.
      * @param {object} mesh Normalized faceted mesh.
      * @returns {number[]}
      */
     static #color(mesh) {
-        const color = Array.isArray(mesh?.color)
-            ? mesh.color
-            : [0.78, 0.78, 0.78]
+        const color = PcbAssemblyColor.baseColorOf(mesh)
         return [0, 1, 2].map((index) =>
-            PcbScene3dFacetedModelGroupBuilder.#unit(color[index], 0.78)
+            PcbScene3dFacetedModelGroupBuilder.#unit(
+                color[index],
+                PcbAssemblyColor.DEFAULT[index]
+            )
         )
     }
 

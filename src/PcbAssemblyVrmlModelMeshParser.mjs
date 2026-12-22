@@ -1,3 +1,4 @@
+import { PcbAssemblyColor } from './PcbAssemblyColor.mjs'
 import { PcbAssemblyAffineMatrix } from './PcbAssemblyAffineMatrix.mjs'
 import { PcbAssemblyVrmlReader } from './PcbAssemblyVrmlReader.mjs'
 
@@ -158,11 +159,13 @@ export class PcbAssemblyVrmlModelMeshParser {
             1 - Number(material.fields.get('transparency')?.[0] || 0)
 
         return {
-            color: (color.length >= 3 ? color : DEFAULT_DIFFUSE_COLOR)
-                .slice(0, 3)
-                .map((channel) =>
-                    Math.max(Math.min(Number(channel) || 0, 1), 0)
-                ),
+            color: PcbAssemblyColor.fromDisplay(
+                (color.length >= 3 ? color : DEFAULT_DIFFUSE_COLOR)
+                    .slice(0, 3)
+                    .map((channel) =>
+                        Math.max(Math.min(Number(channel) || 0, 1), 0)
+                    )
+            ),
             ...(opacity > 0 && opacity < 1 ? { opacity } : {})
         }
     }

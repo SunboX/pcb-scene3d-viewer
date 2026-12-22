@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
 
+import { PcbAssemblyColor } from '../src/PcbAssemblyColor.mjs'
 import { PcbScene3dRuntime } from '../src/PcbScene3dRuntime.mjs'
 import { PcbScene3dStaticBodyFactory } from '../src/PcbScene3dStaticBodyFactory.mjs'
 import { AssemblyExportFixtures as Fixtures } from './helpers/AssemblyExportFixtures.mjs'
@@ -150,7 +151,9 @@ test('exported bodies keep their color and opacity', async () => {
 
     for (const { color } of [tinted, plain]) {
         assert.deepEqual(
-            color.map((value) => Math.round(value * 255)),
+            PcbAssemblyColor.toDisplay(color).map((value) =>
+                Math.round(value * 255)
+            ),
             [255, 128, 0]
         )
     }

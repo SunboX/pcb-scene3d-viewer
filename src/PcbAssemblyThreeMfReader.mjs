@@ -1,6 +1,7 @@
 import { unzipSync } from 'fflate'
 
 import { PcbAssemblyAffineMatrix } from './PcbAssemblyAffineMatrix.mjs'
+import { PcbAssemblyColor } from './PcbAssemblyColor.mjs'
 
 const MIL_PER_UNIT = Object.freeze({
     micron: 1 / 25.4,
@@ -50,7 +51,7 @@ const ENTITIES = Object.freeze({
  * @typedef {object} ThreeMfPart
  * @property {number} milPerUnit Length of one unit in mils.
  * @property {Map<string, ThreeMfObject>} objects Objects by id.
- * @property {Map<string, number[][]>} palettes Color lists by id, every color as RGBA from 0 to 1.
+ * @property {Map<string, number[][]>} palettes Color lists by id, every color as linear RGBA from 0 to 1.
  * @property {ThreeMfReference[]} items Objects that the file shows.
  */
 
@@ -301,9 +302,11 @@ export class PcbAssemblyThreeMfReader {
         )
         if (!digits) return null
 
-        return (digits[1] + (digits[2] || 'ff'))
-            .match(/../gu)
-            .map((channel) => parseInt(channel, 16) / 255)
+        return PcbAssemblyColor.fromDisplay(
+            (digits[1] + (digits[2] || 'ff'))
+                .match(/../gu)
+                .map((channel) => parseInt(channel, 16) / 255)
+        )
     }
 
     /**

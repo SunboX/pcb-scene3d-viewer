@@ -1,3 +1,4 @@
+import { PcbAssemblyColor } from './PcbAssemblyColor.mjs'
 import { PcbScene3dModelContent } from './PcbScene3dModelContent.mjs'
 
 const MM_TO_MIL = 1000 / 25.4
@@ -110,6 +111,7 @@ export class PcbAssemblyTextModelMeshParser {
             faces,
             ...PcbAssemblyTextModelMeshParser.#objMaterialProperties(
                 materials.get(materialName),
+                faces,
                 vertexColors
             )
         }))
@@ -358,28 +360,34 @@ export class PcbAssemblyTextModelMeshParser {
     }
 
     /**
-     * Resolves material properties for an OBJ face group.
+     * Resolves material properties for an OBJ face group. The colors of the
+     * material and of the vertices multiply. The material metadata keep the
+     * values of the source file.
      * @param {object | undefined} material Material metadata.
-     * @param {(number[] | null)[]} vertexColors Parsed vertex colors.
+     * @param {number[][]} faces Faces of the group.
+     * @param {(number[] | null)[]} vertexColors Parsed linear vertex colors.
      * @returns {{ color?: number[], material?: object, vertexColors?: (number[] | null)[] }}
      */
-    static #objMaterialProperties(material, vertexColors) {
-        const properties = {}
-        const color = Array.isArray(material?.diffuseColor)
-            ? [...material.diffuseColor, material.alpha ?? 1]
-            : PcbAssemblyTextModelMeshParser.#averageVertexColor(vertexColors)
-        if (Array.isArray(color) && color.length >= 3) {
-            properties.color = color
-        }
+    static #objMaterialProperties(material, faces, vertexColors) {
+        const properties = faces.some((face) =>
+            face.some((index) => vertexColors[index])
+        )
+            ? { vertexColors }
+            : {}
+        if (!material) return properties
 
-        if (material) {
-            properties.material =
-                PcbAssemblyTextModelMeshParser.#cleanMaterial(material)
+        return {
+            ...properties,
+            color: [
+                ...(Array.isArray(material.diffuseColor)
+                    ? PcbAssemblyColor.fromDisplay(material.diffuseColor)
+                    : properties.vertexColors
+                      ? [1, 1, 1]
+                      : PcbAssemblyColor.DEFAULT),
+                material.alpha ?? 1
+            ],
+            material: PcbAssemblyTextModelMeshParser.#cleanMaterial(material)
         }
-        if (vertexColors.some(Boolean)) {
-            properties.vertexColors = vertexColors
-        }
-        return properties
     }
 
     /**
@@ -389,13 +397,13 @@ export class PcbAssemblyTextModelMeshParser {
      */
     static #objMaterialEntry(material) {
         return {
-            diffuseColor: Array.isArray(material?.diffuseColor)
-                ? material.diffuseColor
-                : [0.55, 0.56, 0.58],
             alpha: PcbAssemblyTextModelMeshParser.#clampUnit(
                 material?.alpha,
                 1
             ),
+            ...(Array.isArray(material?.diffuseColor)
+                ? { diffuseColor: material.diffuseColor }
+                : {}),
             ...(Array.isArray(material?.ambientColor)
                 ? { ambientColor: material.ambientColor }
                 : {}),
@@ -419,27 +427,6 @@ export class PcbAssemblyTextModelMeshParser {
                 return value !== null && value !== undefined
             })
         )
-    }
-
-    /**
-     * Computes an average vertex color when a material has no diffuse color.
-     * @param {(number[] | null)[]} vertexColors Parsed vertex colors.
-     * @returns {number[] | null}
-     */
-    static #averageVertexColor(vertexColors) {
-        const colors = vertexColors.filter(
-            (color) => Array.isArray(color) && color.length >= 3
-        )
-        if (!colors.length) {
-            return null
-        }
-
-        return [
-            colors.reduce((sum, color) => sum + color[0], 0) / colors.length,
-            colors.reduce((sum, color) => sum + color[1], 0) / colors.length,
-            colors.reduce((sum, color) => sum + color[2], 0) / colors.length,
-            1
-        ]
     }
 
     /**
@@ -487,8 +474,12 @@ export class PcbAssemblyTextModelMeshParser {
         )
         const color =
             values.length >= 6
-                ? [3, 4, 5].map((index) =>
-                      PcbAssemblyTextModelMeshParser.#clampUnit(values[index])
+                ? PcbAssemblyColor.fromDisplay(
+                      [3, 4, 5].map((index) =>
+                          PcbAssemblyTextModelMeshParser.#clampUnit(
+                              values[index]
+                          )
+                      )
                   )
                 : null
         return { position, color }

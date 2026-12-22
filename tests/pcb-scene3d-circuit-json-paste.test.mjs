@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+    PcbAssemblyColor,
     PcbAssemblyGeometryBuilder,
     PcbScene3dCircuitJsonAdapter
 } from '../src/scene3d.mjs'
@@ -118,7 +119,10 @@ test('PcbAssemblyGeometryBuilder exports enabled solder paste as distinct meshes
     const pasteMesh = findMesh(geometry.meshes, 'paste-top-fill-1')
 
     assert.ok(pasteMesh)
-    assert.deepEqual(pasteMesh.color, [0.78, 0.76, 0.72])
+    assert.deepEqual(
+        pasteMesh.color,
+        PcbAssemblyColor.fromDisplay([0.78, 0.76, 0.72])
+    )
     assert.equal(findMesh(geometry.meshes, 'silkscreen-top-fill-1'), undefined)
 })
 

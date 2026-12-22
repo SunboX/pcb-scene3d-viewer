@@ -1,3 +1,4 @@
+import { PcbAssemblyColor } from './PcbAssemblyColor.mjs'
 import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
 import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
 import { PcbAssemblyModelSeating } from './PcbAssemblyModelSeating.mjs'
@@ -7,8 +8,6 @@ import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlaceme
 import { PcbScene3dFootprintBodyBuilder } from './PcbScene3dFootprintBodyBuilder.mjs'
 import { PcbScene3dModelAlignment } from './PcbScene3dModelAlignment.mjs'
 import { PcbScene3dModelPlacements } from './PcbScene3dModelPlacements.mjs'
-
-const COMPONENT_COLOR = [0.55, 0.56, 0.58]
 
 /**
  * Builds component body and external model meshes for assembly exports.
@@ -193,7 +192,7 @@ export class PcbAssemblyComponentMeshBuilder {
                     'component-' +
                     designator +
                     (meshCount > 1 ? '-' + (meshIndex + 1) : ''),
-                color: prepared.color || COMPONENT_COLOR,
+                color: PcbAssemblyColor.baseColorOf(prepared),
                 ...PcbAssemblyComponentMeshBuilder.#placementOpacity(
                     placement,
                     prepared
@@ -310,7 +309,7 @@ export class PcbAssemblyComponentMeshBuilder {
                     width: box.width,
                     depth: box.depth,
                     height: box.height,
-                    color: box.color
+                    color: PcbAssemblyColor.fromDisplay(box.color)
                 }
             )
         )
@@ -334,7 +333,7 @@ export class PcbAssemblyComponentMeshBuilder {
             return PcbAssemblyMeshUtils.cylinder(name, {
                 radius: Math.max(width, depth) / 2,
                 height,
-                color: COMPONENT_COLOR
+                color: [...PcbAssemblyColor.DEFAULT]
             })
         }
 
@@ -342,7 +341,7 @@ export class PcbAssemblyComponentMeshBuilder {
             width,
             depth,
             height,
-            color: COMPONENT_COLOR
+            color: [...PcbAssemblyColor.DEFAULT]
         })
     }
 

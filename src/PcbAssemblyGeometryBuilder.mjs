@@ -1,3 +1,4 @@
+import { PcbAssemblyColor } from './PcbAssemblyColor.mjs'
 import { PcbAssemblyBoardSubstrateBuilder } from './PcbAssemblyBoardSubstrateBuilder.mjs'
 import { PcbAssemblyComponentMeshBuilder } from './PcbAssemblyComponentMeshBuilder.mjs'
 import { PcbAssemblyFillGeometryResolver } from './PcbAssemblyFillGeometryResolver.mjs'
@@ -9,10 +10,10 @@ import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlaceme
 const COPPER_THICKNESS_MIL = 2.2
 const SILKSCREEN_THICKNESS_MIL = 0.8
 const PASTE_THICKNESS_MIL = 0.8
-const BOARD_COLOR = [0.05, 0.32, 0.18]
-const COPPER_COLOR = [0.85, 0.62, 0.12]
-const SILKSCREEN_COLOR = [0.96, 0.95, 0.9]
-const PASTE_COLOR = [0.78, 0.76, 0.72]
+const BOARD_COLOR = PcbAssemblyColor.fromDisplay([0.05, 0.32, 0.18])
+const COPPER_COLOR = PcbAssemblyColor.fromDisplay([0.85, 0.62, 0.12])
+const SILKSCREEN_COLOR = PcbAssemblyColor.fromDisplay([0.96, 0.95, 0.9])
+const PASTE_COLOR = PcbAssemblyColor.fromDisplay([0.78, 0.76, 0.72])
 
 /**
  * Converts a prepared 3D scene description into exportable faceted meshes.

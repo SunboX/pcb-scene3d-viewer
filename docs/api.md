@@ -375,7 +375,7 @@ Writes faceted assembly meshes as GLTF 2.0 JSON or binary GLB.
 Options:
 
 - `name`: scene name.
-- `meshes`: export meshes with `vertices`, `faces`, optional RGB or RGBA
+- `meshes`: export meshes with `vertices`, `faces`, optional linear RGB or RGBA
   `color`, optional `opacity`, and optional board `texture`: `top` and `bottom`
   as PNG or JPEG data URIs, and the `bounds` (`minX`, `minY`, `maxX`, `maxY` in
   mesh coordinates) that both pictures cover. Without `bounds` they cover the
@@ -396,6 +396,20 @@ such as SVG, because other programs could not load it, and that face keeps the c
 of the mesh. `PcbAssemblyGltfValidator` reports such pictures of other files as
 `gltf_image_type_invalid`. Faces with a picture have a white base color, so the
 picture keeps its own colors.
+
+### `PcbAssemblyColor`
+
+`color` and `vertexColors` of assembly meshes hold linear sRGB values from 0 to 1, as
+glTF, Three.js, and the STEP importer count them. All writers take them.
+
+- `fromDisplay(color)` converts a display color, such as `[0x22 / 255, 0x66 / 255, 1]`,
+  to a mesh color. A fourth value is an opacity and stays as it is.
+- `toDisplay(color)` converts a mesh color to a display color.
+- `baseColorOf(mesh)` returns the color of a mesh, white for a mesh with vertex colors
+  alone, and a light gray for a mesh without any color.
+- `vertexColorsOf(mesh)` returns the vertex colors when they belong to its vertices.
+- `displayColorOf(mesh)` returns the one display color that STEP and WRL files hold.
+  Different vertex colors give their mean.
 
 ### `PcbAssemblyBoardArtwork.apply(meshes, sceneDescription, pictures)`
 

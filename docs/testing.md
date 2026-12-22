@@ -23,6 +23,8 @@ The test suite covers:
 - VRML nodes, units of glTF files, and the syntax of STEP files;
 - units, components, model parts, and colors of 3MF files in the assembly export, and
   their unit in the view;
+- colors of one made-up body as STEP, WRL, OBJ, GLTF, and 3MF model and as body of the
+  board file, in the view and in exported GLB, WRL, and STEP files;
 - sizes of made-up VRML, OBJ, and STL bodies in the view, the assembly, and part
   archives, with every way to state their unit;
 - optional shell renderer and CSS contract;
