@@ -504,10 +504,11 @@ export class PcbScene3dCopperTextFactory {
         const glyphPoint = text?.mirrored
             ? PcbScene3dCopperTextFactory.#mirrorPointX(sourcePoint, origin)
             : sourcePoint
-        // A board-relative angle is independent of the glyph's handedness.
+        // A board-relative angle is independent of the glyph's handedness. Rows
+        // that count `y` up always state their angles that way.
         const rotation = Number(text?.rotation || 0)
         const angle =
-            text?.mirrored && text?.rotationFrame !== 'board'
+            text?.mirrored && !isYUpRow && text?.rotationFrame !== 'board'
                 ? rotation
                 : -rotation
         const textPoint = PcbScene3dCopperTextFactory.#rotatePoint(

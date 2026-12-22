@@ -453,6 +453,13 @@ state are honored when present. Filled silkscreen shapes retain their fill and
 drill/copper cutouts, and bottom-side artwork is mirrored around its authored
 anchor instead of being repositioned as top-side text.
 
+`is_mirrored`, or `is_mirrored_from_top_view` of a `pcb_note_text`, states whether a
+text is mirrored as seen from the top. A text is mirrored around its anchor first and
+turned counter-clockwise by `ccw_rotation` afterwards. Without a statement a text can be
+read from its own side: on the bottom it is mirrored, on the top it is not. tscircuit
+writes its silkscreen without the field and reads it the same way. An explicit `false`
+on the bottom keeps a text that reads backwards from below.
+
 Component model metadata can be supplied on `cad_component` elements with
 `model_3mf_url`, `model_step_url`, `model_wrl_url`, `model_glb_url`,
 `model_gltf_url`, `model_stl_url`, or `model_obj_url`. The adapter emits

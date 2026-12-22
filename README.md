@@ -47,6 +47,10 @@ second quarter-turn when the imported assembly envelope proves that its depth
 and height axes are already exchanged. See the
 [1.3.3 release notes](docs/release-notes-v1.3.3.md).
 
+Version 1.3.31 draws texts on the bottom of CircuitJSON boards the right way round, and
+turns mirrored texts the right way. See the
+[1.3.31 release notes](docs/release-notes-v1.3.31.md).
+
 Version 1.3.30 turns models of CircuitJSON boards around all axes, on both sides of the
 board. See the [1.3.30 release notes](docs/release-notes-v1.3.30.md).
 

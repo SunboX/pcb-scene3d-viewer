@@ -55,7 +55,10 @@ export class PcbScene3dCircuitJsonCopperTextBuilder {
             const side =
                 PcbScene3dCircuitJsonCopperTextBuilder.#maskSide(maskText)
             const geometry =
-                PcbScene3dCircuitJsonCopperTextBuilder.#textGeometry(maskText)
+                PcbScene3dCircuitJsonCopperTextBuilder.#textGeometry(
+                    maskText,
+                    side
+                )
             const key = PcbScene3dCircuitJsonCopperTextBuilder.#maskIndexKey(
                 side,
                 geometry.value
@@ -105,8 +108,10 @@ export class PcbScene3dCircuitJsonCopperTextBuilder {
         const side = PcbScene3dCircuitJsonCopperTextBuilder.#copperSide(text)
         if (!side) return null
 
-        const geometry =
-            PcbScene3dCircuitJsonCopperTextBuilder.#textGeometry(text)
+        const geometry = PcbScene3dCircuitJsonCopperTextBuilder.#textGeometry(
+            text,
+            side
+        )
         const explicitOpening =
             PcbScene3dCircuitJsonCopperTextBuilder.#explicitMaskOpening(text)
         const solderMaskOpening =
@@ -138,9 +143,10 @@ export class PcbScene3dCircuitJsonCopperTextBuilder {
     /**
      * Builds viewer text geometry in mils.
      * @param {object} text CircuitJSON text element.
+     * @param {'top' | 'bottom' | null} side Board side that shows the text.
      * @returns {object}
      */
-    static #textGeometry(text) {
+    static #textGeometry(text, side) {
         const position =
             PcbScene3dCircuitJsonCopperTextBuilder.#textPosition(text)
         const alignment =
@@ -151,10 +157,10 @@ export class PcbScene3dCircuitJsonCopperTextBuilder {
             y: CircuitJsonUnits.mmToMil(position.y, 0),
             value: String(text?.text ?? text?.value ?? ''),
             rotation: Number(text?.ccw_rotation ?? text?.rotation ?? 0),
-            mirrored:
-                text?.is_mirrored === true ||
-                text?.is_mirrored_from_top_view === true ||
-                text?.mirrored === true,
+            mirrored: PcbScene3dCircuitJsonRowConventions.isTextMirrored(
+                text,
+                side
+            ),
             hAlign: alignment.hAlign,
             vAlign: alignment.vAlign,
             sizeX: CircuitJsonUnits.mmToMil(

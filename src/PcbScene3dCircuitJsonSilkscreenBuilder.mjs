@@ -405,10 +405,10 @@ export class PcbScene3dCircuitJsonSilkscreenBuilder {
             thickness: strokeWidth,
             hAlign: alignment.hAlign,
             vAlign: alignment.vAlign,
-            mirrored:
-                text?.is_mirrored === true ||
-                text?.is_mirrored_from_top_view === true ||
-                text?.mirrored === true
+            mirrored: PcbScene3dCircuitJsonRowConventions.isTextMirrored(
+                text,
+                PcbScene3dCircuitJsonLayer.side(text?.layer)
+            )
         }
     }
 

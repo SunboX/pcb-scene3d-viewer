@@ -58,4 +58,20 @@ export class PcbScene3dCircuitJsonRowConventions {
     static textFields(conventions) {
         return conventions?.yAxis === 'up' ? { yAxis: 'up' } : {}
     }
+
+    /**
+     * Tells whether a text is mirrored as seen from the top. A row that states
+     * it is taken at its word. Without a statement a text can be read from its
+     * own side, so on the bottom it is mirrored.
+     * @param {object | null | undefined} text CircuitJSON text element.
+     * @param {'top' | 'bottom' | null} side Board side that shows the text.
+     * @returns {boolean}
+     */
+    static isTextMirrored(text, side) {
+        const stated =
+            text?.is_mirrored ??
+            text?.is_mirrored_from_top_view ??
+            text?.mirrored
+        return typeof stated === 'boolean' ? stated : side === 'bottom'
+    }
 }
