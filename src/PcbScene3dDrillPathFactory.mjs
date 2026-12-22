@@ -176,8 +176,8 @@ export class PcbScene3dDrillPathFactory {
 
                 return {
                     ...drillSpec,
-                    x: Number(pad?.x || 0),
-                    y: Number(pad?.y || 0),
+                    x: Number(pad?.x || 0) + Number(pad?.holeOffsetX || 0),
+                    y: Number(pad?.y || 0) + Number(pad?.holeOffsetY || 0),
                     rotationDeg:
                         drillSpec.shape === 'circle'
                             ? 0

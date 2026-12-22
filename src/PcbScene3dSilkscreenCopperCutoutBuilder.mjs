@@ -6,6 +6,7 @@ import { PcbScene3dPadFactory } from './PcbScene3dPadFactory.mjs'
 import { PcbScene3dCopperDrillCutoutBuilder } from './PcbScene3dCopperDrillCutoutBuilder.mjs'
 import { PcbScene3dStrokeCutoutBuilder } from './PcbScene3dStrokeCutoutBuilder.mjs'
 import { PcbScene3dViaLayerSpan } from './PcbScene3dViaLayerSpan.mjs'
+import { PcbScene3dPadOutline } from './PcbScene3dPadOutline.mjs'
 import { PcbScene3dPadCopperSide } from './PcbScene3dPadCopperSide.mjs'
 
 /**
@@ -160,11 +161,15 @@ export class PcbScene3dSilkscreenCopperCutoutBuilder {
                         side
                     )
                 )
-                .map((pad) =>
-                    PcbScene3dSilkscreenCopperCutoutBuilder.#buildPadCutout(
-                        pad,
-                        side
-                    )
+                .flatMap((pad) =>
+                    PcbScene3dPadOutline.regions(pad).length
+                        ? PcbScene3dPadOutline.boardPolygons(pad)
+                        : [
+                              PcbScene3dSilkscreenCopperCutoutBuilder.#buildPadCutout(
+                                  pad,
+                                  side
+                              )
+                          ]
                 ),
             ...detail.vias
                 .filter((via) =>

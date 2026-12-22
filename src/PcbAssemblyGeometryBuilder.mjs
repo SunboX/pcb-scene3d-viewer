@@ -226,7 +226,7 @@ export class PcbAssemblyGeometryBuilder {
         const pads = PcbAssemblyGeometryBuilder.#array(detail.pads)
         for (let index = 0; index < pads.length; index += 1) {
             const pad = pads[index]
-            const topMesh = PcbAssemblyPadMeshBuilder.build(
+            const topMeshes = PcbAssemblyPadMeshBuilder.buildAll(
                 'pad-top-' + (index + 1),
                 pad,
                 'top',
@@ -234,7 +234,7 @@ export class PcbAssemblyGeometryBuilder {
                 COPPER_THICKNESS_MIL,
                 COPPER_COLOR
             )
-            const bottomMesh = PcbAssemblyPadMeshBuilder.build(
+            const bottomMeshes = PcbAssemblyPadMeshBuilder.buildAll(
                 'pad-bottom-' + (index + 1),
                 pad,
                 'bottom',
@@ -242,7 +242,7 @@ export class PcbAssemblyGeometryBuilder {
                 COPPER_THICKNESS_MIL,
                 COPPER_COLOR
             )
-            if (topMesh) meshes.push(topMesh)
+            meshes.push(...topMeshes)
             await PcbAssemblyGeometryBuilder.#advanceItem(
                 progress,
                 'pads',
@@ -250,7 +250,7 @@ export class PcbAssemblyGeometryBuilder {
                 index,
                 pads.length
             )
-            if (bottomMesh) meshes.push(bottomMesh)
+            meshes.push(...bottomMeshes)
             await PcbAssemblyGeometryBuilder.#advanceItem(
                 progress,
                 'pads',

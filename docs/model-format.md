@@ -332,6 +332,14 @@ is not added to the drill angle. Board substrate export uses
 drill sampling density. Direct CircuitJSON polygon-plated holes are normalized
 through the shared hole primitive model: polygon extents become the pad's local
 copper size and pill width/height become `holeDiameter` and `holeSlotLength`.
+`holeOffsetX` and `holeOffsetY` lie in board axes and count for the board, the
+copper, the plated wall, and exported boards alike.
+
+Pads whose copper is neither a circle nor a rectangle carry `outlineRegions`: a
+list of regions, each a list of loops of `[x, y]` points in mils. The first loop
+of a region is its edge, the others are areas without copper. The points count
+from the pad's `x` and `y`, before its `rotation`, and hold for every face the
+pad reaches; the copper sizes state the box around them.
 
 `board.contours` contains every independently extruded board or panel outline.
 The top-level board bounds center all detail, while runtime bodies, outlines,

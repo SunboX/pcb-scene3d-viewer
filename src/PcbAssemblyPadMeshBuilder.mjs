@@ -1,6 +1,7 @@
 import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
 import { PcbScene3dCopperLayerFilter } from './PcbScene3dCopperLayerFilter.mjs'
 import { PcbScene3dPadCopperSide } from './PcbScene3dPadCopperSide.mjs'
+import { PcbScene3dPadOutline } from './PcbScene3dPadOutline.mjs'
 
 const GEOMETRY_EPSILON = 0.001
 
@@ -8,6 +9,64 @@ const GEOMETRY_EPSILON = 0.001
  * Builds PCB assembly copper pad meshes.
  */
 export class PcbAssemblyPadMeshBuilder {
+    /**
+     * Builds all bodies of one pad for an assembly export. Pads with an outline
+     * of their own may have several.
+     * @param {string} name Mesh name.
+     * @param {object} pad Pad primitive.
+     * @param {'top' | 'bottom'} side Pad side.
+     * @param {number} z Center Z.
+     * @param {number} thickness Extrusion thickness.
+     * @param {number[]} color Mesh color.
+     * @returns {object[]}
+     */
+    static buildAll(name, pad, side, z, thickness, color) {
+        const outline = PcbScene3dPadOutline.boardRegions(pad)
+        if (!outline.length) {
+            return [
+                PcbAssemblyPadMeshBuilder.build(
+                    name,
+                    pad,
+                    side,
+                    z,
+                    thickness,
+                    color
+                )
+            ].filter(Boolean)
+        }
+        if (!PcbAssemblyPadMeshBuilder.#padSize(pad, side)) return []
+
+        const x = Number(pad?.x || 0)
+        const y = Number(pad?.y || 0)
+        const hole = PcbAssemblyPadMeshBuilder.#holeLoop(pad, x, y)
+        const regions = PcbScene3dPadOutline.subtract(
+            outline,
+            hole
+                ? [
+                      PcbAssemblyPadMeshBuilder.#rotatedPoints(
+                          hole,
+                          x,
+                          y,
+                          Number(pad?.rotation || 0)
+                      )
+                  ]
+                : []
+        )
+
+        return regions
+            .map(([outer, ...holes], index) =>
+                PcbAssemblyMeshUtils.triangulatedPrism(
+                    regions.length > 1 ? name + '-island-' + (index + 1) : name,
+                    outer,
+                    holes,
+                    z,
+                    thickness,
+                    color
+                )
+            )
+            .filter(Boolean)
+    }
+
     /**
      * Builds one pad mesh for an assembly export.
      * @param {string} name Mesh name.

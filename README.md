@@ -50,6 +50,9 @@ and height axes are already exchanged. See the
 Version 1.3.37 draws the line around filled shapes on the silkscreen. See the
 [1.3.37 release notes](docs/release-notes-v1.3.37.md).
 
+Version 1.3.38 draws pads with an outline of their own in full. See the
+[1.3.38 release notes](docs/release-notes-v1.3.38.md).
+
 Version 1.3.36 draws small texts in outline fonts without dark edges in the 3D view. See the
 [1.3.36 release notes](docs/release-notes-v1.3.36.md).
 

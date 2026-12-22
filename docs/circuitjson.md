@@ -282,7 +282,7 @@ CircuitJSON elements instead of failing the whole scene.
 | `source_component`          | Component designator and package metadata                           |
 | `pcb_component`             | Fallback component body and selection target                        |
 | `cad_component`             | External model URL metadata and placement data                      |
-| `pcb_smtpad`                | Top or bottom SMT pad copper, including pill pads                   |
+| `pcb_smtpad`                | Top or bottom SMT pad copper, including pill and polygon pads       |
 | `pcb_plated_hole`           | Through-hole pad copper and drill                                   |
 | `pcb_hole`                  | Non-plated drill opening                                            |
 | `pcb_via`                   | Via copper and drill                                                |
@@ -404,7 +404,10 @@ format-specific scene adapter is required. `holeRotation` is board-space, so a
 the same rotation. Rectangular outer pads may independently use
 `rect_ccw_rotation`, while rotated pill drills use `hole_ccw_rotation`.
 
-SMT pads can use circular, rectangular, rotated rectangular, or pill geometry.
+SMT pads can use circular, rectangular, rotated rectangular, pill, or polygon
+geometry. The `points` of a `polygon` pad and the `pad_outline` of a
+`hole_with_polygon_pad` hole are board points. An outline that runs back on itself
+to reach a free area or a separate island shows neither the slit nor the bridge.
 Pill pads are normalized as rounded rectangles so their copper keeps the
 expected capsule outline:
 

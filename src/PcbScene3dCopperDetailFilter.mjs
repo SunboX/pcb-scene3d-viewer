@@ -376,8 +376,8 @@ export class PcbScene3dCopperDetailFilter {
         }
 
         return {
-            x: Number(pad?.x || 0),
-            y: Number(pad?.y || 0),
+            x: Number(pad?.x || 0) + Number(pad?.holeOffsetX || 0),
+            y: Number(pad?.y || 0) + Number(pad?.holeOffsetY || 0),
             holeDiameter,
             barrelOnly: true
         }

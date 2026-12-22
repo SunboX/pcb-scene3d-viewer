@@ -25,6 +25,7 @@ import { CircuitJsonCadModelAssetResolver } from './CircuitJsonCadModelAssetReso
 import { PcbScene3dDescriptorSafeRecord } from './PcbScene3dDescriptorSafeRecord.mjs'
 import { PcbScene3dCircuitJsonModelAsset } from './PcbScene3dCircuitJsonModelAsset.mjs'
 import { PcbScene3dCircuitJsonPadCorner } from './PcbScene3dCircuitJsonPadCorner.mjs'
+import { PcbScene3dPadOutline } from './PcbScene3dPadOutline.mjs'
 import { PcbScene3dModelBoardRotation } from './PcbScene3dModelBoardRotation.mjs'
 
 const DEFAULT_COMPONENT_HEIGHT_MIL = 60
@@ -750,17 +751,24 @@ export class PcbScene3dCircuitJsonAdapter {
     static #buildSmtPads(index) {
         return (index.elementsByType.get('pcb_smtpad') || []).map((pad) => {
             const side = PcbScene3dCircuitJsonAdapter.#layerSide(pad?.layer)
-            const size = PcbScene3dCircuitJsonAdapter.#padSize(pad)
+            const rotation = Number(pad?.ccw_rotation || 0)
+            const outline = PcbScene3dPadOutline.fromBoardPoints(
+                String(pad?.shape || '') === 'polygon' ? pad.points : [],
+                rotation
+            )
+            const size =
+                outline?.size || PcbScene3dCircuitJsonAdapter.#padSize(pad)
             const isBottom = side === 'bottom'
             const exposesCopper =
                 PcbScene3dCircuitJsonAdapter.#exposesCopperThroughMask(
                     pad,
                     true
                 )
-            const padDetail = {
-                x: CircuitJsonUnits.mmToMil(pad?.x, 0),
-                y: CircuitJsonUnits.mmToMil(pad?.y, 0),
-                rotation: Number(pad?.ccw_rotation || 0),
+            return {
+                x: outline?.center.x ?? CircuitJsonUnits.mmToMil(pad?.x, 0),
+                y: outline?.center.y ?? CircuitJsonUnits.mmToMil(pad?.y, 0),
+                rotation,
+                ...outline?.fields,
                 shapeTop: isBottom
                     ? 0
                     : PcbScene3dCircuitJsonAdapter.#padShape(pad),
@@ -779,7 +787,6 @@ export class PcbScene3dCircuitJsonAdapter {
                 hasBottomSolderMaskOpening: isBottom && exposesCopper,
                 ...PcbScene3dCircuitJsonPadCorner.metadata(pad, size, isBottom)
             }
-            return padDetail
         })
     }
 
@@ -795,12 +802,17 @@ export class PcbScene3dCircuitJsonAdapter {
                     x: Number(hole?.x || 0),
                     y: Number(hole?.y || 0)
                 })
+                const rotation = Number(geometry.rotation || 0)
+                const outline = PcbScene3dPadOutline.fromBoardPoints(
+                    geometry.points,
+                    rotation
+                )
                 const size =
+                    outline?.size ||
                     PcbScene3dCircuitJsonGeometry.platedHoleOuterSize(geometry)
-                const center = CircuitJsonUnits.pointMmToMil({
-                    x: hole?.x,
-                    y: hole?.y
-                })
+                const center =
+                    outline?.center ||
+                    CircuitJsonUnits.pointMmToMil({ x: hole?.x, y: hole?.y })
                 const drill = PcbScene3dCircuitJsonGeometry.holeDrillSpec(
                     hole,
                     geometry
@@ -813,7 +825,8 @@ export class PcbScene3dCircuitJsonAdapter {
                 return {
                     x: center.x,
                     y: center.y,
-                    rotation: Number(geometry.rotation || 0),
+                    rotation,
+                    ...outline?.fields,
                     shapeTop: PcbScene3dCircuitJsonAdapter.#padShape(geometry),
                     shapeMid: PcbScene3dCircuitJsonAdapter.#padShape(geometry),
                     shapeBottom:

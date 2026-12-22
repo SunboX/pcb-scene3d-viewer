@@ -58,8 +58,8 @@ export class PcbScene3dPlatedDrillSpecResolver {
                     : null
             platedKeys.add(
                 PcbScene3dPlatedDrillSpecResolver.#key({
-                    x: Number(pad?.x || 0),
-                    y: Number(pad?.y || 0),
+                    x: Number(pad?.x || 0) + Number(pad?.holeOffsetX || 0),
+                    y: Number(pad?.y || 0) + Number(pad?.holeOffsetY || 0),
                     diameter,
                     width,
                     height,

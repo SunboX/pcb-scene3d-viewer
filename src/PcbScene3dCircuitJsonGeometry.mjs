@@ -339,7 +339,12 @@ export class PcbScene3dCircuitJsonGeometry {
                 hole?.hole_width,
             0
         )
+        // The shared model guesses a diameter from the copper when a slot states
+        // only its width and height, so those two count first.
         const diameter = PcbScene3dCircuitJsonGeometry.#firstPositive([
+            PcbScene3dCircuitJsonGeometry.#statesOnlySlotSize(hole)
+                ? Math.min(width, height)
+                : 0,
             primitive?.holeDiameter
                 ? CircuitJsonUnits.mmToMil(primitive.holeDiameter, 0)
                 : hole?.hole_diameter
@@ -376,6 +381,22 @@ export class PcbScene3dCircuitJsonGeometry {
                         PcbScene3dCircuitJsonGeometry.#rotationDeg(hole)
                 ) + axisRotation
         }
+    }
+
+    /**
+     * Returns true for holes that state a width and a height, but no diameter.
+     * @param {object} hole Drilled element.
+     * @returns {boolean}
+     */
+    static #statesOnlySlotSize(hole) {
+        return (
+            CircuitJsonUnits.mmToMil(hole?.hole_width, 0) > 0 &&
+            CircuitJsonUnits.mmToMil(hole?.hole_height, 0) > 0 &&
+            (hole?.hole_diameter ??
+                hole?.holeDiameter ??
+                hole?.drill_diameter ??
+                null) === null
+        )
     }
 
     /**

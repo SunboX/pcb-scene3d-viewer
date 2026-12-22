@@ -3,6 +3,7 @@ import { PcbScene3dCopperDetailFilter } from './PcbScene3dCopperDetailFilter.mjs
 import { PcbScene3dCopperDrillCutoutBuilder } from './PcbScene3dCopperDrillCutoutBuilder.mjs'
 import { PcbScene3dCopperFactory } from './PcbScene3dCopperFactory.mjs'
 import { PcbScene3dMaskCoveredCopperMaterial } from './PcbScene3dMaskCoveredCopperMaterial.mjs'
+import { PcbScene3dPadOutline } from './PcbScene3dPadOutline.mjs'
 import { PcbScene3dPadFactory } from './PcbScene3dPadFactory.mjs'
 import { PcbScene3dViaFactory } from './PcbScene3dViaFactory.mjs'
 import { PcbScene3dPadCopperSide } from './PcbScene3dPadCopperSide.mjs'
@@ -13,6 +14,7 @@ import { PcbScene3dPadCopperSide } from './PcbScene3dPadCopperSide.mjs'
 export class PcbScene3dCopperDetailGroupBuilder {
     static #CIRCLE_SEGMENTS = 64
     static #COVERED_COPPER_UNDERLAP_MIL = 6
+    static #OUTLINE_UNDERLAP_MIL = 1
     static #MAX_SILKSCREEN_OCCLUSION_SPAN_MIL = 500
     static #ROUNDED_CORNER_SEGMENTS = 12
 
@@ -427,11 +429,22 @@ export class PcbScene3dCopperDetailGroupBuilder {
                     side
                 )
             )
-            .map((pad) =>
-                PcbScene3dCopperDetailGroupBuilder.#resolvePadSurfacePolygon(
-                    pad,
-                    side
-                )
+            .flatMap((pad) =>
+                PcbScene3dPadOutline.regions(pad).length
+                    ? PcbScene3dPadOutline.boardPolygons(
+                          pad,
+                          PcbScene3dPadOutline.inset(
+                              PcbScene3dPadOutline.regions(pad),
+                              PcbScene3dCopperDetailGroupBuilder
+                                  .#OUTLINE_UNDERLAP_MIL
+                          )
+                      )
+                    : [
+                          PcbScene3dCopperDetailGroupBuilder.#resolvePadSurfacePolygon(
+                              pad,
+                              side
+                          )
+                      ]
             )
             .filter((points) => points.length >= 3)
     }

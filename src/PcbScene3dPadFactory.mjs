@@ -4,6 +4,7 @@ import { PcbScene3dBoardEdgeCutoutBuilder } from './PcbScene3dBoardEdgeCutoutBui
 import { PcbScene3dCutoutGeometryFilter } from './PcbScene3dCutoutGeometryFilter.mjs'
 import { PcbScene3dGeometryFaceRefiner } from './PcbScene3dGeometryFaceRefiner.mjs'
 import { PcbScene3dPadSurfaceStack } from './PcbScene3dPadSurfaceStack.mjs'
+import { PcbScene3dPadOutline } from './PcbScene3dPadOutline.mjs'
 import { PcbScene3dPadCopperSide } from './PcbScene3dPadCopperSide.mjs'
 
 /**
@@ -60,7 +61,7 @@ export class PcbScene3dPadFactory {
             const geometry = PcbScene3dPadFactory.#resolveGeometry(
                 THREE,
                 geometryCache,
-                spec,
+                mirrorY ? PcbScene3dPadOutline.mirroredSpec(spec) : spec,
                 drillCutouts
             )
             const point = PcbScene3dPadFactory.#normalizePoint(
@@ -102,7 +103,7 @@ export class PcbScene3dPadFactory {
      * Resolves the visible copper shape for one pad face.
      * @param {{ sizeTopX?: number, sizeTopY?: number, sizeMidX?: number, sizeMidY?: number, sizeBottomX?: number, sizeBottomY?: number, holeDiameter?: number, holeShape?: number | null, holeSlotLength?: number | null, holeRotation?: number | null, shapeTop?: number, shapeMid?: number, shapeBottom?: number, hasRoundedRect?: boolean, roundedRectShapeTop?: number | null, roundedRectShapeBottom?: number | null, cornerRadiusTop?: number | null, cornerRadiusBottom?: number | null, offsetTopX?: number, offsetTopY?: number, offsetBottomX?: number, offsetBottomY?: number }} pad
      * @param {'top' | 'bottom'} [side]
-     * @returns {{ width: number, height: number, kind: 'circle' | 'rect' | 'rounded-rect', radius: number, cornerRadius: number, offsetX: number, offsetY: number, hasHole: boolean, holeDiameter: number, holeSlotLength: number | null, holeRotation: number }}
+     * @returns {{ width: number, height: number, kind: 'circle' | 'rect' | 'rounded-rect' | 'polygon', radius: number, cornerRadius: number, regions?: number[][][][], offsetX: number, offsetY: number, hasHole: boolean, holeDiameter: number, holeSlotLength: number | null, holeRotation: number }}
      */
     static resolvePadSurfaceSpec(pad, side = 'top') {
         const normalizedSide = PcbScene3dPadFactory.#normalizeSide(side)
@@ -131,6 +132,7 @@ export class PcbScene3dPadFactory {
             ),
             radius: Math.max(size.width, size.height) / 2,
             cornerRadius,
+            ...PcbScene3dPadOutline.specFields(pad),
             offsetX: offset.x,
             offsetY: offset.y,
             hasHole: Number(pad?.holeDiameter || 0) > 0,
@@ -185,13 +187,17 @@ export class PcbScene3dPadFactory {
 
     /**
      * Resolves the authored pad kind for one face.
-     * @param {{ shapeTop?: number, shapeMid?: number, shapeBottom?: number, hasRoundedRect?: boolean, roundedRectShapeTop?: number | null, roundedRectShapeBottom?: number | null }} pad
+     * @param {{ shapeTop?: number, shapeMid?: number, shapeBottom?: number, hasRoundedRect?: boolean, roundedRectShapeTop?: number | null, roundedRectShapeBottom?: number | null, outlineRegions?: number[][][][] }} pad
      * @param {{ width: number, height: number }} size
      * @param {number} cornerRadius
      * @param {'top' | 'bottom'} side
-     * @returns {'circle' | 'rect' | 'rounded-rect'}
+     * @returns {'circle' | 'rect' | 'rounded-rect' | 'polygon'}
      */
     static #resolvePadKind(pad, size, cornerRadius, side) {
+        if (PcbScene3dPadOutline.regions(pad).length) {
+            return 'polygon'
+        }
+
         if (PcbScene3dPadFactory.#isCircularPad(pad, size, side)) {
             return 'circle'
         }
@@ -447,7 +453,21 @@ export class PcbScene3dPadFactory {
         }
 
         let geometry
-        if (spec.kind === 'circle' && !drillCutouts.length) {
+        if (spec.kind === 'polygon') {
+            geometry = PcbScene3dPadOutline.buildGeometry(
+                THREE,
+                PcbScene3dPadOutline.subtract(
+                    spec.regions,
+                    drillCutouts.map((drillCutout) =>
+                        PcbScene3dPadFactory.#resolveDrillCutoutPoints(
+                            THREE,
+                            drillCutout
+                        ).map(({ x, y }) => [x, y])
+                    )
+                ),
+                PcbScene3dPadFactory.#PAD_THICKNESS_MIL
+            )
+        } else if (spec.kind === 'circle' && !drillCutouts.length) {
             geometry = new THREE.CylinderGeometry(
                 spec.radius,
                 spec.radius,
@@ -858,6 +878,7 @@ export class PcbScene3dPadFactory {
             spec.holeDiameter.toFixed(4),
             Number(spec.holeSlotLength || 0).toFixed(4),
             spec.holeRotation.toFixed(4),
+            JSON.stringify(spec.regions),
             drillKey
         ].join(':')
     }
@@ -927,17 +948,11 @@ export class PcbScene3dPadFactory {
             0,
             Math.min(spec.cornerRadius, halfWidth, halfHeight)
         )
-        const shape = new THREE.Shape()
-
         if (radius <= 0.001) {
-            shape.moveTo(-halfWidth, -halfHeight)
-            shape.lineTo(halfWidth, -halfHeight)
-            shape.lineTo(halfWidth, halfHeight)
-            shape.lineTo(-halfWidth, halfHeight)
-            shape.closePath()
-            return shape
+            return PcbScene3dPadFactory.#buildRectShape(THREE, spec)
         }
 
+        const shape = new THREE.Shape()
         shape.moveTo(-halfWidth + radius, -halfHeight)
         shape.lineTo(halfWidth - radius, -halfHeight)
         shape.absarc(
