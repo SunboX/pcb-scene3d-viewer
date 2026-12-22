@@ -6,6 +6,7 @@ import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
 import { PcbAssemblyPadMeshBuilder } from './PcbAssemblyPadMeshBuilder.mjs'
 import { PcbScene3dCopperLayerFilter } from './PcbScene3dCopperLayerFilter.mjs'
 import { PcbAssemblySceneFrame } from './PcbAssemblySceneFrame.mjs'
+import { PcbAssemblyTextMeshBuilder } from './PcbAssemblyTextMeshBuilder.mjs'
 import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlacementDefaults.mjs'
 
 const COPPER_THICKNESS_MIL = 2.2
@@ -283,16 +284,17 @@ export class PcbAssemblyGeometryBuilder {
         for (let index = 0; index < copperTexts.length; index += 1) {
             const text = copperTexts[index]
             const side = PcbAssemblyGeometryBuilder.#copperSide(text)
-            const mesh =
-                side &&
-                PcbAssemblyGeometryBuilder.#textMesh(
-                    'copper-' + side + '-text-' + (index + 1),
-                    text,
-                    side === 'bottom' ? bottomZ : topZ,
-                    COPPER_COLOR,
-                    COPPER_THICKNESS_MIL
+            if (side) {
+                meshes.push(
+                    ...PcbAssemblyTextMeshBuilder.build(
+                        'copper-' + side + '-text-' + (index + 1),
+                        text,
+                        side === 'bottom' ? bottomZ : topZ,
+                        COPPER_THICKNESS_MIL,
+                        COPPER_COLOR
+                    )
                 )
-            if (mesh) meshes.push(mesh)
+            }
             await PcbAssemblyGeometryBuilder.#advanceItem(
                 progress,
                 'copper-texts',
@@ -385,15 +387,21 @@ export class PcbAssemblyGeometryBuilder {
 
             const texts = PcbAssemblyGeometryBuilder.#array(silkscreen.texts)
             for (let index = 0; index < texts.length; index += 1) {
-                meshes.push(
-                    PcbAssemblyGeometryBuilder.#textMesh(
-                        'silkscreen-' + side + '-text-' + (index + 1),
-                        texts[index],
-                        z,
-                        SILKSCREEN_COLOR,
-                        SILKSCREEN_THICKNESS_MIL
+                // Areas of some boards hold their inverted texts already.
+                if (
+                    !silkscreen.nativeTextKnockouts ||
+                    !texts[index]?.isInverted
+                ) {
+                    meshes.push(
+                        ...PcbAssemblyTextMeshBuilder.build(
+                            'silkscreen-' + side + '-text-' + (index + 1),
+                            texts[index],
+                            z,
+                            SILKSCREEN_THICKNESS_MIL,
+                            SILKSCREEN_COLOR
+                        )
                     )
-                )
+                }
                 await PcbAssemblyGeometryBuilder.#advanceItem(
                     progress,
                     'silkscreen-texts',
@@ -618,74 +626,6 @@ export class PcbAssemblyGeometryBuilder {
                   height,
                   color: COPPER_COLOR
               })
-    }
-
-    /**
-     * Builds a simple text placeholder prism for recoverable text labels.
-     * @param {string} name Mesh name.
-     * @param {object} text Text primitive.
-     * @param {number} z Center Z.
-     * @param {number[]} color Mesh color.
-     * @param {number} thickness Mesh thickness.
-     * @returns {object}
-     */
-    static #textMesh(name, text, z, color, thickness) {
-        const value = String(text?.text || text?.value || text?.string || '')
-        const height = Math.max(
-            Number(text?.height || text?.size || text?.sizeY || 25),
-            1
-        )
-        const width = Math.max(
-            Number(text?.width || text?.sizeX || value.length * height * 0.62),
-            height
-        )
-        const mesh = PcbAssemblyMeshUtils.box(name, {
-            x: Number(text?.x || 0) + width / 2,
-            y: Number(text?.y || 0) + height / 2,
-            z,
-            width,
-            depth: height,
-            height: thickness,
-            color
-        })
-
-        return PcbAssemblyGeometryBuilder.#rotateMeshAroundZ(
-            mesh,
-            Number(text?.rotation || 0),
-            Number(text?.x || 0),
-            Number(text?.y || 0)
-        )
-    }
-
-    /**
-     * Rotates one mesh around a Z-axis origin.
-     * @param {object} mesh Mesh to rotate.
-     * @param {number} rotationDeg Rotation angle.
-     * @param {number} originX Origin X.
-     * @param {number} originY Origin Y.
-     * @returns {object}
-     */
-    static #rotateMeshAroundZ(mesh, rotationDeg, originX, originY) {
-        if (!mesh || Math.abs(Number(rotationDeg || 0)) < 0.001) {
-            return mesh
-        }
-
-        const rotationRad = (Number(rotationDeg || 0) * Math.PI) / 180
-        const cos = Math.cos(rotationRad)
-        const sin = Math.sin(rotationRad)
-
-        return {
-            ...mesh,
-            vertices: mesh.vertices.map((vertex) => {
-                const dx = Number(vertex[0] || 0) - originX
-                const dy = Number(vertex[1] || 0) - originY
-                return [
-                    originX + dx * cos - dy * sin,
-                    originY + dx * sin + dy * cos,
-                    Number(vertex[2] || 0)
-                ]
-            })
-        }
     }
 
     /**

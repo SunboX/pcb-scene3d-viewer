@@ -40,6 +40,37 @@ export class PcbScene3dCopperTextFactory {
     }
 
     /**
+     * Resolves the center lines and the width of the strokes of one text.
+     * @param {object} text Text primitive.
+     * @param {{ glyphYUp?: boolean }} [options] Text geometry options.
+     * @returns {{ strokes: { x: number, y: number }[][], width: number }}
+     */
+    static strokeLines(text, options = {}) {
+        return {
+            strokes: PcbScene3dCopperTextFactory.#textStrokes(
+                text,
+                Boolean(options?.glyphYUp)
+            ),
+            width: PcbScene3dCopperTextFactory.#textStrokeWidth(text)
+        }
+    }
+
+    /**
+     * Places a point of an unturned text, which reads to the right and counts
+     * `y` down, where the text puts it on the board.
+     * @param {object} text Text primitive.
+     * @param {{ x: number, y: number }} point Point of the unturned text.
+     * @returns {{ x: number, y: number }}
+     */
+    static placePoint(text, point) {
+        return PcbScene3dCopperTextFactory.#transformTextPoint(
+            text,
+            point,
+            false
+        )
+    }
+
+    /**
      * Builds one side-specific copper text group.
      * @param {any} THREE
      * @param {any[]} texts
@@ -308,11 +339,14 @@ export class PcbScene3dCopperTextFactory {
     }
 
     /**
-     * Resolves KiCad-like baseline spacing for multiline text.
+     * Resolves the baseline spacing of multiline text: the stated one, or the
+     * one of KiCad.
      * @param {object} text
      * @returns {number}
      */
     static #textLineSpacing(text) {
+        if (Number(text?.lineSpacing) > 0) return Number(text.lineSpacing)
+
         return (
             PcbScene3dCopperTextFactory.#textHeight(text) *
             PcbScene3dCopperTextFactory.#TEXT_LINE_SPACING_RATIO
@@ -326,8 +360,8 @@ export class PcbScene3dCopperTextFactory {
      */
     static #textHeight(text) {
         return PcbScene3dCopperTextFactory.#positiveTextSize(
-            text?.sizeX,
             text?.sizeY,
+            text?.sizeX,
             text?.height
         )
     }
@@ -339,8 +373,8 @@ export class PcbScene3dCopperTextFactory {
      */
     static #textWidth(text) {
         return PcbScene3dCopperTextFactory.#positiveTextSize(
-            text?.sizeY,
             text?.sizeX,
+            text?.sizeY,
             text?.height
         )
     }
@@ -402,6 +436,10 @@ export class PcbScene3dCopperTextFactory {
         lineSpacing,
         alignmentStrokeWidth
     ) {
+        if (text?.vAlign === 'baseline') {
+            return Number(text?.y || 0) + lineSpacing * index
+        }
+
         const height = PcbScene3dCopperTextFactory.#textHeight(text)
         const blockHeight =
             height * PcbScene3dCopperTextFactory.#FIRST_LINE_HEIGHT_RATIO +

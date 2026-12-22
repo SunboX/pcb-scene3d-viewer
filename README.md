@@ -47,6 +47,9 @@ second quarter-turn when the imported assembly envelope proves that its depth
 and height axes are already exchanged. See the
 [1.3.3 release notes](docs/release-notes-v1.3.3.md).
 
+Version 1.3.32 writes the texts of a board as letters into exported boards, where they were
+blocks. See the [1.3.32 release notes](docs/release-notes-v1.3.32.md).
+
 Version 1.3.31 draws texts on the bottom of CircuitJSON boards the right way round, and
 turns mirrored texts the right way. See the
 [1.3.31 release notes](docs/release-notes-v1.3.31.md).

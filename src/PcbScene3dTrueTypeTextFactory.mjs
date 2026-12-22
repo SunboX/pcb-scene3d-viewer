@@ -54,6 +54,39 @@ export class PcbScene3dTrueTypeTextFactory {
     }
 
     /**
+     * Resolves the size of the font em of one text.
+     * @param {object} text
+     * @returns {number} Size in mil.
+     */
+    static emSize(text) {
+        return PcbScene3dTrueTypeTextFactory.#textHeight(text)
+    }
+
+    /**
+     * Resolves the filled rectangle behind an inverted text. It starts on the
+     * left above the anchor of the text, which lies on the first baseline.
+     * @param {object} text
+     * @param {{ width: number, height: number, ascent: number }} metrics Size of the written lines.
+     * @returns {{ width: number, height: number, anchorX: number, anchorY: number }}
+     */
+    static invertedPlate(text, metrics) {
+        const padding = PcbScene3dTrueTypeTextFactory.#resolveTexturePadding(
+            text,
+            PcbScene3dTrueTypeTextFactory.#textHeight(text),
+            true
+        )
+        const { width, height, anchorX, anchorY } =
+            PcbScene3dTrueTypeTextFactory.#resolveTextureLayout(
+                text,
+                metrics,
+                padding,
+                true
+            )
+
+        return { width, height, anchorX, anchorY }
+    }
+
+    /**
      * Builds one group containing texture-backed text meshes.
      * @param {any} THREE
      * @param {object[]} texts

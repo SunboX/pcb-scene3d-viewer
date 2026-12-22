@@ -116,10 +116,65 @@ export class PcbAssemblyMeshUtils {
         if (outer.length < 3) {
             return null
         }
-        if (!holes.length) {
-            return PcbAssemblyMeshUtils.prism(name, outer, z, thickness, color)
-        }
 
+        return holes.length
+            ? PcbAssemblyMeshUtils.#triangulatedPrism(
+                  name,
+                  outer,
+                  holes,
+                  z,
+                  thickness,
+                  color
+              )
+            : PcbAssemblyMeshUtils.prism(name, outer, z, thickness, color)
+    }
+
+    /**
+     * Builds an extruded shape whose flat faces are split into triangles, so
+     * that readers which expect convex faces show its notches as well.
+     * @param {string} name Mesh name.
+     * @param {number[][]} outerPoints Outer polygon points in mils.
+     * @param {number[][][]} holeLoops Inner cutout loops in mils.
+     * @param {number} z Center Z in mils.
+     * @param {number} thickness Extrusion thickness in mils.
+     * @param {number[] | undefined} color Optional RGB color.
+     * @returns {{ name: string, vertices: number[][], faces: number[][], color?: number[] } | null}
+     */
+    static triangulatedPrism(
+        name,
+        outerPoints,
+        holeLoops,
+        z,
+        thickness,
+        color = undefined
+    ) {
+        const [outer, ...holes] = [outerPoints, ...holeLoops]
+            .map((loop) => PcbAssemblyMeshUtils.#counterClockwiseLoop(loop))
+            .filter((loop, index) => index === 0 || loop.length >= 3)
+
+        return outer.length < 3
+            ? null
+            : PcbAssemblyMeshUtils.#triangulatedPrism(
+                  name,
+                  outer,
+                  holes,
+                  z,
+                  thickness,
+                  color
+              )
+    }
+
+    /**
+     * Builds the triangulated prism of cleaned loops.
+     * @param {string} name Mesh name.
+     * @param {number[][]} outer Counterclockwise outer loop.
+     * @param {number[][][]} holes Counterclockwise inner loops.
+     * @param {number} z Center Z in mils.
+     * @param {number} thickness Extrusion thickness in mils.
+     * @param {number[] | undefined} color Optional RGB color.
+     * @returns {{ name: string, vertices: number[][], faces: number[][], color?: number[] } | null}
+     */
+    static #triangulatedPrism(name, outer, holes, z, thickness, color) {
         const loops = [outer, ...holes]
         const holeIndexes = []
         const points = []

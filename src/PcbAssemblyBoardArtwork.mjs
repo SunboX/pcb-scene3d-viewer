@@ -1,6 +1,7 @@
 import { PcbAssemblySceneFrame } from './PcbAssemblySceneFrame.mjs'
 
 const BOARD_MESH_NAME = /^board(?:-\d+)?$/u
+const TEXT_MESH_NAME = /^(?:copper|silkscreen)-(top|bottom)-text-/u
 
 /**
  * Puts pictures of the board faces onto the exported board.
@@ -47,7 +48,9 @@ export class PcbAssemblyBoardArtwork {
     }
 
     /**
-     * Attaches the pictures to every board mesh of a built assembly.
+     * Attaches the pictures to every board mesh of a built assembly. The
+     * pictures show the texts of the board in their own fonts, so the bodies of
+     * these texts are left out.
      * @param {object[]} meshes Meshes of `PcbAssemblyGeometryBuilder.build()`.
      * @param {object} sceneDescription Scene description the meshes were built from.
      * @param {{ top?: string, bottom?: string } | null | undefined} pictures PNG or JPEG data URIs.
@@ -63,11 +66,16 @@ export class PcbAssemblyBoardArtwork {
             bounds: PcbAssemblyBoardArtwork.#meshBounds(area, sceneDescription)
         }
 
-        return meshes.map((mesh) =>
-            BOARD_MESH_NAME.test(String(mesh?.name || ''))
-                ? { ...mesh, texture }
-                : mesh
-        )
+        return meshes
+            .filter((mesh) => {
+                const side = TEXT_MESH_NAME.exec(String(mesh?.name || ''))?.[1]
+                return !side || !texture[side]
+            })
+            .map((mesh) =>
+                BOARD_MESH_NAME.test(String(mesh?.name || ''))
+                    ? { ...mesh, texture }
+                    : mesh
+            )
     }
 
     /**

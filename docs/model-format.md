@@ -298,6 +298,15 @@ glyph-relative rotation follows the handedness of the text. A left-aligned
 single line may provide `strokeSpanMil`, the distance between its outer stroke
 centerlines, with the first centerline at the insertion X coordinate.
 
+`sizeX` is the width of stroke letters and `sizeY` their height.
+
+Assembly exports write texts with the same strokes as the 3D view. Every connected shape
+of a text is a body of its own, named `silkscreen-top-text-1` or
+`silkscreen-top-text-1-island-2`. Texts in an outline font are written in the stroke font
+at the size of their own, inverted ones as a rectangle with the letters cut out, because
+their shapes are not available. `PcbAssemblyBoardArtwork.apply()` leaves the bodies of texts
+out on a side that gets a picture, since the picture shows them.
+
 Tracks, arcs, fills, polygons, and copper texts state their layer as `layerId`, or as
 a name in `layer`, `layerName`, or `side`: 1 is the top, 32 the bottom. Copper on
 inner layers is drawn neither in the 3D view nor in exported boards, since the board
