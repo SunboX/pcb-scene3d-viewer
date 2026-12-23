@@ -1,15 +1,17 @@
 import { PcbScene3dCopperTextFactory } from './PcbScene3dCopperTextFactory.mjs'
 import { PcbScene3dCutoutGeometryFilter } from './PcbScene3dCutoutGeometryFilter.mjs'
 import { PcbScene3dDrillCutoutFilter } from './PcbScene3dDrillCutoutFilter.mjs'
+import { PcbScene3dFlatNormals } from './PcbScene3dFlatNormals.mjs'
 import { PcbScene3dMaterialFinish } from './PcbScene3dMaterialFinish.mjs'
 import { PcbScene3dPolygonOverlap } from './PcbScene3dPolygonOverlap.mjs'
+import { PcbScene3dShapeGeometryFactory } from './PcbScene3dShapeGeometryFactory.mjs'
 import { PcbScene3dShapeHoleMerger } from './PcbScene3dShapeHoleMerger.mjs'
 import { PcbScene3dShapePathFactory } from './PcbScene3dShapePathFactory.mjs'
 import { PcbScene3dShapeHoleGeometryCleaner } from './PcbScene3dShapeHoleGeometryCleaner.mjs'
 import { PcbScene3dSilkscreenCutoutContext } from './PcbScene3dSilkscreenCutoutContext.mjs'
 import { PcbScene3dSilkscreenFillSeamBuilder } from './PcbScene3dSilkscreenFillSeamBuilder.mjs'
 import { PcbScene3dSilkscreenStrokeWidthResolver } from './PcbScene3dSilkscreenStrokeWidthResolver.mjs'
-import { PcbScene3dStrokeGeometryBuilder } from './PcbScene3dStrokeGeometryBuilder.mjs'
+import { PcbScene3dStrokeBuilder } from './PcbScene3dStrokeBuilder.mjs'
 import { PcbScene3dTrueTypeTextFactory } from './PcbScene3dTrueTypeTextFactory.mjs'
 
 /**
@@ -18,9 +20,8 @@ import { PcbScene3dTrueTypeTextFactory } from './PcbScene3dTrueTypeTextFactory.m
 export class PcbScene3dSilkscreenFactory {
     static #DEFAULT_SILKSCREEN_COLOR = 0xf8f6ef
     static #FILL_THICKNESS_MIL = 0.8
-    static #FULL_CIRCLE_EPSILON = 0.001
     static #MIN_STROKE_WIDTH_MIL = 0.04
-    static #STROKE_MESH_POSITION_CHUNK_SIZE = 24000
+    static #TRACKS_PER_MESH = 1000
     static #STROKE_Z_OFFSET = 0.04
     static #CUTOUT_MAX_EDGE_LENGTH = 1.5
 
@@ -144,7 +145,6 @@ export class PcbScene3dSilkscreenFactory {
             normalizeBoardPoint,
             mirrorY,
             strokeMaterial,
-            surfaceCutouts,
             cutoutContext
         )
         const arcMesh = PcbScene3dSilkscreenFactory.#buildArcMesh(
@@ -154,7 +154,6 @@ export class PcbScene3dSilkscreenFactory {
             normalizeBoardPoint,
             mirrorY,
             strokeMaterial,
-            surfaceCutouts,
             cutoutContext
         )
         const fillMeshes = PcbScene3dSilkscreenFactory.#buildFillMeshes(
@@ -175,7 +174,7 @@ export class PcbScene3dSilkscreenFactory {
             mirrorY,
             fillMaterial,
             surfaceCutouts,
-            cutoutContext.geometryFilterOptions
+            { cutter: cutoutContext.cutter }
         )
         const texts = Array.isArray(silkscreen?.texts) ? silkscreen.texts : []
         const renderableTexts = texts.filter(
@@ -205,7 +204,7 @@ export class PcbScene3dSilkscreenFactory {
                     fog: false
                 },
                 mirrorY,
-                ...cutoutContext.geometryFilterOptions,
+                cutter: cutoutContext.cutter,
                 side: mirrorY ? 'bottom' : 'top'
             }
         )
@@ -267,7 +266,6 @@ export class PcbScene3dSilkscreenFactory {
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
      * @param {boolean} mirrorY
      * @param {any} material
-     * @param {{ x: number, y: number }[][]} drillCutouts
      * @param {PcbScene3dSilkscreenCutoutContext} cutoutContext
      * @returns {any[]}
      */
@@ -278,65 +276,52 @@ export class PcbScene3dSilkscreenFactory {
         normalizeBoardPoint,
         mirrorY,
         material,
-        drillCutouts,
         cutoutContext
     ) {
         const meshes = []
-        let positions = []
         const denseHairline =
             PcbScene3dSilkscreenStrokeWidthResolver.resolveDenseHairline(tracks)
 
-        for (const track of tracks) {
-            const start = PcbScene3dSilkscreenFactory.#normalizePoint(
-                normalizeBoardPoint,
-                Number(track.x1 || 0),
-                Number(track.y1 || 0),
-                mirrorY
-            )
-            const end = PcbScene3dSilkscreenFactory.#normalizePoint(
-                normalizeBoardPoint,
-                Number(track.x2 || 0),
-                Number(track.y2 || 0),
-                mirrorY
-            )
-            PcbScene3dStrokeGeometryBuilder.appendTrack(
-                positions,
-                start,
-                end,
-                PcbScene3dSilkscreenStrokeWidthResolver.resolveTrackWidth(
-                    Number(track.width || 0),
-                    denseHairline
-                ),
-                z,
-                {
-                    minWidth: PcbScene3dSilkscreenFactory.#MIN_STROKE_WIDTH_MIL
-                }
-            )
-
-            if (
-                positions.length >=
-                PcbScene3dSilkscreenFactory.#STROKE_MESH_POSITION_CHUNK_SIZE
-            ) {
-                PcbScene3dSilkscreenFactory.#appendStrokeMesh(
-                    meshes,
-                    THREE,
-                    positions,
-                    material,
-                    drillCutouts,
-                    cutoutContext
+        for (
+            let index = 0;
+            index < tracks.length;
+            index += PcbScene3dSilkscreenFactory.#TRACKS_PER_MESH
+        ) {
+            const strokes = PcbScene3dSilkscreenFactory.#createStrokes(z)
+            for (const track of tracks.slice(
+                index,
+                index + PcbScene3dSilkscreenFactory.#TRACKS_PER_MESH
+            )) {
+                strokes.addTrack(
+                    PcbScene3dSilkscreenFactory.#normalizePoint(
+                        normalizeBoardPoint,
+                        Number(track.x1 || 0),
+                        Number(track.y1 || 0),
+                        mirrorY
+                    ),
+                    PcbScene3dSilkscreenFactory.#normalizePoint(
+                        normalizeBoardPoint,
+                        Number(track.x2 || 0),
+                        Number(track.y2 || 0),
+                        mirrorY
+                    ),
+                    PcbScene3dSilkscreenStrokeWidthResolver.resolveTrackWidth(
+                        Number(track.width || 0),
+                        denseHairline
+                    )
                 )
-                positions = []
+            }
+
+            const mesh = PcbScene3dSilkscreenFactory.#buildStrokeMesh(
+                THREE,
+                strokes,
+                material,
+                cutoutContext
+            )
+            if (mesh) {
+                meshes.push(mesh)
             }
         }
-
-        PcbScene3dSilkscreenFactory.#appendStrokeMesh(
-            meshes,
-            THREE,
-            positions,
-            material,
-            drillCutouts,
-            cutoutContext
-        )
 
         return meshes
     }
@@ -349,7 +334,6 @@ export class PcbScene3dSilkscreenFactory {
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
      * @param {boolean} mirrorY
      * @param {any} material
-     * @param {{ x: number, y: number }[][]} drillCutouts
      * @param {PcbScene3dSilkscreenCutoutContext} cutoutContext
      * @returns {any | null}
      */
@@ -360,39 +344,41 @@ export class PcbScene3dSilkscreenFactory {
         normalizeBoardPoint,
         mirrorY,
         material,
-        drillCutouts,
         cutoutContext
     ) {
-        const positions = []
+        const strokes = PcbScene3dSilkscreenFactory.#createStrokes(z)
 
         for (const arc of arcs) {
-            const center = PcbScene3dSilkscreenFactory.#normalizePoint(
-                normalizeBoardPoint,
-                Number(arc.x || 0),
-                Number(arc.y || 0),
-                mirrorY
-            )
-            PcbScene3dStrokeGeometryBuilder.appendArc(
-                positions,
-                center,
+            strokes.addArc(
+                PcbScene3dSilkscreenFactory.#normalizePoint(
+                    normalizeBoardPoint,
+                    Number(arc.x || 0),
+                    Number(arc.y || 0),
+                    mirrorY
+                ),
                 arc,
-                z,
-                mirrorY,
-                {
-                    fullCircleEpsilon:
-                        PcbScene3dSilkscreenFactory.#FULL_CIRCLE_EPSILON,
-                    minWidth: PcbScene3dSilkscreenFactory.#MIN_STROKE_WIDTH_MIL
-                }
+                mirrorY
             )
         }
 
         return PcbScene3dSilkscreenFactory.#buildStrokeMesh(
             THREE,
-            positions,
+            strokes,
             material,
-            drillCutouts,
             cutoutContext
         )
+    }
+
+    /**
+     * Creates a builder for flat strokes that may be as thin as a hairline.
+     * @param {number} z
+     * @returns {PcbScene3dStrokeBuilder}
+     */
+    static #createStrokes(z) {
+        return new PcbScene3dStrokeBuilder({
+            topZ: z,
+            minWidth: PcbScene3dSilkscreenFactory.#MIN_STROKE_WIDTH_MIL
+        })
     }
 
     /**
@@ -440,7 +426,6 @@ export class PcbScene3dSilkscreenFactory {
                     THREE,
                     points,
                     fillHoles,
-                    drillCutouts,
                     z,
                     material,
                     cutoutContext
@@ -463,7 +448,6 @@ export class PcbScene3dSilkscreenFactory {
      * @param {any} THREE
      * @param {{ x: number, y: number }[]} points Normalized polygon points.
      * @param {{ x: number, y: number }[][]} fillHoles Normalized authored polygon holes.
-     * @param {{ x: number, y: number }[][]} drillCutouts Normalized drill cutouts.
      * @param {number} z
      * @param {any} material
      * @param {PcbScene3dSilkscreenCutoutContext} cutoutContext
@@ -473,14 +457,13 @@ export class PcbScene3dSilkscreenFactory {
         THREE,
         points,
         fillHoles,
-        drillCutouts,
         z,
         material,
         cutoutContext
     ) {
         const { authoredHoles, drillHoles, uncoveredCutouts } =
             PcbScene3dDrillCutoutFilter.partitionFillHoles(
-                drillCutouts,
+                cutoutContext.cutoutsNear([points, ...fillHoles]),
                 fillHoles,
                 { preparedPolygonCache: cutoutContext.preparedPolygonCache }
             )
@@ -547,7 +530,7 @@ export class PcbScene3dSilkscreenFactory {
         const shapeGeometry =
             PcbScene3dShapeHoleGeometryCleaner.removeCoveredHoleCenters(
                 THREE,
-                new THREE.ShapeGeometry(shape),
+                PcbScene3dShapeGeometryFactory.flat(THREE, shape),
                 physicalShapeCutoutHoles,
                 { preparedPolygonCache: cutoutContext.preparedPolygonCache }
             )
@@ -814,21 +797,15 @@ export class PcbScene3dSilkscreenFactory {
     }
 
     /**
-     * Builds one configured stroke mesh from triangle positions.
+     * Builds the mesh of some strokes without the cutouts of the side.
      * @param {any} THREE
-     * @param {number[]} positions
+     * @param {PcbScene3dStrokeBuilder} strokes
      * @param {any} material
-     * @param {{ x: number, y: number }[][]} [drillCutouts]
-     * @param {PcbScene3dSilkscreenCutoutContext | null} [cutoutContext]
+     * @param {PcbScene3dSilkscreenCutoutContext} cutoutContext
      * @returns {any | null}
      */
-    static #buildStrokeMesh(
-        THREE,
-        positions,
-        material,
-        drillCutouts = [],
-        cutoutContext = null
-    ) {
+    static #buildStrokeMesh(THREE, strokes, material, cutoutContext) {
+        const positions = cutoutContext.cutter.remaining(strokes.build())
         if (!positions.length) {
             return null
         }
@@ -838,52 +815,12 @@ export class PcbScene3dSilkscreenFactory {
             'position',
             new THREE.Float32BufferAttribute(positions, 3)
         )
-
-        return new THREE.Mesh(
-            PcbScene3dCutoutGeometryFilter.filter(
-                THREE,
-                geometry,
-                drillCutouts,
-                {
-                    maxDepth: 12,
-                    maxEdgeLength:
-                        PcbScene3dSilkscreenFactory.#CUTOUT_MAX_EDGE_LENGTH,
-                    ...cutoutContext?.geometryFilterOptions
-                }
-            ),
-            material
-        )
-    }
-
-    /**
-     * Appends one stroke mesh when a position batch contains geometry.
-     * @param {any[]} meshes Target mesh list.
-     * @param {any} THREE
-     * @param {number[]} positions
-     * @param {any} material
-     * @param {{ x: number, y: number }[][]} drillCutouts
-     * @param {PcbScene3dSilkscreenCutoutContext} cutoutContext
-     * @returns {void}
-     */
-    static #appendStrokeMesh(
-        meshes,
-        THREE,
-        positions,
-        material,
-        drillCutouts,
-        cutoutContext
-    ) {
-        const mesh = PcbScene3dSilkscreenFactory.#buildStrokeMesh(
-            THREE,
-            positions,
-            material,
-            drillCutouts,
-            cutoutContext
-        )
-
-        if (mesh) {
-            meshes.push(mesh)
+        // Only the material that stands in for the basic one is lit.
+        if (!THREE.MeshBasicMaterial) {
+            PcbScene3dFlatNormals.compute(THREE, geometry)
         }
+
+        return new THREE.Mesh(geometry, material)
     }
 
     /**

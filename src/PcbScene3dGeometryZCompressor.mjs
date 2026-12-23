@@ -30,7 +30,8 @@ export class PcbScene3dGeometryZCompressor {
 
     /**
      * Rewrites one mesh's position buffer to a new center and thickness. What
-     * lies on the source center moves up with the outer face.
+     * lies on the source center moves up with the outer face. The normals of
+     * the mesh have to be computed anew afterwards.
      * @param {any | null} mesh Mesh with a position attribute.
      * @param {number} sourceCenterZ Original geometry center Z.
      * @param {number} targetCenterZ New geometry center Z.
@@ -52,6 +53,5 @@ export class PcbScene3dGeometryZCompressor {
                     : targetCenterZ - halfThickness
         }
         mesh.geometry.attributes.position.needsUpdate = true
-        mesh.geometry.computeVertexNormals?.()
     }
 }

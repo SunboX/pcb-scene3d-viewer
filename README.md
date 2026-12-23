@@ -47,6 +47,9 @@ second quarter-turn when the imported assembly envelope proves that its depth
 and height axes are already exchanged. See the
 [1.3.3 release notes](docs/release-notes-v1.3.3.md).
 
+Version 2.0.7 opens large boards many times faster and draws them with far fewer meshes. See the
+[2.0.7 release notes](docs/release-notes-v2.0.7.md).
+
 Version 2.0.6 draws texts below their anchor that are centered sideways only.
 See the [2.0.6 release notes](docs/release-notes-v2.0.6.md).
 
@@ -307,6 +310,7 @@ const controller = new PcbScene3dController(viewportNode, document)
 - [1.2.1 release notes](docs/release-notes-v1.2.1.md)
 - [1.2.0 release notes](docs/release-notes-v1.2.0.md)
 - [Model format](docs/model-format.md)
+- [Drawing large boards](docs/rendering.md)
 - [Testing](docs/testing.md)
 - [Library scope](spec/library-scope.md)
 

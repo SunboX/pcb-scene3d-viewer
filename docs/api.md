@@ -87,7 +87,7 @@ offset controls in the inspector. Edits are kept in memory for the mounted
 controller only and are forwarded to the runtime through
 `setComponentAdjustment()`.
 
-The optional `onProgress(row)` callback reports actual processed records during scene preparation, generated geometry, surface artwork and model placement. Measured operations provide `stage`, `completed` and `total`. External models can load concurrently with board geometry. Their progress carries `background: true` while the initial board is being built. The terminal `complete` event follows deferred work.
+The optional `onProgress(row)` callback reports actual processed records during scene preparation, generated geometry, surface artwork and model placement. Measured operations provide `stage`, `completed` and `total`. Models load beside everything else, and a worker builds the copper while the artwork loads. Rows of a stage that the view does not wait for yet carry `background: true`: they count for the whole progress, but do not name the current step. The terminal `complete` event follows deferred work.
 
 ## CircuitJSON Input
 
@@ -307,6 +307,10 @@ Methods:
   `scene3d:prepare` request and resolves the returned scene description.
 - `dispose()`: terminates the worker and rejects pending requests.
 
+The worker starts with the client, so a host can create the client before the
+view opens. A worker that fails while no request waits is replaced at the next
+request.
+
 The worker protocol is intentionally small:
 
 ```js
@@ -320,6 +324,20 @@ worker.postMessage({
 
 Workers respond with `scene3d:success` and `sceneDescription`, or
 `scene3d:error` and `message`.
+
+## Loading Ahead
+
+### `PcbScene3dPreloader.preload()`
+
+Loads the Three.js modules and starts the
+[worker that builds the board](generated-geometry-workers.md) before a view
+opens, so that the first picture does not wait for them. The next
+`PcbScene3dRuntime` uses both. Call it when a user is likely to open the view,
+for example while the page is idle. It resolves when the modules are there and
+rejects when they cannot be loaded; the view then tries again by itself.
+
+A `PcbScene3dController` with a `scenePrepClient` calls it as soon as it starts
+to prepare the scene, unless it has an own `createRuntime`.
 
 ## Assembly Geometry Export
 
@@ -515,7 +533,9 @@ The package also exports focused factories used by the runtime:
 
 These factories accept Three.js constructors and normalized scene-detail
 objects. They are exported for tests and advanced hosts, but most applications
-should use `PcbScene3dRuntime` or `PcbScene3dController`.
+should use `PcbScene3dRuntime` or `PcbScene3dController`. The runtime joins the
+meshes of the factories before it draws them, see
+[Drawing large boards](rendering.md).
 
 ### Copper occlusion geometry
 
@@ -526,7 +546,8 @@ coordinates, preserving sloped surfaces and vertical relief walls without
 recursive mesh subdivision. Sampled circular openings use tangent planes with
 at least 32 segments (or the source contour resolution when greater), preventing
 copper slivers inside the analytic circle. This keeps mesh growth tied to the
-opening boundaries rather than board dimensions or a subdivision depth.
+opening boundaries rather than board dimensions or a subdivision depth. Tracks,
+arcs, texts, and fill seams of the silkscreen are clipped in the same way.
 
 Repeated external-model package placement uses ownership indexes scoped to one
 repair invocation. Input scenes remain mutable: subsequent applications rebuild

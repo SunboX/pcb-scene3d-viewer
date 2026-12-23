@@ -5,9 +5,14 @@ export class PcbScene3dCutoutCircleDetector {
     static #DEFAULT_EPSILON = 0.001
     static #MAX_RELATIVE_ERROR = 0.025
     static #MIN_POINT_COUNT = 8
+    /** Edges of the coarsest circle, one with the fewest points. */
+    static #MAX_RELATIVE_EDGE = 2 * Math.sin(Math.PI / 8)
 
     /**
-     * Resolves circle metadata for sampled circular drill cutouts.
+     * Resolves circle metadata for sampled circular drill cutouts. The points
+     * have to lie all around the center: the corners of rounded rectangles and
+     * the ends of long tracks are about equally far from it too, but long
+     * straight edges connect them.
      * @param {{ x: number, y: number }[]} points
      * @param {number} [epsilon]
      * @returns {{ isCircular: true, centerX: number, centerY: number, radius: number } | null}
@@ -32,6 +37,7 @@ export class PcbScene3dCutoutCircleDetector {
         }
         const radius = radiusSum / points.length
         let maxError = -Infinity
+        let maxEdge = -Infinity
         for (let index = 0; index < points.length; index += 1) {
             if (!(index in points)) {
                 maxError = Math.max(maxError, undefined)
@@ -39,18 +45,28 @@ export class PcbScene3dCutoutCircleDetector {
             }
 
             const point = points[index]
+            const next = points[(index + 1) % points.length]
             const value = Math.hypot(point.x - center.x, point.y - center.y)
             maxError = Math.max(maxError, Math.abs(value - radius))
+            maxEdge = Math.max(
+                maxEdge,
+                Math.hypot(next?.x - point.x, next?.y - point.y)
+            )
         }
         const tolerance = Math.max(
             Number(epsilon || 0),
             radius * PcbScene3dCutoutCircleDetector.#MAX_RELATIVE_ERROR
         )
 
+        const longestEdge =
+            radius * PcbScene3dCutoutCircleDetector.#MAX_RELATIVE_EDGE +
+            tolerance * 2
+
         if (
             !Number.isFinite(radius) ||
             radius <= Number(epsilon || 0) ||
-            maxError > tolerance
+            maxError > tolerance ||
+            maxEdge > longestEdge
         ) {
             return null
         }

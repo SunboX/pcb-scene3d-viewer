@@ -15,10 +15,16 @@ export class PcbScene3dTrueTypeTextFactory {
     static #DEFAULT_TRUETYPE_EM_SCALE = 0.895
     static #MIN_CANVAS_PADDING = 2
     static #TEXTURE_PADDING_RATIO = 0.14
-    static #loadedFontKeys = new Set()
+    /**
+     * Loads of embedded fonts that were started, by font.
+     * @type {Map<string, Promise<void>>}
+     */
+    static #fontLoads = new Map()
 
     /**
-     * Loads embedded Altium font payloads into the browser font set.
+     * Loads embedded Altium font payloads into the browser font set. Each font
+     * loads once, and every caller waits until all of its fonts are there:
+     * letters are painted only once.
      * @param {{ name?: string, style?: string, format?: string, mimeType?: string, payloadBase64?: string, metrics?: { weightClass?: number } }[]} embeddedFonts
      * @returns {Promise<void>}
      */
@@ -30,16 +36,13 @@ export class PcbScene3dTrueTypeTextFactory {
             return
         }
 
-        const pendingLoads = (Array.isArray(embeddedFonts) ? embeddedFonts : [])
-            .filter((font) => font?.name && font?.payloadBase64)
-            .filter((font) =>
-                PcbScene3dTrueTypeTextFactory.#markFontForLoading(font)
-            )
-            .map((font) =>
-                PcbScene3dTrueTypeTextFactory.#loadEmbeddedFont(font)
-            )
+        const fonts = (
+            Array.isArray(embeddedFonts) ? embeddedFonts : []
+        ).filter((font) => font?.name && font?.payloadBase64)
 
-        await Promise.all(pendingLoads.map((load) => load.catch(() => null)))
+        await Promise.all(
+            fonts.map((font) => PcbScene3dTrueTypeTextFactory.#fontLoad(font))
+        )
     }
 
     /**
@@ -362,24 +365,29 @@ export class PcbScene3dTrueTypeTextFactory {
     }
 
     /**
-     * Marks a font as loaded or pending so repeated renders do not re-register it.
+     * Returns the only load of a font, which later callers share. Texts in a
+     * font that cannot be loaded use another one.
      * @param {{ name?: string, style?: string, payloadBase64?: string, metrics?: { weightClass?: number } }} font
-     * @returns {boolean}
+     * @returns {Promise<void>}
      */
-    static #markFontForLoading(font) {
+    static #fontLoad(font) {
         const key = [
             PcbScene3dTrueTypeTextFactory.#cleanFontFamily(font?.name),
             PcbScene3dTrueTypeTextFactory.#fontStyleForFont(font),
             PcbScene3dTrueTypeTextFactory.#fontWeightForFont(font),
             String(font?.payloadBase64 || '').length
         ].join('\0')
+        const loads = PcbScene3dTrueTypeTextFactory.#fontLoads
 
-        if (PcbScene3dTrueTypeTextFactory.#loadedFontKeys.has(key)) {
-            return false
+        if (!loads.has(key)) {
+            loads.set(
+                key,
+                PcbScene3dTrueTypeTextFactory.#loadEmbeddedFont(font).catch(
+                    () => {}
+                )
+            )
         }
-
-        PcbScene3dTrueTypeTextFactory.#loadedFontKeys.add(key)
-        return true
+        return loads.get(key)
     }
 
     /**
@@ -887,7 +895,10 @@ export class PcbScene3dTrueTypeTextFactory {
             depthWrite: false,
             toneMapped: isLit,
             fog: isLit,
-            side: THREE.DoubleSide
+            side: THREE.DoubleSide,
+            // Back and front of a flat plate never show at the same time, so
+            // the renderer need not draw it once for each.
+            forceSinglePass: true
         }
 
         if (Material === THREE.MeshStandardMaterial) {

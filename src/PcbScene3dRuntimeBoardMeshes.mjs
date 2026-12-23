@@ -204,7 +204,7 @@ export class PcbScene3dRuntimeBoardMeshes {
      * @returns {any}
      */
     static #buildBoardOutline(THREE, sceneDescription, normalizeDetailPoint) {
-        const shape = PcbScene3dBoardShapeFactory.buildShape(
+        const shape = PcbScene3dBoardShapeFactory.buildOutlineShape(
             THREE,
             sceneDescription.board,
             sceneDescription.detail,

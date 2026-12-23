@@ -2,6 +2,7 @@ import { PcbScene3dBoardSolderMaskFactory } from './PcbScene3dBoardSolderMaskFac
 import { PcbScene3dCopperDetailGroupBuilder } from './PcbScene3dCopperDetailGroupBuilder.mjs'
 import { PcbScene3dDetailCoordinateNormalizer } from './PcbScene3dDetailCoordinateNormalizer.mjs'
 import { PcbScene3dDrillVoidFactory } from './PcbScene3dDrillVoidFactory.mjs'
+import { PcbScene3dMeshInstancer } from './PcbScene3dMeshInstancer.mjs'
 import { PcbScene3dRuntimeBoardMeshes } from './PcbScene3dRuntimeBoardMeshes.mjs'
 
 /** Runs the same exact generated-geometry factories on workers or the caller. */
@@ -18,12 +19,15 @@ export class PcbScene3dGeneratedGeometryBuilder {
             PcbScene3dDetailCoordinateNormalizer.create(sceneDescription)
         const board = sceneDescription.board
         if (kind === 'copper') {
-            return PcbScene3dCopperDetailGroupBuilder.build(
+            return PcbScene3dMeshInstancer.combine(
                 THREE,
-                sceneDescription,
-                board.thicknessMil / 2 + 0.05,
-                normalizePoint,
-                onProgress
+                PcbScene3dCopperDetailGroupBuilder.build(
+                    THREE,
+                    sceneDescription,
+                    board.thicknessMil / 2 + 0.05,
+                    normalizePoint,
+                    onProgress
+                )
             )
         }
         if (kind !== 'board')
@@ -44,21 +48,24 @@ export class PcbScene3dGeneratedGeometryBuilder {
             )
         )
         group.add(
-            PcbScene3dDrillVoidFactory.buildGroup(
+            PcbScene3dMeshInstancer.combine(
                 THREE,
-                sceneDescription.detail,
-                board.thicknessMil / 2,
-                -board.thicknessMil / 2,
-                normalizePoint,
-                {
-                    enabled: true,
-                    onProgress,
-                    board,
-                    hasBoardAssemblyModel: Boolean(
-                        sceneDescription.boardAssemblyModel
-                    ),
-                    sourceFormat: sceneDescription.sourceFormat
-                }
+                PcbScene3dDrillVoidFactory.buildGroup(
+                    THREE,
+                    sceneDescription.detail,
+                    board.thicknessMil / 2,
+                    -board.thicknessMil / 2,
+                    normalizePoint,
+                    {
+                        enabled: true,
+                        onProgress,
+                        board,
+                        hasBoardAssemblyModel: Boolean(
+                            sceneDescription.boardAssemblyModel
+                        ),
+                        sourceFormat: sceneDescription.sourceFormat
+                    }
+                )
             )
         )
         group.add(
@@ -72,14 +79,23 @@ export class PcbScene3dGeneratedGeometryBuilder {
     }
 
     /**
-     * Keeps component model payloads outside geometry-worker messages.
+     * Keeps component model payloads outside geometry-worker messages, and all
+     * artwork except for the silkscreen fills, which hide the copper below.
      * @param {object} sceneDescription Normalized scene description.
      * @returns {object}
      */
     static workerInput(sceneDescription) {
+        const { silkscreen, paste, embeddedFonts, ...detail } =
+            sceneDescription.detail || {}
         return {
             board: sceneDescription.board,
-            detail: sceneDescription.detail,
+            detail: {
+                ...detail,
+                silkscreen: {
+                    top: { fills: silkscreen?.top?.fills },
+                    bottom: { fills: silkscreen?.bottom?.fills }
+                }
+            },
             texts: sceneDescription.texts,
             sourceFormat: sceneDescription.sourceFormat,
             coordinateSystem: sceneDescription.coordinateSystem,

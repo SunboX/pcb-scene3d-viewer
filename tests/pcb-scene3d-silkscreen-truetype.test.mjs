@@ -894,6 +894,35 @@ test('PcbScene3dTrueTypeTextFactory loads embedded Altium fonts before canvas re
     assert.equal(addedFaces[0], constructedFaces[0])
 })
 
+test('texts wait for a font that another part of the view already loads', async (t) => {
+    const { document, FontFace } = globalThis
+    t.after(() => Object.assign(globalThis, { document, FontFace }))
+    const faces = []
+    let deliver = () => {}
+    const delivered = new Promise((resolve) => (deliver = resolve))
+    globalThis.FontFace = class {
+        /** @returns {Promise<object>} */
+        async load() {
+            await delivered
+            return this
+        }
+    }
+    globalThis.document = { fonts: { add: (face) => faces.push(face) } }
+    const fonts = [{ name: 'Shared Sans', payloadBase64: 'AAAA' }]
+
+    // Copper and silkscreen of a view load side by side.
+    const seen = [1, 2].map(async () => {
+        await PcbScene3dTrueTypeTextFactory.prepareEmbeddedFonts(fonts)
+        return faces.length
+    })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    deliver()
+
+    assert.deepEqual(await Promise.all(seen), [1, 1])
+    await PcbScene3dTrueTypeTextFactory.prepareEmbeddedFonts(fonts)
+    assert.equal(faces.length, 1)
+})
+
 test('PcbScene3dSilkscreenFactory skips inverted TrueType duplicates when native knockouts exist', () => {
     withFakeCanvas(() => {
         const group = PcbScene3dSilkscreenFactory.buildGroup(

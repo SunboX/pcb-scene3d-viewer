@@ -269,6 +269,7 @@ export class PcbScene3dExternalModels {
             stepLoader,
             modelLoaderOptions
         )
+        if (modelGroup?.userData) modelGroup.userData.scene3dModel = true
         cachedModelGroups.set(identity, modelGroup)
 
         return modelGroup

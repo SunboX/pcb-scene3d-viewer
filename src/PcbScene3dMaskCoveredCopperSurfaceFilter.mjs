@@ -27,7 +27,8 @@ export class PcbScene3dMaskCoveredCopperSurfaceFilter {
     }
 
     /**
-     * Keeps only triangles that are visible above the solder mask.
+     * Keeps only triangles that are visible above the solder mask. The normals
+     * of the mesh have to be computed anew afterwards.
      * @param {any | null} mesh Copper relief mesh.
      * @param {{ keepSideWalls?: boolean }} options Filter options.
      * @returns {void}
@@ -42,38 +43,37 @@ export class PcbScene3dMaskCoveredCopperSurfaceFilter {
 
         const zBounds =
             PcbScene3dMaskCoveredCopperSurfaceFilter.#zBounds(source)
-        const filtered = []
+        let length = 0
         for (let index = 0; index + 8 < source.length; index += 9) {
             if (
-                PcbScene3dMaskCoveredCopperSurfaceFilter.#keepsTriangle(
+                !PcbScene3dMaskCoveredCopperSurfaceFilter.#keepsTriangle(
                     source,
                     index,
                     zBounds,
                     options
                 )
             ) {
-                for (let offset = 0; offset < 9; offset += 1) {
-                    filtered.push(source[index + offset])
-                }
+                continue
             }
+            if (length < index) source.copyWithin(length, index, index + 9)
+            length += 9
         }
 
-        if (!filtered.length || filtered.length === source.length) {
+        if (!length || length === source.length) {
             return
         }
 
         geometry.setAttribute(
             'position',
             new position.constructor(
-                filtered,
+                ArrayBuffer.isView(source)
+                    ? source.subarray(0, length)
+                    : source.slice(0, length),
                 position.itemSize,
                 position.normalized
             )
         )
         geometry.deleteAttribute?.('normal')
-        geometry.computeVertexNormals?.()
-        geometry.computeBoundingBox?.()
-        geometry.computeBoundingSphere?.()
     }
 
     /**

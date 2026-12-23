@@ -1,6 +1,7 @@
 import { PcbScene3dStrokeFont } from './PcbScene3dStrokeFont.mjs'
-import { PcbScene3dCutoutGeometryFilter } from './PcbScene3dCutoutGeometryFilter.mjs'
-import { PcbScene3dStrokeGeometryBuilder } from './PcbScene3dStrokeGeometryBuilder.mjs'
+import { PcbScene3dFlatNormals } from './PcbScene3dFlatNormals.mjs'
+import { PcbScene3dPrismCutter } from './PcbScene3dPrismCutter.mjs'
+import { PcbScene3dStrokeBuilder } from './PcbScene3dStrokeBuilder.mjs'
 import { PcbScene3dStrokeCutoutBuilder } from './PcbScene3dStrokeCutoutBuilder.mjs'
 import { PcbScene3dTrueTypeTextFactory } from './PcbScene3dTrueTypeTextFactory.mjs'
 
@@ -89,12 +90,12 @@ export class PcbScene3dCopperTextFactory {
      * @param {any[]} texts
      * @param {number} z
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
-     * @param {{ side?: 'top' | 'bottom', mirrorY?: boolean, materialColor?: number, materialProperties?: { materialKind?: 'basic' | 'standard', roughness?: number, metalness?: number, transparent?: boolean, opacity?: number, toneMapped?: boolean, fog?: boolean }, filterSide?: boolean, glyphYUp?: boolean, drillCutouts?: { x: number, y: number }[][], preparedPolygonCache?: Map, preparedCutoutCache?: WeakMap }} [options]
+     * @param {{ side?: 'top' | 'bottom', mirrorY?: boolean, materialColor?: number, materialProperties?: { materialKind?: 'basic' | 'standard', roughness?: number, metalness?: number, transparent?: boolean, opacity?: number, toneMapped?: boolean, fog?: boolean }, filterSide?: boolean, glyphYUp?: boolean, drillCutouts?: { x: number, y: number }[][], cutter?: PcbScene3dPrismCutter }} [options] `cutter` was prepared for the drill cutouts.
      * @returns {any}
      */
     static buildGroup(THREE, texts, z, normalizeBoardPoint, options = {}) {
         const group = new THREE.Group()
-        const positions = []
+        const strokes = new PcbScene3dStrokeBuilder({ topZ: z })
         const side = PcbScene3dCopperTextFactory.#normalizeSide(options?.side)
         const mirrorY = Boolean(options?.mirrorY)
         const glyphYUp = Boolean(options?.glyphYUp)
@@ -107,134 +108,76 @@ export class PcbScene3dCopperTextFactory {
                     : true
             )
             .forEach((text) => {
-                PcbScene3dCopperTextFactory.#appendTextTriangles(
-                    positions,
+                PcbScene3dCopperTextFactory.#addTextLines(
+                    strokes,
                     text,
-                    z,
                     normalizeBoardPoint,
                     mirrorY,
                     glyphYUp
                 )
             })
 
-        if (!positions.length) {
+        const cutter =
+            options?.cutter || new PcbScene3dPrismCutter(options?.drillCutouts)
+        const remaining = cutter.remaining(strokes.build())
+        if (!remaining.length) {
             return group
         }
 
         const geometry = new THREE.BufferGeometry()
         geometry.setAttribute(
             'position',
-            new THREE.Float32BufferAttribute(positions, 3)
+            new THREE.Float32BufferAttribute(remaining, 3)
         )
-        geometry.computeVertexNormals?.()
-        const filteredGeometry =
-            PcbScene3dCopperTextFactory.#filterDrillCutouts(
-                THREE,
-                geometry,
-                options?.drillCutouts,
-                options
-            )
-
-        if (
-            !PcbScene3dCopperTextFactory.#hasGeometryPositions(filteredGeometry)
-        ) {
-            return group
+        const material = PcbScene3dCopperTextFactory.#buildMaterial(
+            THREE,
+            PcbScene3dCopperTextFactory.#resolveMaterialColor(
+                options?.materialColor
+            ),
+            options?.materialProperties
+        )
+        if (!material.isMeshBasicMaterial) {
+            PcbScene3dFlatNormals.compute(THREE, geometry)
         }
-
-        const mesh = new THREE.Mesh(
-            filteredGeometry,
-            PcbScene3dCopperTextFactory.#buildMaterial(
-                THREE,
-                PcbScene3dCopperTextFactory.#resolveMaterialColor(
-                    options?.materialColor
-                ),
-                options?.materialProperties
-            )
-        )
+        const mesh = new THREE.Mesh(geometry, material)
         mesh.name = 'copper-text'
         group.add(mesh)
         return group
     }
 
     /**
-     * Removes text stroke triangles that overlap drill cutouts.
-     * @param {any} THREE
-     * @param {any} geometry
-     * @param {{ x: number, y: number }[][] | undefined} drillCutouts
-     * @param {{ preparedPolygonCache?: Map, preparedCutoutCache?: WeakMap }} options Build-scoped cutout caches.
-     * @returns {any}
-     */
-    static #filterDrillCutouts(THREE, geometry, drillCutouts, options) {
-        return Array.isArray(drillCutouts) && drillCutouts.length
-            ? PcbScene3dCutoutGeometryFilter.filter(
-                  THREE,
-                  geometry,
-                  drillCutouts,
-                  {
-                      preparedPolygonCache: options?.preparedPolygonCache,
-                      preparedCutoutCache: options?.preparedCutoutCache
-                  }
-              )
-            : geometry
-    }
-
-    /**
-     * Returns true when a geometry still has triangle positions.
-     * @param {any} geometry
-     * @returns {boolean}
-     */
-    static #hasGeometryPositions(geometry) {
-        const position =
-            geometry?.getAttribute?.('position') ??
-            geometry?.attributes?.get?.('position')
-
-        return Boolean(position?.count || position?.array?.length)
-    }
-
-    /**
-     * Appends all widened stroke segments for one text primitive.
-     * @param {number[]} positions
+     * Adds the lines of all letters of one text primitive.
+     * @param {PcbScene3dStrokeBuilder} strokes
      * @param {object} text
-     * @param {number} z
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
      * @param {boolean} mirrorY
      * @param {boolean} glyphYUp
      * @returns {void}
      */
-    static #appendTextTriangles(
-        positions,
+    static #addTextLines(
+        strokes,
         text,
-        z,
         normalizeBoardPoint,
         mirrorY,
         glyphYUp
     ) {
         const width = PcbScene3dCopperTextFactory.#textStrokeWidth(text)
 
-        PcbScene3dCopperTextFactory.#textStrokes(text, glyphYUp).forEach(
-            (stroke) => {
-                for (let index = 1; index < stroke.length; index += 1) {
-                    const start = PcbScene3dCopperTextFactory.#normalizePoint(
+        for (const stroke of PcbScene3dCopperTextFactory.#textStrokes(
+            text,
+            glyphYUp
+        )) {
+            strokes.addLine(
+                stroke.map((point) =>
+                    PcbScene3dCopperTextFactory.#normalizePoint(
                         normalizeBoardPoint,
-                        stroke[index - 1],
+                        point,
                         mirrorY
                     )
-                    const end = PcbScene3dCopperTextFactory.#normalizePoint(
-                        normalizeBoardPoint,
-                        stroke[index],
-                        mirrorY
-                    )
-
-                    PcbScene3dCopperTextFactory.#appendTrackTriangles(
-                        positions,
-                        start,
-                        end,
-                        width,
-                        z
-                    )
-                }
-            }
-        )
+                ),
+                width
+            )
+        }
     }
 
     /**
@@ -638,26 +581,6 @@ export class PcbScene3dCopperTextFactory {
             x: normalizedPoint.x,
             y: mirrorY ? -normalizedPoint.y : normalizedPoint.y
         }
-    }
-
-    /**
-     * Appends one widened stroke segment as two triangles.
-     * @param {number[]} positions
-     * @param {{ x: number, y: number }} start
-     * @param {{ x: number, y: number }} end
-     * @param {number} width
-     * @param {number} z
-     * @returns {void}
-     */
-    static #appendTrackTriangles(positions, start, end, width, z) {
-        PcbScene3dStrokeGeometryBuilder.appendTrack(
-            positions,
-            start,
-            end,
-            width,
-            z,
-            { minWidth: 1 }
-        )
     }
 
     /**

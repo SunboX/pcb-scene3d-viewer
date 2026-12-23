@@ -164,6 +164,8 @@ export class PcbScene3dSelectionStyler {
                 material.color,
                 highlighted ? highlightColor : baseState.colorHex
             )
+            // Colors of the vertices would tint the highlight.
+            material.vertexColors = !highlighted && baseState.vertexColors
             material.needsUpdate = true
         }
     }
@@ -171,7 +173,7 @@ export class PcbScene3dSelectionStyler {
     /**
      * Stores the original material state the first time a material is seen.
      * @param {any} material
-     * @returns {{ colorHex: number | null, emissiveHex: number | null, emissiveIntensity: number }}
+     * @returns {{ colorHex: number | null, emissiveHex: number | null, emissiveIntensity: number, vertexColors: boolean }}
      */
     static #ensureMaterialBaseState(material) {
         if (!material.userData) {
@@ -184,7 +186,8 @@ export class PcbScene3dSelectionStyler {
                 emissiveHex: PcbScene3dSelectionStyler.#readColor(
                     material.emissive
                 ),
-                emissiveIntensity: Number(material.emissiveIntensity || 0)
+                emissiveIntensity: Number(material.emissiveIntensity || 0),
+                vertexColors: Boolean(material.vertexColors)
             }
         }
 

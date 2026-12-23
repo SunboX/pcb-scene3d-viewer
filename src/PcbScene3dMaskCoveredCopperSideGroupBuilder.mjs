@@ -1,3 +1,4 @@
+import { PcbScene3dFlatNormals } from './PcbScene3dFlatNormals.mjs'
 import { PcbScene3dGeometryZCompressor } from './PcbScene3dGeometryZCompressor.mjs'
 import { PcbScene3dMaskCoveredCopperMaterial } from './PcbScene3dMaskCoveredCopperMaterial.mjs'
 import { PcbScene3dMaskCoveredCopperSurfaceFilter } from './PcbScene3dMaskCoveredCopperSurfaceFilter.mjs'
@@ -34,6 +35,7 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
         const group = new THREE.Group()
 
         PcbScene3dMaskCoveredCopperSideGroupBuilder.#addCompressedMesh(
+            THREE,
             group,
             trackMesh,
             'mask-covered-copper-tracks',
@@ -55,6 +57,7 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
             }
         )
         PcbScene3dMaskCoveredCopperSideGroupBuilder.#addCompressedMesh(
+            THREE,
             group,
             arcMesh,
             'mask-covered-copper-arcs',
@@ -76,6 +79,7 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
             }
         )
         PcbScene3dMaskCoveredCopperSideGroupBuilder.#addCompressedMesh(
+            THREE,
             group,
             fillMesh,
             'mask-covered-copper-fills',
@@ -90,6 +94,7 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
             }
         )
         PcbScene3dMaskCoveredCopperSideGroupBuilder.#addCompressedMesh(
+            THREE,
             group,
             textMesh,
             'mask-covered-copper-text',
@@ -131,6 +136,7 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
 
     /**
      * Compresses one mesh into mask relief space before adding it to a group.
+     * @param {any} THREE Three.js namespace.
      * @param {any} group Parent group.
      * @param {any | null} mesh Mesh to add.
      * @param {string} name Scene object name.
@@ -138,7 +144,7 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
      * @param {{ centerOffsetMil?: number, thicknessMil?: number, keepSideWalls?: boolean, copperBlend?: number, renderOrder?: number }} [options] Presentation options.
      * @returns {void}
      */
-    static #addCompressedMesh(group, mesh, name, z, options = {}) {
+    static #addCompressedMesh(THREE, group, mesh, name, z, options = {}) {
         if (!mesh) {
             return
         }
@@ -151,6 +157,7 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
         } else {
             PcbScene3dMaskCoveredCopperSurfaceFilter.keepOuterSurface(mesh)
         }
+        PcbScene3dFlatNormals.compute(THREE, mesh.geometry)
         mesh.name = name
         mesh.renderOrder = Number(options.renderOrder || 0)
         PcbScene3dMaskCoveredCopperSideGroupBuilder.#applyCopperTint(

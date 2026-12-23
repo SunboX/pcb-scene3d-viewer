@@ -1,3 +1,5 @@
+import { PcbScene3dPolygonOverlap } from './PcbScene3dPolygonOverlap.mjs'
+
 /**
  * Merges overlapping shape holes before triangulation.
  */
@@ -19,13 +21,14 @@ export class PcbScene3dShapeHoleMerger {
         }
 
         const parents = validHoles.map((_hole, index) => index)
+        const findNeighbors = PcbScene3dPolygonOverlap.createNeighborFinder(
+            validHoles,
+            PcbScene3dShapeHoleMerger.#GEOMETRY_EPSILON
+        )
         for (let index = 0; index < validHoles.length; index += 1) {
-            for (
-                let otherIndex = index + 1;
-                otherIndex < validHoles.length;
-                otherIndex += 1
-            ) {
+            for (const otherIndex of findNeighbors(index)) {
                 if (
+                    otherIndex > index &&
                     PcbScene3dShapeHoleMerger.#polygonsOverlap(
                         validHoles[index],
                         validHoles[otherIndex]
@@ -103,21 +106,12 @@ export class PcbScene3dShapeHoleMerger {
     }
 
     /**
-     * Returns true when two polygons overlap or touch.
+     * Returns true when two polygons with overlapping bounds overlap or touch.
      * @param {{ x: number, y: number }[]} first First polygon.
      * @param {{ x: number, y: number }[]} second Second polygon.
      * @returns {boolean}
      */
     static #polygonsOverlap(first, second) {
-        if (
-            !PcbScene3dShapeHoleMerger.#boundsOverlap(
-                PcbScene3dShapeHoleMerger.#bounds(first),
-                PcbScene3dShapeHoleMerger.#bounds(second)
-            )
-        ) {
-            return false
-        }
-
         return (
             first.some((point) =>
                 PcbScene3dShapeHoleMerger.#isPointInsideOrOnPolygon(
@@ -237,47 +231,6 @@ export class PcbScene3dShapeHoleMerger {
         const number = Number(value)
 
         return Number.isFinite(number) ? Number(number.toFixed(6)) : number
-    }
-
-    /**
-     * Builds an axis-aligned polygon bounds box.
-     * @param {{ x: number, y: number }[]} polygon Source polygon.
-     * @returns {{ minX: number, maxX: number, minY: number, maxY: number }}
-     */
-    static #bounds(polygon) {
-        return polygon.reduce(
-            (bounds, point) => ({
-                minX: Math.min(bounds.minX, point.x),
-                maxX: Math.max(bounds.maxX, point.x),
-                minY: Math.min(bounds.minY, point.y),
-                maxY: Math.max(bounds.maxY, point.y)
-            }),
-            {
-                minX: Infinity,
-                maxX: -Infinity,
-                minY: Infinity,
-                maxY: -Infinity
-            }
-        )
-    }
-
-    /**
-     * Returns true when two bounds boxes touch or overlap.
-     * @param {{ minX: number, maxX: number, minY: number, maxY: number }} first First bounds.
-     * @param {{ minX: number, maxX: number, minY: number, maxY: number }} second Second bounds.
-     * @returns {boolean}
-     */
-    static #boundsOverlap(first, second) {
-        return (
-            first.minX <=
-                second.maxX + PcbScene3dShapeHoleMerger.#GEOMETRY_EPSILON &&
-            first.maxX + PcbScene3dShapeHoleMerger.#GEOMETRY_EPSILON >=
-                second.minX &&
-            first.minY <=
-                second.maxY + PcbScene3dShapeHoleMerger.#GEOMETRY_EPSILON &&
-            first.maxY + PcbScene3dShapeHoleMerger.#GEOMETRY_EPSILON >=
-                second.minY
-        )
     }
 
     /**

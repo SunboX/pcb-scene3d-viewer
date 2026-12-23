@@ -19,7 +19,7 @@ export class PcbScene3dCopperFillMeshBuilder {
      * @param {boolean} mirrorY Whether to mirror underside Y coordinates.
      * @param {any} material Copper material.
      * @param {{ x: number, y: number }[][]} [cutouts] Optional normalized overlay cutouts.
-     * @param {{ surfaceOnly?: boolean, clipContainedFillOverlaps?: boolean, loopSets?: { outer: number[][], holes: number[][][], bounds: object }[], coverageContext?: object }} [options] Optional mesh options.
+     * @param {{ surfaceOnly?: boolean, clipContainedFillOverlaps?: boolean, loopSets?: { outer: number[][], holes: number[][][], bounds: object }[], coverageContext?: object, cutter?: import('./PcbScene3dPrismCutter.mjs').PcbScene3dPrismCutter }} [options] Optional mesh options. `cutter` was prepared for the cutouts.
      * @returns {any | null}
      */
     static build(
@@ -82,7 +82,8 @@ export class PcbScene3dCopperFillMeshBuilder {
         const clippedGeometry = PcbScene3dCopperFillMeshBuilder.#clipGeometry(
             THREE,
             geometry,
-            cutouts
+            cutouts,
+            options?.cutter
         )
         if (!clippedGeometry) {
             return null
@@ -98,15 +99,21 @@ export class PcbScene3dCopperFillMeshBuilder {
      * @param {any} THREE Three.js namespace.
      * @param {any} geometry Source fill geometry.
      * @param {{ x: number, y: number }[][]} cutouts Normalized overlay cutouts.
+     * @param {import('./PcbScene3dPrismCutter.mjs').PcbScene3dPrismCutter} [cutter] Cutter that was prepared for the cutouts.
      * @returns {any | null}
      */
-    static #clipGeometry(THREE, geometry, cutouts) {
+    static #clipGeometry(THREE, geometry, cutouts, cutter) {
         if (!Array.isArray(cutouts) || !cutouts.length) {
             geometry.computeVertexNormals?.()
             return geometry
         }
 
-        return PcbScene3dCopperOcclusionClipper.filter(THREE, geometry, cutouts)
+        return PcbScene3dCopperOcclusionClipper.filter(
+            THREE,
+            geometry,
+            cutouts,
+            cutter
+        )
     }
 
     /**

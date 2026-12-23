@@ -33,6 +33,7 @@ export class PcbScene3dWorkerClient {
      */
     prepareScene(documentModel, sessionAssets = [], onProgress) {
         return new Promise((resolve, reject) => {
+            this.#ensureWorker()
             if (!this.#worker) {
                 reject(new Error('3D scene worker is unavailable.'))
                 return
@@ -75,7 +76,7 @@ export class PcbScene3dWorkerClient {
     }
 
     /**
-     * Creates the backing worker and event listeners once.
+     * Creates the backing worker and event listeners when there is none.
      * @returns {void}
      */
     #ensureWorker() {
@@ -83,18 +84,37 @@ export class PcbScene3dWorkerClient {
             return
         }
 
-        this.#worker = this.#createWorker()
-        this.#worker.addEventListener('message', (event) => {
+        const worker = this.#createWorker()
+        this.#worker = worker
+        worker.addEventListener('message', (event) => {
             this.#handleWorkerMessage(event?.data || {})
         })
-        this.#worker.addEventListener('error', (event) => {
-            this.#rejectAllPending(
-                new Error(
-                    '3D scene worker failed: ' +
-                        String(event?.message || 'Unknown error.')
-                )
-            )
+        worker.addEventListener('error', (event) => {
+            this.#handleWorkerFailure(worker, event)
         })
+    }
+
+    /**
+     * Tells the waiting requests about a failure. A worker that fails while
+     * nobody waits did not start, and a request to it would never be
+     * answered, so the next request gets a new one.
+     * @param {Worker} worker Worker that failed.
+     * @param {{ message?: string }} event Error event.
+     * @returns {void}
+     */
+    #handleWorkerFailure(worker, event) {
+        if (this.#worker !== worker) return
+        if (!this.#pendingRequests.size) {
+            worker.terminate()
+            this.#worker = null
+            return
+        }
+        this.#rejectAllPending(
+            new Error(
+                '3D scene worker failed: ' +
+                    String(event?.message || 'Unknown error.')
+            )
+        )
     }
 
     /**

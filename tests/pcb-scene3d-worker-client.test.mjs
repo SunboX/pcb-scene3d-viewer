@@ -67,6 +67,16 @@ class FakeWorker {
             listener({ data })
         )
     }
+
+    /**
+     * @param {string} message
+     * @returns {void}
+     */
+    emitError(message) {
+        ;[...(this.#listeners.get('error') || [])].forEach((listener) =>
+            listener({ message })
+        )
+    }
 }
 
 /**
@@ -132,5 +142,44 @@ test('PcbScene3dWorkerClient recovers after a synchronous post failure', async (
         sceneDescription: { components: [] }
     })
     assert.deepEqual(await next, { components: [] })
+    client.dispose()
+})
+
+test('PcbScene3dWorkerClient replaces a worker that failed before its first scene', async () => {
+    const workers = []
+    const client = new PcbScene3dWorkerClient(() => {
+        workers.push(new FakeWorker())
+        return workers.at(-1)
+    })
+
+    // The scripts did not arrive, so this worker would never answer.
+    workers[0].emitError('load failed')
+    assert.equal(workers[0].terminated, true)
+
+    const scene = client.prepareScene({}, [])
+    assert.equal(workers.length, 2)
+    workers[1].emitMessage({
+        type: 'scene3d:success',
+        requestId: workers[1].postedMessages[0].requestId,
+        sceneDescription: { components: [] }
+    })
+    assert.deepEqual(await scene, { components: [] })
+
+    client.dispose()
+    await assert.rejects(client.prepareScene({}, []), /unavailable/)
+    assert.equal(workers.length, 2)
+})
+
+test('PcbScene3dWorkerClient tells waiting scenes that their worker failed', async () => {
+    const workers = []
+    const client = new PcbScene3dWorkerClient(() => {
+        workers.push(new FakeWorker())
+        return workers.at(-1)
+    })
+    const scene = client.prepareScene({}, [])
+
+    workers[0].emitError('load failed')
+
+    await assert.rejects(scene, /3D scene worker failed: load failed/)
     client.dispose()
 })

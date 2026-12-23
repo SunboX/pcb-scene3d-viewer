@@ -1,3 +1,4 @@
+import { PcbScene3dContourIndex } from './PcbScene3dContourIndex.mjs'
 import { PcbScene3dCutoutCircleDetector } from './PcbScene3dCutoutCircleDetector.mjs'
 
 /**
@@ -7,7 +8,6 @@ export class PcbScene3dBoardEdgeCutoutBuilder {
     static #OUTER_SAMPLE_POINTS = 160
     static #EDGE_CUTOUT_SAMPLE_POINTS = 72
     static #GEOMETRY_EPSILON = 0.001
-    static #CONTOUR_CACHE = new WeakMap()
 
     /**
      * Resolves sampled points from one shape outline.
@@ -118,115 +118,14 @@ export class PcbScene3dBoardEdgeCutoutBuilder {
                       hole,
                       PcbScene3dBoardEdgeCutoutBuilder.#GEOMETRY_EPSILON
                   )
-        if (circularHole) {
-            return PcbScene3dBoardEdgeCutoutBuilder.#isCircularHoleInsideContour(
-                circularHole,
-                contour
-            )
-        }
-
-        return hole.every((point) =>
-            PcbScene3dBoardEdgeCutoutBuilder.#isPointStrictlyInsidePolygon(
-                point,
-                contour
-            )
-        )
-    }
-
-    /**
-     * Returns true when a circular hole lies fully inside a contour.
-     * @param {{ centerX: number, centerY: number, radius: number }} hole
-     * @param {{ x: number, y: number }[]} contour
-     * @returns {boolean}
-     */
-    static #isCircularHoleInsideContour(hole, contour) {
-        const center = { x: hole.centerX, y: hole.centerY }
-        if (
-            !PcbScene3dBoardEdgeCutoutBuilder.#isPointStrictlyInsidePolygon(
-                center,
-                contour
-            )
-        ) {
-            return false
-        }
-
-        const preparedContour =
-            PcbScene3dBoardEdgeCutoutBuilder.#resolvePreparedContour(contour)
-        const radius =
-            Number(hole.radius || 0) +
-            PcbScene3dBoardEdgeCutoutBuilder.#GEOMETRY_EPSILON
-        const radiusSquared = radius * radius
-
-        return preparedContour.segments.every(
-            (segment) =>
-                PcbScene3dBoardEdgeCutoutBuilder.#distanceSquaredToSegment(
-                    center,
-                    segment
-                ) > radiusSquared
-        )
-    }
-
-    /**
-     * Resolves cached contour segment metadata.
-     * @param {{ x: number, y: number }[]} contour
-     * @returns {{ segments: { start: { x: number, y: number }, dx: number, dy: number, lengthSquared: number }[] }}
-     */
-    static #resolvePreparedContour(contour) {
-        const cached =
-            PcbScene3dBoardEdgeCutoutBuilder.#CONTOUR_CACHE.get(contour)
-        if (cached) {
-            return cached
-        }
-
-        const prepared = {
-            segments: contour.map((start, index) => {
-                const end = contour[(index + 1) % contour.length]
-                const dx = end.x - start.x
-                const dy = end.y - start.y
-
-                return {
-                    start,
-                    dx,
-                    dy,
-                    lengthSquared: dx * dx + dy * dy
-                }
-            })
-        }
-        PcbScene3dBoardEdgeCutoutBuilder.#CONTOUR_CACHE.set(contour, prepared)
-        return prepared
-    }
-
-    /**
-     * Resolves squared distance from a point to a segment.
-     * @param {{ x: number, y: number }} point
-     * @param {{ start: { x: number, y: number }, dx: number, dy: number, lengthSquared: number }} segment
-     * @returns {number}
-     */
-    static #distanceSquaredToSegment(point, segment) {
-        if (
-            segment.lengthSquared <=
-            PcbScene3dBoardEdgeCutoutBuilder.#GEOMETRY_EPSILON
-        ) {
-            const dx = point.x - segment.start.x
-            const dy = point.y - segment.start.y
-            return dx * dx + dy * dy
-        }
-
-        const t = Math.max(
-            0,
-            Math.min(
-                1,
-                ((point.x - segment.start.x) * segment.dx +
-                    (point.y - segment.start.y) * segment.dy) /
-                    segment.lengthSquared
-            )
-        )
-        const closestX = segment.start.x + segment.dx * t
-        const closestY = segment.start.y + segment.dy * t
-        const dx = point.x - closestX
-        const dy = point.y - closestY
-
-        return dx * dx + dy * dy
+        const index = PcbScene3dContourIndex.of(contour)
+        return circularHole
+            ? index.containsCircle(
+                  circularHole.centerX,
+                  circularHole.centerY,
+                  Number(circularHole.radius || 0)
+              )
+            : hole.every((point) => index.containsPoint(point.x, point.y))
     }
 
     /**
@@ -484,12 +383,9 @@ export class PcbScene3dBoardEdgeCutoutBuilder {
     static #isArcMidpointInsideContour(contour, cutout, startAngle, delta) {
         const angle = startAngle + delta / 2
 
-        return PcbScene3dBoardEdgeCutoutBuilder.#isPointStrictlyInsidePolygon(
-            {
-                x: cutout.centerX + Math.cos(angle) * cutout.radius,
-                y: cutout.centerY + Math.sin(angle) * cutout.radius
-            },
-            contour
+        return PcbScene3dContourIndex.of(contour).containsPoint(
+            cutout.centerX + Math.cos(angle) * cutout.radius,
+            cutout.centerY + Math.sin(angle) * cutout.radius
         )
     }
 
@@ -515,104 +411,6 @@ export class PcbScene3dBoardEdgeCutoutBuilder {
         return (
             Math.hypot(point.x - cutout.centerX, point.y - cutout.centerY) <
             cutout.radius - PcbScene3dBoardEdgeCutoutBuilder.#GEOMETRY_EPSILON
-        )
-    }
-
-    /**
-     * Returns true when a point lies inside a polygon and away from its border.
-     * @param {{ x: number, y: number }} point
-     * @param {{ x: number, y: number }[]} polygon
-     * @returns {boolean}
-     */
-    static #isPointStrictlyInsidePolygon(point, polygon) {
-        if (
-            PcbScene3dBoardEdgeCutoutBuilder.#isPointOnPolygonBoundary(
-                point,
-                polygon
-            )
-        ) {
-            return false
-        }
-
-        let inside = false
-        for (
-            let index = 0, previousIndex = polygon.length - 1;
-            index < polygon.length;
-            previousIndex = index, index += 1
-        ) {
-            const current = polygon[index]
-            const previous = polygon[previousIndex]
-            const intersects =
-                current.y > point.y !== previous.y > point.y &&
-                point.x <
-                    ((previous.x - current.x) * (point.y - current.y)) /
-                        (previous.y - current.y) +
-                        current.x
-
-            if (intersects) {
-                inside = !inside
-            }
-        }
-
-        return inside
-    }
-
-    /**
-     * Returns true when a point lies on any polygon edge.
-     * @param {{ x: number, y: number }} point
-     * @param {{ x: number, y: number }[]} polygon
-     * @returns {boolean}
-     */
-    static #isPointOnPolygonBoundary(point, polygon) {
-        return polygon.some((start, index) =>
-            PcbScene3dBoardEdgeCutoutBuilder.#isPointOnSegment(
-                point,
-                start,
-                polygon[(index + 1) % polygon.length]
-            )
-        )
-    }
-
-    /**
-     * Returns true when a point lies on one line segment.
-     * @param {{ x: number, y: number }} point
-     * @param {{ x: number, y: number }} start
-     * @param {{ x: number, y: number }} end
-     * @returns {boolean}
-     */
-    static #isPointOnSegment(point, start, end) {
-        const lengthSquared =
-            (end.x - start.x) * (end.x - start.x) +
-            (end.y - start.y) * (end.y - start.y)
-
-        if (
-            lengthSquared < PcbScene3dBoardEdgeCutoutBuilder.#GEOMETRY_EPSILON
-        ) {
-            return (
-                Math.hypot(point.x - start.x, point.y - start.y) <
-                PcbScene3dBoardEdgeCutoutBuilder.#GEOMETRY_EPSILON
-            )
-        }
-
-        const cross =
-            (point.y - start.y) * (end.x - start.x) -
-            (point.x - start.x) * (end.y - start.y)
-        if (
-            Math.abs(cross) > PcbScene3dBoardEdgeCutoutBuilder.#GEOMETRY_EPSILON
-        ) {
-            return false
-        }
-
-        const dot =
-            (point.x - start.x) * (end.x - start.x) +
-            (point.y - start.y) * (end.y - start.y)
-        if (dot < -PcbScene3dBoardEdgeCutoutBuilder.#GEOMETRY_EPSILON) {
-            return false
-        }
-
-        return (
-            dot <=
-            lengthSquared + PcbScene3dBoardEdgeCutoutBuilder.#GEOMETRY_EPSILON
         )
     }
 

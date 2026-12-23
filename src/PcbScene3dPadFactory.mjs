@@ -1,3 +1,4 @@
+import { PcbScene3dAabbIndex } from './PcbScene3dAabbIndex.mjs'
 import { PcbScene3dWorkProgress } from './PcbScene3dWorkProgress.mjs'
 import { PcbScene3dDrillPathFactory } from './PcbScene3dDrillPathFactory.mjs'
 import { PcbScene3dBoardEdgeCutoutBuilder } from './PcbScene3dBoardEdgeCutoutBuilder.mjs'
@@ -41,9 +42,10 @@ export class PcbScene3dPadFactory {
         const side = PcbScene3dPadFactory.#normalizeSide(options?.side)
         const mirrorY = Boolean(options?.mirrorY)
         const detail = { pads: pads || [] }
-        const boardDrills =
+        const boardDrills = PcbScene3dPadFactory.#indexDrills(
             PcbScene3dDrillPathFactory.resolveBoardDrillSpecs(detail)
-        const surfaceStack = []
+        )
+        const surfaceStack = new PcbScene3dPadSurfaceStack()
 
         const measure = PcbScene3dWorkProgress.forDetail(detail, options)
         for (const pad of measure('pads')) {
@@ -70,13 +72,7 @@ export class PcbScene3dPadFactory {
                 Number(pad?.y || 0),
                 mirrorY
             )
-            const zOffset = PcbScene3dPadSurfaceStack.resolveLift(
-                surfaceStack,
-                point,
-                pad,
-                spec,
-                mirrorY
-            )
+            const zOffset = surfaceStack.resolveLift(point, pad, spec, mirrorY)
             const root = new THREE.Group()
             const mesh = new THREE.Mesh(geometry, material)
             root.position.set(point.x, point.y, 0)
@@ -537,12 +533,27 @@ export class PcbScene3dPadFactory {
      * Resolves drill apertures that intersect one pad's local copper face.
      * @param {{ x?: number, y?: number, rotation?: number | null }} pad
      * @param {{ width: number, height: number, kind: 'circle' | 'rect' | 'rounded-rect', radius: number, offsetX: number, offsetY: number }} spec
-     * @param {{ x: number, y: number, diameter: number, slotLength?: number | null, rotationDeg?: number | null }[]} boardDrills
+     * @param {PcbScene3dAabbIndex} boardDrills Drills of the board.
      * @param {boolean} mirrorY
      * @returns {{ x: number, y: number, diameter: number, slotLength?: number | null, rotationDeg?: number | null }[]}
      */
     static #resolvePadDrillCutouts(pad, spec, boardDrills, mirrorY) {
-        return (boardDrills || [])
+        const x = Number(pad?.x || 0)
+        const y = Number(pad?.y || 0)
+        const reach =
+            Math.hypot(Number(spec.offsetX || 0), Number(spec.offsetY || 0)) +
+            Math.hypot(Number(spec.width || 0), Number(spec.height || 0)) / 2
+
+        return boardDrills
+            .query(
+                {
+                    minX: x - reach,
+                    maxX: x + reach,
+                    minY: y - reach,
+                    maxY: y + reach
+                },
+                { epsilon: 0.01, stable: true }
+            )
             .map((drillSpec) =>
                 PcbScene3dPadFactory.#toPadLocalDrillCutout(
                     pad,
@@ -554,6 +565,27 @@ export class PcbScene3dPadFactory {
             .filter((drillSpec) =>
                 PcbScene3dPadFactory.#drillTouchesPadSurface(drillSpec, spec)
             )
+    }
+
+    /**
+     * Indexes the drills of a board by the square that each of them can reach.
+     * @param {{ x: number, y: number, diameter: number, slotLength?: number | null }[]} drills Drills of the board.
+     * @returns {PcbScene3dAabbIndex}
+     */
+    static #indexDrills(drills) {
+        return new PcbScene3dAabbIndex(drills || [], {
+            resolveBounds: (drill) => {
+                const x = Number(drill?.x || 0)
+                const y = Number(drill?.y || 0)
+                const reach = PcbScene3dPadFactory.#resolveDrillReach(drill)
+                return {
+                    minX: x - reach,
+                    maxX: x + reach,
+                    minY: y - reach,
+                    maxY: y + reach
+                }
+            }
+        })
     }
 
     /**

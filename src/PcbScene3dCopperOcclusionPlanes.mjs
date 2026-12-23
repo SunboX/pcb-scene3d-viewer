@@ -1,12 +1,16 @@
 import earcut from 'earcut'
 import { PcbScene3dCutoutCircleDetector } from './PcbScene3dCutoutCircleDetector.mjs'
 
-/** Prepares convex vertical prisms for copper occlusion subtraction. */
+/**
+ * Prepares convex vertical prisms for copper occlusion subtraction. Each plane
+ * knows from where to where its edge of the outline runs, measured along the
+ * direction that is a quarter turn to the left of the plane's normal.
+ */
 export class PcbScene3dCopperOcclusionPlanes {
     /**
      * Decomposes simple concave contours while retaining convex contours whole.
      * @param {{ x: number, y: number }[][]} cutouts Occlusion contours.
-     * @returns {object[]} Convex prisms with bounds and inward half planes.
+     * @returns {{ planes: { x: number, y: number, offset: number, from: number, to: number }[], bounds: object }[]} Convex prisms with bounds and inward half planes.
      */
     static prepare(cutouts) {
         const result = []
@@ -101,7 +105,15 @@ export class PcbScene3dCopperOcclusionPlanes {
             if (length && direction) {
                 const x = (direction * (a.y - b.y)) / length
                 const y = (direction * (b.x - a.x)) / length
-                planes.push({ x, y, offset: x * a.x + y * a.y })
+                const start = x * a.y - y * a.x
+                const end = x * b.y - y * b.x
+                planes.push({
+                    x,
+                    y,
+                    offset: x * a.x + y * a.y,
+                    from: Math.min(start, end),
+                    to: Math.max(start, end)
+                })
             }
             bounds.minX = Math.min(bounds.minX, a.x)
             bounds.maxX = Math.max(bounds.maxX, a.x)
@@ -120,15 +132,19 @@ export class PcbScene3dCopperOcclusionPlanes {
     static #circle(circle, pointCount) {
         const count = Math.max(32, pointCount)
         const { centerX, centerY, radius } = circle
+        const halfEdge = radius * Math.tan(Math.PI / count)
         const planes = []
         for (let i = 0; i < count; i += 1) {
             const angle = (2 * Math.PI * i) / count
             const x = Math.cos(angle),
                 y = Math.sin(angle)
+            const middle = y * centerX - x * centerY
             planes.push({
                 x: -x,
                 y: -y,
-                offset: -x * centerX - y * centerY - radius
+                offset: -x * centerX - y * centerY - radius,
+                from: middle - halfEdge,
+                to: middle + halfEdge
             })
         }
         const extent = radius / Math.cos(Math.PI / count)

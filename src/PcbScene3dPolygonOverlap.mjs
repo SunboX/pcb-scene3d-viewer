@@ -1,3 +1,5 @@
+import { PcbScene3dAabbIndex } from './PcbScene3dAabbIndex.mjs'
+
 /**
  * Detects polygon overlap for geometry cleanup decisions.
  */
@@ -15,33 +17,59 @@ export class PcbScene3dPolygonOverlap {
             (polygon) => Array.isArray(polygon) && polygon.length >= 3
         )
 
+        const findNeighbors = this.createNeighborFinder(validPolygons, epsilon)
+
         return validPolygons.filter((polygon, index) =>
-            validPolygons.some(
-                (otherPolygon, otherIndex) =>
-                    otherIndex !== index &&
-                    this.#polygonsOverlap(polygon, otherPolygon, epsilon)
+            findNeighbors(index).some((otherIndex) =>
+                this.#polygonsOverlap(
+                    polygon,
+                    validPolygons[otherIndex],
+                    epsilon
+                )
             )
         )
     }
 
     /**
-     * Returns true when two polygon interiors or borders overlap.
+     * Prepares the search for polygons that may overlap, because their bounds
+     * do. A fill can have thousands of holes, too many to compare each of them
+     * with all others.
+     * @param {{ x: number, y: number }[][]} polygons
+     * @param {number} [epsilon]
+     * @returns {(index: number) => number[]} Returns the indexes of the other polygons near one of them.
+     */
+    static createNeighborFinder(polygons, epsilon = this.#DEFAULT_EPSILON) {
+        const entries = polygons.map((polygon, index) => ({
+            index,
+            bounds: this.#polygonBounds(polygon)
+        }))
+        const boundsIndex = new PcbScene3dAabbIndex(entries, {
+            resolveBounds: ({ bounds }) => bounds
+        })
+
+        return (index) => {
+            const { bounds } = entries[index]
+            // Twice the tolerance, so that rounding never hides a neighbor.
+            return boundsIndex
+                .query(bounds, { epsilon: epsilon * 2, stable: true })
+                .filter(
+                    (other) =>
+                        other.index !== index &&
+                        this.#boundsOverlap(bounds, other.bounds, epsilon)
+                )
+                .map((other) => other.index)
+        }
+    }
+
+    /**
+     * Returns true when two polygon interiors or borders overlap. Their bounds
+     * are known to do so.
      * @param {{ x: number, y: number }[]} first
      * @param {{ x: number, y: number }[]} second
      * @param {number} epsilon
      * @returns {boolean}
      */
     static #polygonsOverlap(first, second, epsilon) {
-        if (
-            !this.#boundsOverlap(
-                this.#polygonBounds(first),
-                this.#polygonBounds(second),
-                epsilon
-            )
-        ) {
-            return false
-        }
-
         return (
             first.some((point) =>
                 this.#isPointInsideOrOnPolygon(point, second, epsilon)

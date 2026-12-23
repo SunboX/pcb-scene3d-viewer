@@ -1,11 +1,9 @@
-import { PcbScene3dCutoutGeometryFilter } from './PcbScene3dCutoutGeometryFilter.mjs'
+import { PcbScene3dPrismCutter } from './PcbScene3dPrismCutter.mjs'
 import { PcbScene3dShapePathFactory } from './PcbScene3dShapePathFactory.mjs'
-import { PcbScene3dStrokeGeometryBuilder } from './PcbScene3dStrokeGeometryBuilder.mjs'
+import { PcbScene3dStrokeBuilder } from './PcbScene3dStrokeBuilder.mjs'
 
 const SEAM_WIDTH_MIL = 1.5
 const SEAM_Z_OFFSET_MIL = 0.02
-const MIN_SEGMENT_LENGTH_MIL = 0.001
-const POSITION_CHUNK_SIZE = 24000
 
 /**
  * Builds tiny same-color edge covers for adjacent silkscreen fill polygons.
@@ -22,7 +20,7 @@ export class PcbScene3dSilkscreenFillSeamBuilder {
      * @param {boolean} mirrorY Whether the side is mirrored.
      * @param {any} material Shared fill material.
      * @param {{ x: number, y: number }[][]} [cutouts] Cutouts that should remain uncovered.
-     * @param {{ preparedPolygonCache?: Map, preparedCutoutCache?: WeakMap }} [options] Request-scoped options.
+     * @param {{ cutter?: PcbScene3dPrismCutter }} [options] Cutter that was prepared for the cutouts.
      * @returns {any[]}
      */
     static buildMeshes(
@@ -35,8 +33,10 @@ export class PcbScene3dSilkscreenFillSeamBuilder {
         cutouts = [],
         options = {}
     ) {
-        const meshes = []
-        let positions = []
+        const cutter = options?.cutter || new PcbScene3dPrismCutter(cutouts)
+        const strokes = new PcbScene3dStrokeBuilder({
+            topZ: z + SEAM_Z_OFFSET_MIL
+        })
 
         for (const fill of Array.isArray(fills) ? fills : []) {
             const points =
@@ -45,89 +45,34 @@ export class PcbScene3dSilkscreenFillSeamBuilder {
                     normalizeBoardPoint,
                     mirrorY
                 )
-            PcbScene3dSilkscreenFillSeamBuilder.#appendOutline(
-                positions,
-                points,
-                z
-            )
-
-            if (positions.length >= POSITION_CHUNK_SIZE) {
-                PcbScene3dSilkscreenFillSeamBuilder.#appendMesh(
-                    meshes,
-                    THREE,
-                    positions,
-                    material,
-                    cutouts,
-                    options
-                )
-                positions = []
+            if (points.length >= 3) {
+                strokes.addLine([...points, points[0]], SEAM_WIDTH_MIL)
             }
         }
 
-        PcbScene3dSilkscreenFillSeamBuilder.#appendMesh(
-            meshes,
+        const mesh = PcbScene3dSilkscreenFillSeamBuilder.#buildMesh(
             THREE,
-            positions,
-            material,
-            cutouts,
-            options
+            cutter.remaining(strokes.build()),
+            material
         )
-
-        return meshes
+        return mesh ? [mesh] : []
     }
 
     /**
-     * Appends a widened closed outline for one polygon.
-     * @param {number[]} positions Target position buffer.
-     * @param {{ x: number, y: number }[]} points Normalized polygon points.
-     * @param {number} z Fill plane Z.
-     * @returns {void}
-     */
-    static #appendOutline(positions, points, z) {
-        if (!Array.isArray(points) || points.length < 3) {
-            return
-        }
-
-        const seamZ = z + SEAM_Z_OFFSET_MIL
-        for (let index = 0; index < points.length; index += 1) {
-            const start = points[index]
-            const end = points[(index + 1) % points.length]
-            if (
-                Math.hypot(end.x - start.x, end.y - start.y) <
-                MIN_SEGMENT_LENGTH_MIL
-            ) {
-                continue
-            }
-
-            PcbScene3dStrokeGeometryBuilder.appendTrack(
-                positions,
-                start,
-                end,
-                SEAM_WIDTH_MIL,
-                seamZ,
-                { minWidth: SEAM_WIDTH_MIL }
-            )
-        }
-    }
-
-    /**
-     * Appends one filtered seam mesh.
-     * @param {any[]} meshes Target mesh list.
+     * Builds the mesh of all seam covers.
      * @param {any} THREE
-     * @param {number[]} positions Position buffer.
+     * @param {ArrayLike<number>} positions Position buffer.
      * @param {any} material Shared material.
-     * @param {{ x: number, y: number }[][]} cutouts Cutout polygons.
-     * @param {{ preparedPolygonCache?: Map, preparedCutoutCache?: WeakMap }} options Request-scoped options.
-     * @returns {void}
+     * @returns {any | null}
      */
-    static #appendMesh(meshes, THREE, positions, material, cutouts, options) {
+    static #buildMesh(THREE, positions, material) {
         if (
             !positions.length ||
             !THREE?.BufferGeometry ||
             !THREE?.Float32BufferAttribute ||
             !THREE?.Mesh
         ) {
-            return
+            return null
         }
 
         const geometry = new THREE.BufferGeometry()
@@ -135,20 +80,12 @@ export class PcbScene3dSilkscreenFillSeamBuilder {
             'position',
             new THREE.Float32BufferAttribute(positions, 3)
         )
-        const mesh = new THREE.Mesh(
-            PcbScene3dCutoutGeometryFilter.filter(THREE, geometry, cutouts, {
-                maxDepth: 12,
-                maxEdgeLength: 2,
-                preparedPolygonCache: options?.preparedPolygonCache,
-                preparedCutoutCache: options?.preparedCutoutCache
-            }),
-            material
-        )
+        const mesh = new THREE.Mesh(geometry, material)
         mesh.userData = {
             ...(mesh.userData || {}),
             scene3dSilkscreenFillSeam: true
         }
-        meshes.push(mesh)
+        return mesh
     }
 
     /**

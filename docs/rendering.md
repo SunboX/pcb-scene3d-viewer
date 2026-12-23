@@ -1,0 +1,58 @@
+# Drawing large boards
+
+A board can have thousands of pads, vias, and drills, and a single model hundreds of bodies. Every
+mesh costs time in each frame, no matter how small it is, and every vertex costs memory. The
+runtime therefore builds few meshes, without changing the picture.
+
+## Equal meshes
+
+`PcbScene3dMeshInstancer` draws pads, vias, and drill walls with the same geometry and material as
+instances of one mesh. The factories return the same geometry for equal shapes. A mesh holds at
+most 256 instances that lie close together, so parts of a board beside the view are still skipped.
+
+## Joined meshes
+
+`PcbScene3dMeshMerger` joins the batches of the silkscreen and of the solder paste, and
+`PcbScene3dModelMeshJoiner` the bodies of each placed model:
+
+- Materials that differ only in their color become one, and the vertices take over the colors.
+- Where surfaces lie in the same place, Three.js shows the one that it draws last. A mesh only
+  joins an earlier one if nothing between them can lie in the same place.
+- Meshes stay on their own if they are transparent, mirrored, or textured, if they move with the
+  view, or if they have instances, bones, morph targets, or children.
+- Each placed model has its own materials, because a selected part is highlighted through them.
+  Placements of the same model share the joined geometry.
+- Everything that looks at single bodies of a model, such as the repair of its place, comes before.
+
+## Picking
+
+A click and every move of the pointer send a ray through the view. `PcbScene3dTriangleBlocks`
+divides large meshes into blocks of 128 triangles, and the ray only looks at blocks that it meets.
+The hits are the same as those of Three.js.
+
+## Shapes with many holes
+
+Three.js looks along the whole outline for each hole of a shape. That takes many seconds for a
+board with thousands of drills. From 16 holes on, `PcbScene3dShapeGeometryFactory` builds the same
+buffers itself. `PcbScene3dPolygonTriangulator` finds the connections between the holes and the
+outline with an index. Its triangles are those of Three.js, except where holes reach outside of
+the bounds of the outline.
+
+## Drills in artwork and copper
+
+`PcbScene3dPrismCutter` takes drills, pads, and other openings out of tracks, texts, and fills. It
+splits a triangle only along the edges of an opening that the triangle meets. Copper ends exactly
+there. The pieces of the silkscreen overlap by 0.025 mil, because the board would otherwise shine
+through the seams between them as single pixels.
+
+An opening counts as a circle only if its points lie all around the center. The corners of a pad
+or the ends of a track can be equally far from it, too, but long straight edges connect them.
+
+## Order of loading
+
+The view shows the board first. A [worker](generated-geometry-workers.md) then builds the copper,
+while the silkscreen, the solder paste, and the models load on the main thread. The artwork pauses
+for the next frame whenever it has worked for 10 milliseconds, so the view stays usable.
+
+Copper joins the scene after the artwork, even if the worker is done before. Where surfaces have
+the same depth, Three.js shows the one whose material was created last.

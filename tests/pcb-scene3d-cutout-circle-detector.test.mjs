@@ -102,6 +102,53 @@ test('matches sparse-array and inherited-index callback semantics', () => {
     assert.equal(referenceResolve(inheritedIndex)?.isCircular, true)
 })
 
+test('rounded rectangles and long tracks are not circles', () => {
+    // All corners are about equally far from the middle, at the ends only.
+    for (const [width, height, corner] of [
+        [100, 100, 6],
+        [300, 100, 6],
+        [500, 100, 10],
+        [1000, 100, 20],
+        [30, 900, 15]
+    ]) {
+        const points = roundedRectangle(width, height, corner)
+
+        assert.equal(referenceResolve(points)?.isCircular, true)
+        assert.equal(PcbScene3dCutoutCircleDetector.resolve(points), null)
+    }
+
+    // Straight edges as short as those of an octagon leave it a circle.
+    const nearlyRound = roundedRectangle(100, 100, 48)
+    assert.deepEqual(
+        PcbScene3dCutoutCircleDetector.resolve(nearlyRound),
+        referenceResolve(nearlyRound)
+    )
+})
+
+/**
+ * Builds a rounded rectangle around the origin with points on its corners.
+ * @param {number} width Width.
+ * @param {number} height Height.
+ * @param {number} corner Corner radius.
+ * @returns {{ x: number, y: number }[]}
+ */
+function roundedRectangle(width, height, corner) {
+    return Array.from({ length: 28 }, (_value, index) => {
+        const quarter = Math.floor(index / 7)
+        const angle = ((quarter + (index % 7) / 6) * Math.PI) / 2
+        const isRight = quarter === 0 || quarter === 3
+
+        return {
+            x:
+                (width / 2 - corner) * (isRight ? 1 : -1) +
+                Math.cos(angle) * corner,
+            y:
+                (height / 2 - corner) * (quarter < 2 ? 1 : -1) +
+                Math.sin(angle) * corner
+        }
+    })
+}
+
 /**
  * Reproduces the pre-optimization allocation-heavy detector exactly.
  * @param {{ x: number, y: number }[]} points Sampled polygon points.

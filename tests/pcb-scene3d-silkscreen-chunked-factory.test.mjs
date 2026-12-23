@@ -166,13 +166,13 @@ function countSeamMeshes(group) {
 /**
  * Collects position arrays from a rendered group tree.
  * @param {any} group
- * @returns {number[][]}
+ * @returns {ArrayLike<number>[]}
  */
 function collectPositionArrays(group) {
     const arrays = []
     const visit = (node) => {
         const positions = node?.geometry?.attributes?.get('position')?.array
-        if (Array.isArray(positions)) {
+        if (positions?.length) {
             arrays.push(positions)
         }
         for (const child of node?.children || []) {

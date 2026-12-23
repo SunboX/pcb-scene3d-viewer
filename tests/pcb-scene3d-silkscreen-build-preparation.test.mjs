@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
+import { PcbScene3dCopperOcclusionPlanes } from '../src/PcbScene3dCopperOcclusionPlanes.mjs'
 import { PcbScene3dCutoutCircleDetector } from '../src/PcbScene3dCutoutCircleDetector.mjs'
-import { PcbScene3dCutoutGridIndex } from '../src/PcbScene3dCutoutGridIndex.mjs'
 import { PcbScene3dSilkscreenChunkedFactory } from '../src/PcbScene3dSilkscreenChunkedFactory.mjs'
 import { PcbScene3dSilkscreenFactory } from '../src/PcbScene3dSilkscreenFactory.mjs'
 
@@ -117,11 +117,11 @@ function freshBatchGroup(silkscreen) {
     return group
 }
 
-test('chunked silkscreen prepares cutout coordinates and query indexes once per side', async () => {
+test('chunked silkscreen prepares cutout coordinates and cutting planes once per side', async () => {
     const silkscreen = artwork()
     const originalResolve = PcbScene3dCutoutCircleDetector.resolve
-    const originalQuery = PcbScene3dCutoutGridIndex.prototype.query
-    const indexes = new Set()
+    const originalPrepare = PcbScene3dCopperOcclusionPlanes.prepare
+    let planePreparations = 0
     let circlePreparations = 0
     let normalizedCutoutPoints = 0
     let yieldCount = 0
@@ -129,9 +129,9 @@ test('chunked silkscreen prepares cutout coordinates and query indexes once per 
         circlePreparations += 1
         return originalResolve.apply(this, args)
     }
-    PcbScene3dCutoutGridIndex.prototype.query = function (...args) {
-        indexes.add(this)
-        return originalQuery.apply(this, args)
+    PcbScene3dCopperOcclusionPlanes.prepare = function (...args) {
+        planePreparations += 1
+        return originalPrepare.apply(this, args)
     }
     try {
         const group = await PcbScene3dSilkscreenChunkedFactory.buildGroup(
@@ -153,14 +153,14 @@ test('chunked silkscreen prepares cutout coordinates and query indexes once per 
         assert.equal(yieldCount, 6)
         assert.equal(normalizedCutoutPoints, 64)
         assert.equal(circlePreparations, 4)
-        assert.equal(indexes.size, 2)
+        assert.equal(planePreparations, 2)
     } finally {
         PcbScene3dCutoutCircleDetector.resolve = originalResolve
-        PcbScene3dCutoutGridIndex.prototype.query = originalQuery
+        PcbScene3dCopperOcclusionPlanes.prepare = originalPrepare
     }
 })
 
-test('tracks, arcs, text and fill seams share the side query index', async () => {
+test('tracks, arcs, text and fill seams share the cutting planes of their side', async () => {
     const silkscreen = artwork()
     for (const side of Object.values(silkscreen)) {
         side.arcs = [
@@ -171,11 +171,11 @@ test('tracks, arcs, text and fill seams share the side query index', async () =>
         ]
         side.fills = [{ x1: 3, y1: -2, x2: 7, y2: 2 }]
     }
-    const originalQuery = PcbScene3dCutoutGridIndex.prototype.query
-    const indexes = new Set()
-    PcbScene3dCutoutGridIndex.prototype.query = function (...args) {
-        indexes.add(this)
-        return originalQuery.apply(this, args)
+    const originalPrepare = PcbScene3dCopperOcclusionPlanes.prepare
+    let planePreparations = 0
+    PcbScene3dCopperOcclusionPlanes.prepare = function (...args) {
+        planePreparations += 1
+        return originalPrepare.apply(this, args)
     }
     try {
         const group = await PcbScene3dSilkscreenChunkedFactory.buildGroup(
@@ -187,10 +187,10 @@ test('tracks, arcs, text and fill seams share the side query index', async () =>
         )
         assert.ok(snapshot(group).length > 6)
         // The fill holes are fully represented by shape paths. All clipped
-        // strokes, including seams and text, use the same two side indexes.
-        assert.equal(indexes.size, 2)
+        // strokes, including seams and text, use the planes of their side.
+        assert.equal(planePreparations, 2)
     } finally {
-        PcbScene3dCutoutGridIndex.prototype.query = originalQuery
+        PcbScene3dCopperOcclusionPlanes.prepare = originalPrepare
     }
 })
 

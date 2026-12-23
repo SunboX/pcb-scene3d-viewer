@@ -10,7 +10,6 @@ import { PcbScene3dComponentBounds } from './PcbScene3dComponentBounds.mjs'
 import { PcbScene3dComponentPicker } from './PcbScene3dComponentPicker.mjs'
 import { PcbScene3dComponentPointer } from './PcbScene3dComponentPointer.mjs'
 import { PcbScene3dCompanionBasePlacementAdjuster } from './PcbScene3dCompanionBasePlacementAdjuster.mjs'
-import { PcbScene3dCopperFactory } from './PcbScene3dCopperFactory.mjs'
 import { PcbScene3dCopperOutlineTextFactory } from './PcbScene3dCopperOutlineTextFactory.mjs'
 import { PcbScene3dDetailCoordinateNormalizer } from './PcbScene3dDetailCoordinateNormalizer.mjs'
 import { PcbScene3dDeferredModelFinalizer } from './PcbScene3dDeferredModelFinalizer.mjs'
@@ -22,24 +21,23 @@ import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlaceme
 import { PcbScene3dFallbackBodyFactory } from './PcbScene3dFallbackBodyFactory.mjs'
 import { PcbScene3dFallbackVisibility } from './PcbScene3dFallbackVisibility.mjs'
 import { PcbScene3dInteractionHints } from './PcbScene3dInteractionHints.mjs'
+import { PcbScene3dLoadProgress } from './PcbScene3dLoadProgress.mjs'
+import { PcbScene3dModelMeshJoiner } from './PcbScene3dModelMeshJoiner.mjs'
 import { PcbScene3dModelSearchPlacement } from './PcbScene3dModelSearchPlacement.mjs'
 import { PcbScene3dPresetState } from './PcbScene3dPresetState.mjs'
 import { PcbScene3dRenderScheduler } from './PcbScene3dRenderScheduler.mjs'
 import { PcbScene3dRuntimeBoardMeshes } from './PcbScene3dRuntimeBoardMeshes.mjs'
 import { PcbScene3dRuntimeHelpers } from './PcbScene3dRuntimeHelpers.mjs'
+import { PcbScene3dRuntimeModules } from './PcbScene3dRuntimeModules.mjs'
 import { PcbScene3dRuntimeSurfaceArtworkLoader } from './PcbScene3dRuntimeSurfaceArtworkLoader.mjs'
 import { PcbScene3dSelectionMarkerOverlay } from './PcbScene3dSelectionMarkerOverlay.mjs'
 import { PcbScene3dSelectionSource } from './PcbScene3dSelectionSource.mjs'
 import { PcbScene3dSelectionStyler } from './PcbScene3dSelectionStyler.mjs'
 import { PcbScene3dStaticBodyFactory } from './PcbScene3dStaticBodyFactory.mjs'
+import { PcbScene3dTriangleBlocks } from './PcbScene3dTriangleBlocks.mjs'
 import { PcbScene3dViewportResize } from './PcbScene3dViewportResize.mjs'
 import { PcbScene3dViewScale } from './PcbScene3dViewScale.mjs'
 import { PcbScene3dVisibilityGraph } from './PcbScene3dVisibilityGraph.mjs'
-const COPPER_HALF_MIL = PcbScene3dCopperFactory.visualHalfThicknessMil()
-const Z_MIL = {
-    paste: COPPER_HALF_MIL + 0.28,
-    silk: COPPER_HALF_MIL + 0.12
-}
 const SELECTION_HIGHLIGHT_COLOR = 0x14c5e6
 /**
  * Browser-side Three.js runtime for the interactive PCB 3D viewport.
@@ -78,7 +76,7 @@ export class PcbScene3dRuntime {
     #readyPromise
     #resolveReadyPromise
     #hasSettledReady
-    #modelProgress
+    #progress
     #renderScheduler
     #visibilityGraph
     #geometryWorker
@@ -129,6 +127,7 @@ export class PcbScene3dRuntime {
         this.#presetState = new PcbScene3dPresetState()
         this.#isDisposed = false
         this.#hasSettledReady = false
+        this.#progress = new PcbScene3dLoadProgress(hooks.onProgress)
         this.#renderScheduler = new PcbScene3dRenderScheduler(() => {
             if (!this.#isDisposed) {
                 this.#render()
@@ -313,13 +312,12 @@ export class PcbScene3dRuntime {
             return
         }
         try {
-            this.#hooks.onProgress?.({
-                stage: 'board',
+            this.#progress.start('board', {
                 work: PcbScene3dWorkProgress.estimate(this.#sceneDescription)
             })
             const { THREE, OrbitControls } =
                 (await this.#hooks.loadRuntimeModules?.()) ||
-                (await PcbScene3dRuntime.#loadThreeRuntimeModules())
+                (await PcbScene3dRuntimeModules.load())
             this.#three = THREE
             this.#orbitControlsClass = OrbitControls
             if (this.#isDisposed || !this.#viewportNode) return
@@ -331,13 +329,20 @@ export class PcbScene3dRuntime {
             this.#render()
             await this.#loadGeneratedGeometry('board')
             if (this.#isDisposed) return
+            // A worker builds the copper while everything else loads here.
+            let allowCopper = () => {}
+            const copper = this.#geometryWorker.isRunning
+                ? this.#loadGeneratedGeometry(
+                      'copper',
+                      new Promise((resolve) => (allowCopper = resolve))
+                  )
+                : null
+            copper?.catch(() => {})
             this.#render()
-            const success = await this.#loadDeferredDetail()
+            const success = await this.#loadDeferredDetail(copper, allowCopper)
             this.#settleReady()
             if (!this.#isDisposed)
-                this.#hooks.onProgress?.({
-                    stage: success === false ? 'error' : 'complete'
-                })
+                this.#progress.start(success === false ? 'error' : 'complete')
         } catch (error) {
             if (this.#isDisposed) return
             this.#hooks.setDiagnostics?.([
@@ -345,7 +350,7 @@ export class PcbScene3dRuntime {
                     String(error?.message || error || 'Unknown error.')
             ])
             this.#settleReady()
-            this.#hooks.onProgress?.({ stage: 'error' })
+            this.#progress.start('error')
         }
     }
     /**
@@ -529,9 +534,11 @@ export class PcbScene3dRuntime {
     /**
      * Loads silkscreen, copper, and external model detail after the initial
      * shell render and keeps readiness pending until settlement completes.
+     * @param {Promise<void> | null} copper Copper that already loads.
+     * @param {() => void} allowCopper Lets that copper join the scene.
      * @returns {Promise<void>}
      */
-    async #loadDeferredDetail() {
+    async #loadDeferredDetail(copper, allowCopper) {
         let externalModels = null
         let hasDeferredStageFailure = false
         try {
@@ -559,19 +566,21 @@ export class PcbScene3dRuntime {
                     }
                 }
             )
-            this.#hooks.onProgress?.({ stage: 'artwork' })
-            await this.#loadDeferredSurfaceArtwork()
+            this.#progress.start('artwork')
+            // Where depths are the same, materials that were created later are
+            // drawn later, so the copper always follows the artwork.
+            await this.#loadDeferredSurfaceArtwork().finally(allowCopper)
             this.#render()
             await PcbScene3dRuntimeHelpers.yieldToNextFrame(globalThis)
             if (this.#isDisposed) return
-            this.#hooks.onProgress?.({ stage: 'copper' })
-            await this.#loadGeneratedGeometry('copper')
+            this.#progress.start('copper')
+            await (copper ?? this.#loadGeneratedGeometry('copper'))
             if (this.#isDisposed) return
+            this.#geometryWorker.dispose()
             this.#applyToggleVisibility()
             this.#render()
             this.#settleReady()
-            if (this.#modelProgress)
-                this.#hooks.onProgress?.(this.#modelProgress)
+            this.#progress.waitForModels()
             await PcbScene3dRuntimeHelpers.yieldToNextFrame(globalThis)
             if (this.#isDisposed) return
             await externalModels.release()
@@ -595,30 +604,14 @@ export class PcbScene3dRuntime {
      * @returns {Promise<void>}
      */
     async #loadDeferredSurfaceArtwork() {
-        let didLoad = false
-        const baseZ = this.#sceneDescription.board.thicknessMil / 2
-        const silkscreen = this.#sceneDescription.detail.silkscreen || {}
-        const overlays = [
-            ['silkscreen', silkscreen, Z_MIL.silk, true],
-            ['paste', this.#sceneDescription.detail.paste, Z_MIL.paste, false]
-        ]
-        for (const [groupName, artwork, z, prepareFonts] of overlays) {
-            if (artwork == null) continue
-            const loaded = PcbScene3dRuntimeSurfaceArtworkLoader.load({
-                three: this.#three,
-                group: this.#groups.get(groupName),
-                artwork,
-                topZ: baseZ + z,
-                bottomZ: -(baseZ + z),
-                normalizePoint: (x, y) => this.#normalizeDetailPoint(x, y),
-                shouldContinue: () => !this.#isDisposed,
-                prepareFonts,
-                stage: groupName,
-                onProgress: this.#hooks.onProgress,
-                embeddedFonts: this.#sceneDescription.detail.embeddedFonts
-            })
-            didLoad = (await loaded) || didLoad
-        }
+        const didLoad = await PcbScene3dRuntimeSurfaceArtworkLoader.loadAll({
+            three: this.#three,
+            groups: this.#groups,
+            sceneDescription: this.#sceneDescription,
+            normalizePoint: (x, y) => this.#normalizeDetailPoint(x, y),
+            shouldContinue: () => !this.#isDisposed,
+            onProgress: this.#progress.observer('artwork')
+        })
         if (didLoad) {
             this.#applyViewScale(this.#presetState.get())
         }
@@ -627,9 +620,10 @@ export class PcbScene3dRuntime {
     /**
      * Attaches exact worker-built geometry only while its runtime is alive.
      * @param {'board' | 'copper'} kind Generated detail stage.
+     * @param {Promise<void>} [turn] Settles when the stage may join the scene.
      * @returns {Promise<void>}
      */
-    async #loadGeneratedGeometry(kind) {
+    async #loadGeneratedGeometry(kind, turn) {
         const group = this.#groups.get(kind)
         if (!group || group.children.length || this.#isDisposed) {
             return
@@ -638,7 +632,8 @@ export class PcbScene3dRuntime {
             this.#three,
             kind,
             this.#sceneDescription,
-            this.#hooks.onProgress
+            this.#progress.observer(kind),
+            turn
         )
         if (kind === 'copper' && !this.#isDisposed) {
             const texts = await PcbScene3dCopperOutlineTextFactory.load(
@@ -652,8 +647,11 @@ export class PcbScene3dRuntime {
             return
         }
         if (detailGroup.children.length) {
-            if (kind === 'board') group.add(...[...detailGroup.children])
-            else group.add(detailGroup)
+            if (kind === 'board') {
+                // Components are picked by rays that also look at the board.
+                PcbScene3dTriangleBlocks.attach(detailGroup)
+                group.add(...[...detailGroup.children])
+            } else group.add(detailGroup)
             this.#applyViewScale(this.#presetState.get())
             this.#applyToggleVisibility()
         }
@@ -668,6 +666,7 @@ export class PcbScene3dRuntime {
             return []
         }
 
+        const meshJoiner = new PcbScene3dModelMeshJoiner()
         return PcbScene3dExternalModels.loadIntoScene({
             three: this.#three,
             sceneDescription: this.#placementSceneDescription,
@@ -679,16 +678,12 @@ export class PcbScene3dRuntime {
             ),
             isDisposed: () => this.#isDisposed,
             onProgress: (completed, total) => {
-                if (this.#isDisposed) return
-                this.#modelProgress = { stage: 'models', completed, total }
-                this.#hooks.onProgress?.(
-                    this.#hasSettledReady
-                        ? this.#modelProgress
-                        : { ...this.#modelProgress, background: true }
-                )
+                if (!this.#isDisposed)
+                    this.#progress.countModels(completed, total)
             },
             onPlacementGroup: (placement, placementGroup) => {
                 const componentKey = PcbScene3dComponentKey.of(placement)
+                meshJoiner.join(this.#three, placementGroup)
                 PcbScene3dExternalModels.applyViewCompensation(
                     placementGroup,
                     PcbScene3dRuntime.resolveViewScale(
@@ -965,23 +960,6 @@ export class PcbScene3dRuntime {
                 ? PcbScene3dCircuitJsonAdapter.build(sceneDescription)
                 : sceneDescription
         return PcbScene3dExternalPlacementDefaults.apply(normalizedScene)
-    }
-
-    /**
-     * Loads the browser Three.js runtime modules used by the scene.
-     * @returns {Promise<{ THREE: any, OrbitControls: any }>}
-     */
-    static async #loadThreeRuntimeModules() {
-        const versionKey = new URL(import.meta.url).searchParams.get('v') || ''
-        const suffix = versionKey ? '?v=' + encodeURIComponent(versionKey) : ''
-        const [THREE, { OrbitControls }] = await Promise.all([
-            import('/node_modules/three/build/three.module.js' + suffix),
-            import(
-                '/node_modules/three/examples/jsm/controls/OrbitControls.js' +
-                    suffix
-            )
-        ])
-        return { THREE, OrbitControls }
     }
 
     /**

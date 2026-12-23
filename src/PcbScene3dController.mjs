@@ -3,6 +3,7 @@ import { PcbScene3dAdjustmentControlBinder } from './PcbScene3dAdjustmentControl
 import { PcbScene3dCircuitJsonAdapter } from './PcbScene3dCircuitJsonAdapter.mjs'
 import { PcbScene3dDiagnosticsPanel } from './PcbScene3dDiagnosticsPanel.mjs'
 import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlacementDefaults.mjs'
+import { PcbScene3dPreloader } from './PcbScene3dPreloader.mjs'
 import { PcbScene3dRuntime } from './PcbScene3dRuntime.mjs'
 import { PcbScene3dSelectionInspectorRenderer } from './PcbScene3dSelectionInspectorRenderer.mjs'
 import { PcbScene3dSelectionIndexBuilder } from './PcbScene3dSelectionIndexBuilder.mjs'
@@ -351,6 +352,10 @@ export class PcbScene3dController {
      * @returns {Promise<void>}
      */
     async #initializeScene(options) {
+        // The modules of the view load while its scene is prepared. The
+        // runtime loads them again when that fails, and shows the reason.
+        if (!options.createRuntime)
+            PcbScene3dPreloader.preload().catch(() => {})
         try {
             const sceneDescription =
                 await this.#prepareSceneDescription(options)

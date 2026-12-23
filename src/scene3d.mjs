@@ -41,6 +41,7 @@ export { PcbScene3dModelMaterialFiles } from './PcbScene3dModelMaterialFiles.mjs
 export { PcbScene3dMountRig } from './PcbScene3dMountRig.mjs'
 export { PcbScene3dOutlineBuilder } from './PcbScene3dOutlineBuilder.mjs'
 export { PcbScene3dPadFactory } from './PcbScene3dPadFactory.mjs'
+export { PcbScene3dPreloader } from './PcbScene3dPreloader.mjs'
 export { PcbScene3dPresetState } from './PcbScene3dPresetState.mjs'
 export { PcbScene3dRenderGroupVisibility } from './PcbScene3dRenderGroupVisibility.mjs'
 export { PcbScene3dRenderScheduler } from './PcbScene3dRenderScheduler.mjs'

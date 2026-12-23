@@ -1,3 +1,4 @@
+import { PcbScene3dAabbIndex } from './PcbScene3dAabbIndex.mjs'
 import { PcbScene3dCutoutGeometryFilter } from './PcbScene3dCutoutGeometryFilter.mjs'
 
 /**
@@ -56,18 +57,18 @@ export class PcbScene3dShapeHoleGeometryCleaner {
             return []
         }
 
-        return holes.filter((hole) => {
-            const center =
-                PcbScene3dShapeHoleGeometryCleaner.#resolvePolygonCenter(hole)
-
-            return (
-                center &&
-                PcbScene3dShapeHoleGeometryCleaner.#geometryContainsPoint(
-                    position,
-                    center
-                )
+        const centers = holes.map((hole) =>
+            PcbScene3dShapeHoleGeometryCleaner.#resolvePolygonCenter(hole)
+        )
+        const coveredCenters =
+            PcbScene3dShapeHoleGeometryCleaner.#findCoveredPoints(
+                position,
+                centers.filter(Boolean)
             )
-        })
+
+        return holes.filter((_hole, index) =>
+            coveredCenters.has(centers[index])
+        )
     }
 
     /**
@@ -104,34 +105,51 @@ export class PcbScene3dShapeHoleGeometryCleaner {
     }
 
     /**
-     * Returns true when any geometry triangle covers one point.
+     * Finds the points that any geometry triangle covers. A fill can have
+     * thousands of holes, so each triangle only looks at the points near it.
      * @param {any} position Geometry position attribute.
-     * @param {{ x: number, y: number }} point Point to test.
-     * @returns {boolean}
+     * @param {{ x: number, y: number }[]} points Points to test.
+     * @returns {Set<{ x: number, y: number }>}
      */
-    static #geometryContainsPoint(position, point) {
+    static #findCoveredPoints(position, points) {
+        const pointIndex = new PcbScene3dAabbIndex(points, {
+            resolveBounds: ({ x, y }) => ({
+                minX: x,
+                maxX: x,
+                minY: y,
+                maxY: y
+            })
+        })
+        const covered = new Set()
+
         for (let index = 0; index < position.count; index += 3) {
             const triangle =
                 PcbScene3dShapeHoleGeometryCleaner.#resolveGeometryTriangle(
                     position,
                     index
                 )
+            const nearPoints = pointIndex.query(
+                PcbScene3dShapeHoleGeometryCleaner.#resolveBounds(triangle),
+                {
+                    epsilon:
+                        PcbScene3dShapeHoleGeometryCleaner.#GEOMETRY_EPSILON
+                }
+            )
 
-            if (
-                PcbScene3dShapeHoleGeometryCleaner.#triangleBoundsContainPoint(
-                    triangle,
-                    point
-                ) &&
-                PcbScene3dShapeHoleGeometryCleaner.#isPointInsideTriangle(
-                    point,
-                    triangle
-                )
-            ) {
-                return true
+            for (const point of nearPoints) {
+                if (
+                    !covered.has(point) &&
+                    PcbScene3dShapeHoleGeometryCleaner.#isPointInsideTriangle(
+                        point,
+                        triangle
+                    )
+                ) {
+                    covered.add(point)
+                }
             }
         }
 
-        return false
+        return covered
     }
 
     /**
@@ -148,41 +166,17 @@ export class PcbScene3dShapeHoleGeometryCleaner {
     }
 
     /**
-     * Returns true when triangle bounds include one point.
+     * Resolves the bounds of a triangle.
      * @param {{ x: number, y: number }[]} triangle Triangle points.
-     * @param {{ x: number, y: number }} point Point to test.
-     * @returns {boolean}
+     * @returns {{ minX: number, maxX: number, minY: number, maxY: number }}
      */
-    static #triangleBoundsContainPoint(triangle, point) {
-        const bounds = triangle.reduce(
-            (currentBounds, trianglePoint) => ({
-                minX: Math.min(currentBounds.minX, trianglePoint.x),
-                maxX: Math.max(currentBounds.maxX, trianglePoint.x),
-                minY: Math.min(currentBounds.minY, trianglePoint.y),
-                maxY: Math.max(currentBounds.maxY, trianglePoint.y)
-            }),
-            {
-                minX: Infinity,
-                maxX: -Infinity,
-                minY: Infinity,
-                maxY: -Infinity
-            }
-        )
-
-        return (
-            point.x >=
-                bounds.minX -
-                    PcbScene3dShapeHoleGeometryCleaner.#GEOMETRY_EPSILON &&
-            point.x <=
-                bounds.maxX +
-                    PcbScene3dShapeHoleGeometryCleaner.#GEOMETRY_EPSILON &&
-            point.y >=
-                bounds.minY -
-                    PcbScene3dShapeHoleGeometryCleaner.#GEOMETRY_EPSILON &&
-            point.y <=
-                bounds.maxY +
-                    PcbScene3dShapeHoleGeometryCleaner.#GEOMETRY_EPSILON
-        )
+    static #resolveBounds([first, second, third]) {
+        return {
+            minX: Math.min(first.x, second.x, third.x),
+            maxX: Math.max(first.x, second.x, third.x),
+            minY: Math.min(first.y, second.y, third.y),
+            maxY: Math.max(first.y, second.y, third.y)
+        }
     }
 
     /**

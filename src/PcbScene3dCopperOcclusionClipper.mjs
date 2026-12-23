@@ -1,4 +1,5 @@
 import { PcbScene3dCopperOcclusionGeometry } from './PcbScene3dCopperOcclusionGeometry.mjs'
+import { PcbScene3dFlatNormals } from './PcbScene3dFlatNormals.mjs'
 
 /**
  * Clips mask-covered copper relief where opaque overlay artwork covers it.
@@ -9,15 +10,17 @@ export class PcbScene3dCopperOcclusionClipper {
      * @param {any} THREE Three.js namespace.
      * @param {any} geometry Stroke geometry.
      * @param {{ x: number, y: number }[][]} cutouts Normalized occlusion polygons.
+     * @param {import('./PcbScene3dPrismCutter.mjs').PcbScene3dPrismCutter} [cutter] Cutter that was prepared for these polygons.
      * @returns {any | null}
      */
-    static filter(THREE, geometry, cutouts) {
+    static filter(THREE, geometry, cutouts, cutter) {
         const clippedGeometry = PcbScene3dCopperOcclusionGeometry.filter(
             THREE,
             geometry,
-            cutouts
+            cutouts,
+            cutter
         )
-        clippedGeometry.computeVertexNormals?.()
+        PcbScene3dFlatNormals.compute(THREE, clippedGeometry)
 
         return clippedGeometry.getAttribute?.('position')?.count
             ? clippedGeometry

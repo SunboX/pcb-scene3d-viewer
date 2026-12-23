@@ -3,20 +3,34 @@ import { PcbScene3dGeometryTransfer } from './PcbScene3dGeometryTransfer.mjs'
 
 /** Dedicated worker boundary for exact generated board and copper geometry. */
 export class PcbScene3dGeometryWorker {
+    /** Scene of the last request, which later stages may use again. */
+    static #scene = null
+
     /**
-     * Builds and transfers one stage, returning serializable failures.
+     * Builds and transfers one stage, returning serializable failures. A
+     * request to prepare loads the module that every stage needs, and is only
+     * answered when that fails.
      * @param {object} payload Worker request.
      * @returns {Promise<void>}
      */
     static async handle(payload) {
+        if (payload?.type === 'scene3d:geometry-prepare') {
+            try {
+                await import(payload.threeModuleUrl)
+            } catch {
+                globalThis.postMessage({ type: 'scene3d:geometry-unprepared' })
+            }
+            return
+        }
         if (payload?.type !== 'scene3d:geometry-build') return
         let root = null
+        this.#scene = payload.sceneDescription ?? this.#scene
         try {
             const THREE = await import(payload.threeModuleUrl)
             root = PcbScene3dGeneratedGeometryBuilder.build(
                 THREE,
                 payload.kind,
-                payload.sceneDescription,
+                this.#scene,
                 payload.reportProgress
                     ? (progress) =>
                           globalThis.postMessage({

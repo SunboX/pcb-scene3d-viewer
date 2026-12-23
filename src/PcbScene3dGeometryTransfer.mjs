@@ -132,6 +132,7 @@ export class PcbScene3dGeometryTransfer {
         const pending = root ? [root] : []
         while (pending.length) {
             const object = pending.pop()
+            if (object.isInstancedMesh) resources.add(object)
             if (object.geometry) resources.add(object.geometry)
             for (const material of Array.isArray(object.material)
                 ? object.material
@@ -160,6 +161,8 @@ export class PcbScene3dGeometryTransfer {
         ]
         if (!types.includes(object.type))
             throw new Error('Unsupported generated object: ' + object.type)
+        if (object.instanceColor || object.morphTexture)
+            throw new Error('Instances may differ in their places only.')
         if (object.matrixAutoUpdate) object.updateMatrix()
         return {
             type: object.type,
@@ -193,6 +196,15 @@ export class PcbScene3dGeometryTransfer {
                 : object.material
                   ? this.#materialId(object.material, context)
                   : null,
+            instances: object.isInstancedMesh
+                ? {
+                      count: object.count,
+                      matrix: this.#serializeAttribute(
+                          object.instanceMatrix,
+                          context
+                      )
+                  }
+                : null,
             children: object.children.map((child) =>
                 this.#serializeObject(child, context)
             )
@@ -214,7 +226,14 @@ export class PcbScene3dGeometryTransfer {
         const object =
             entry.geometry == null
                 ? new THREE[entry.type]()
-                : new THREE[entry.type](geometries[entry.geometry], material)
+                : entry.instances
+                  ? this.#deserializeInstances(
+                        THREE,
+                        entry.instances,
+                        geometries[entry.geometry],
+                        material
+                    )
+                  : new THREE[entry.type](geometries[entry.geometry], material)
         for (const field of [
             'name',
             'userData',
@@ -241,6 +260,25 @@ export class PcbScene3dGeometryTransfer {
             )
         )
         return object
+    }
+
+    /**
+     * Recreates a mesh that is drawn at many places.
+     * @param {any} THREE Three.js namespace.
+     * @param {{ count: number, matrix: object }} instances Received places.
+     * @param {any} geometry Geometry.
+     * @param {any} material Material.
+     * @returns {any}
+     */
+    static #deserializeInstances(THREE, { count, matrix }, geometry, material) {
+        const mesh = new THREE.InstancedMesh(geometry, material, 0)
+        mesh.count = count
+        mesh.instanceMatrix = new THREE.InstancedBufferAttribute(
+            matrix.array,
+            matrix.itemSize
+        )
+        mesh.instanceMatrix.setUsage(matrix.usage)
+        return mesh
     }
 
     /**

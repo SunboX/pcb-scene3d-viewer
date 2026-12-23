@@ -112,12 +112,12 @@ function createFakeThree() {
 /**
  * Returns the numeric position attribute arrays from one rendered side group.
  * @param {any} sideGroup
- * @returns {number[][]}
+ * @returns {ArrayLike<number>[]}
  */
 function resolvePositionArrays(sideGroup) {
     return sideGroup.children
         .map((child) => child.geometry?.attributes?.get('position')?.array)
-        .filter((array) => Array.isArray(array))
+        .filter((array) => array?.length)
 }
 
 /**

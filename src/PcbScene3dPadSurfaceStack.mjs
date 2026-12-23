@@ -5,17 +5,23 @@ export class PcbScene3dPadSurfaceStack {
     static #COPLANAR_PAD_LIFT_MIL = 0.04
     static #SURFACE_Z_PRIORITY_DEFAULT = 0
     static #SURFACE_Z_PRIORITY_DRILLED = 1
+    static #CELL_SIZE_MIL = 100
+    static #MAX_CELLS_PER_PAD = 400
+
+    /** Pad faces by the cells that they touch. */
+    #cells = new Map()
+    /** Pad faces that are too large for cells or have no valid place. */
+    #largeFaces = []
 
     /**
      * Resolves a small lift for a pad face that overlaps previous pad faces.
-     * @param {{ bounds: { minX: number, maxX: number, minY: number, maxY: number }, zIndex: number, priority?: number }[]} stack
      * @param {{ x: number, y: number }} point Normalized pad anchor.
      * @param {{ rotation?: number | null, holeDiameter?: number | null }} pad Source pad.
      * @param {{ width: number, height: number, kind: 'circle' | 'rect' | 'rounded-rect', radius: number, offsetX: number, offsetY: number, hasHole?: boolean, holeDiameter?: number | null }} spec Pad face spec.
      * @param {boolean} mirrorY Whether underside coordinates are mirrored.
      * @returns {number}
      */
-    static resolveLift(stack, point, pad, spec, mirrorY) {
+    resolveLift(point, pad, spec, mirrorY) {
         const surface = PcbScene3dPadSurfaceStack.#resolveFootprint(
             point,
             pad,
@@ -28,25 +34,52 @@ export class PcbScene3dPadSurfaceStack {
         )
         let zIndex = priority
 
-        for (const previous of stack) {
+        const cells = PcbScene3dPadSurfaceStack.#resolveCells(surface.bounds)
+        const stacks = cells
+            ? cells.map((cell) => this.#cells.get(cell) || [])
+            : [...this.#cells.values()]
+        for (const previous of [this.#largeFaces, ...stacks].flat()) {
             if (
                 PcbScene3dPadSurfaceStack.#boundsOverlap(
                     surface.bounds,
                     previous.bounds
                 ) &&
-                priority >=
-                    Number(
-                        previous.priority ??
-                            PcbScene3dPadSurfaceStack
-                                .#SURFACE_Z_PRIORITY_DEFAULT
-                    )
+                priority >= previous.priority
             ) {
                 zIndex = Math.max(zIndex, previous.zIndex + 1)
             }
         }
 
-        stack.push({ bounds: surface.bounds, zIndex, priority })
+        const face = { bounds: surface.bounds, zIndex, priority }
+        if (!cells) this.#largeFaces.push(face)
+        for (const cell of cells || []) {
+            if (this.#cells.has(cell)) this.#cells.get(cell).push(face)
+            else this.#cells.set(cell, [face])
+        }
         return zIndex * PcbScene3dPadSurfaceStack.#COPLANAR_PAD_LIFT_MIL
+    }
+
+    /**
+     * Lists the cells that a pad face touches.
+     * @param {{ minX: number, maxX: number, minY: number, maxY: number }} bounds Bounds of the face.
+     * @returns {string[] | null} Cells, or null for a face that is too large or has no valid place.
+     */
+    static #resolveCells({ minX, maxX, minY, maxY }) {
+        const [left, right, low, high] = [minX, maxX, minY, maxY].map((value) =>
+            Math.floor(value / PcbScene3dPadSurfaceStack.#CELL_SIZE_MIL)
+        )
+        const count = (right - left + 1) * (high - low + 1)
+        if (!(count <= PcbScene3dPadSurfaceStack.#MAX_CELLS_PER_PAD)) {
+            return null
+        }
+
+        const cells = []
+        for (let column = left; column <= right; column += 1) {
+            for (let row = low; row <= high; row += 1) {
+                cells.push(column + ':' + row)
+            }
+        }
+        return cells
     }
 
     /**

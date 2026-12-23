@@ -102,3 +102,202 @@ for (const pendingKind of ['board', 'copper']) {
         }
     )
 }
+
+/**
+ * Lets the geometry stages of all runtimes be built by hand.
+ * @param {any} t Test context.
+ * @param {boolean} isRunning Whether a worker builds them beside the runtime.
+ * @returns {{ stages: string[], copper: ReturnType<typeof createDeferred>, reportCopper: (row: object) => void, copperTurn: Promise<void> | undefined }}
+ */
+function mockGeometryClient(t, isRunning) {
+    const client = {
+        stages: [],
+        copper: createDeferred(),
+        reportCopper: () => {},
+        copperTurn: undefined
+    }
+    const { prototype } = PcbScene3dGeometryWorkerClient
+    t.mock.getter(prototype, 'isRunning', () => isRunning)
+    t.mock.method(
+        prototype,
+        'build',
+        async (_THREE, kind, _scene, onProgress, turn) => {
+            client.stages.push(kind)
+            if (kind === 'copper') {
+                client.reportCopper = onProgress
+                client.copperTurn = turn
+                await client.copper.promise
+            }
+            const group = new FakeGroup()
+            group.add(new FakeGroup())
+            return group
+        }
+    )
+    return client
+}
+
+/**
+ * Creates a scene with a printed line, so that there is artwork to load.
+ * @returns {object}
+ */
+function createPrintedScene() {
+    const track = { x1: 0, y1: 0, x2: 50, y2: 0, width: 5 }
+    return {
+        board: {
+            widthMil: 1200,
+            heightMil: 800,
+            centerX: 0,
+            centerY: 0,
+            thicknessMil: 62,
+            segments: []
+        },
+        components: [],
+        detail: {
+            silkscreen: { top: { tracks: [track] } },
+            tracks: [],
+            arcs: [],
+            pads: [],
+            vias: []
+        },
+        externalPlacements: []
+    }
+}
+
+test('a worker builds the copper while the artwork is still loading', async (t) => {
+    const client = mockGeometryClient(t, true)
+    const dispose = t.mock.method(
+        PcbScene3dGeometryWorkerClient.prototype,
+        'dispose',
+        () => {}
+    )
+    const artwork = createDeferred()
+    const rows = []
+    const harness = createRuntimeHarness({
+        sceneDescription: createPrintedScene(),
+        loadSurface: () => artwork.promise.then(() => true),
+        onProgress: (row) => rows.push(row)
+    })
+    try {
+        await waitForCondition(
+            () => rows.some(({ stage }) => stage === 'artwork'),
+            'artwork start'
+        )
+        assert.deepEqual(client.stages, ['board', 'copper'])
+        client.reportCopper({ stage: 'copper', completed: 1, total: 2 })
+        assert.deepEqual(rows.at(-1), {
+            stage: 'copper',
+            completed: 1,
+            total: 2,
+            background: true
+        })
+        artwork.resolve()
+        await waitForCondition(
+            () => rows.at(-1).stage === 'copper' && !rows.at(-1).background,
+            'copper as the awaited stage'
+        )
+        client.reportCopper({ stage: 'copper', completed: 2, total: 2 })
+        assert.equal(rows.at(-1).background, undefined)
+        assert.equal(dispose.mock.callCount(), 0)
+        client.copper.resolve()
+        await harness.runtime.whenReady()
+        // Nothing is left for the worker to do.
+        assert.equal(dispose.mock.callCount(), 1)
+        assert.deepEqual(client.stages, ['board', 'copper'])
+    } finally {
+        artwork.resolve()
+        client.copper.resolve()
+        harness.restore()
+    }
+})
+
+for (const outcome of ['loads', 'fails']) {
+    test(`copper of a worker joins the scene once the artwork ${outcome}`, async (t) => {
+        const client = mockGeometryClient(t, true)
+        const artwork = createDeferred()
+        const harness = createRuntimeHarness({
+            sceneDescription: createPrintedScene(),
+            loadSurface: () =>
+                artwork.promise.then(() => {
+                    if (outcome === 'fails') throw new Error('No ink left.')
+                    return true
+                })
+        })
+        let isTurn = false
+        try {
+            await waitForCondition(
+                () => client.stages.includes('copper'),
+                'copper start'
+            )
+            client.copperTurn.then(() => (isTurn = true))
+            await new Promise((resolve) => setTimeout(resolve, 20))
+            assert.equal(isTurn, false)
+            artwork.resolve()
+            await waitForCondition(() => isTurn, 'turn of the copper')
+        } finally {
+            artwork.resolve()
+            client.copper.resolve()
+            harness.restore()
+        }
+    })
+}
+
+test('the copper waits for the artwork when no worker builds it', async (t) => {
+    const client = mockGeometryClient(t, false)
+    const artwork = createDeferred()
+    const rows = []
+    const harness = createRuntimeHarness({
+        sceneDescription: createPrintedScene(),
+        loadSurface: () => artwork.promise.then(() => true),
+        onProgress: (row) => rows.push(row)
+    })
+    try {
+        await waitForCondition(
+            () => rows.some(({ stage }) => stage === 'artwork'),
+            'artwork start'
+        )
+        assert.deepEqual(client.stages, ['board'])
+        artwork.resolve()
+        client.copper.resolve()
+        await harness.runtime.whenReady()
+        assert.deepEqual(client.stages, ['board', 'copper'])
+    } finally {
+        artwork.resolve()
+        client.copper.resolve()
+        harness.restore()
+    }
+})
+
+test('copper that fails beside the artwork is reported once it is needed', async (t) => {
+    const client = mockGeometryClient(t, true)
+    client.copper.promise = Promise.reject(new Error('Out of copper.'))
+    client.copper.promise.catch(() => {})
+    const artwork = createDeferred()
+    const rows = []
+    const failures = []
+    const harness = createRuntimeHarness({
+        sceneDescription: createPrintedScene(),
+        loadSurface: () => artwork.promise.then(() => true),
+        onProgress: (row) => rows.push(row),
+        onDiagnostics: (lines) =>
+            failures.push(...lines.filter((line) => /copper\./.test(line)))
+    })
+    try {
+        await waitForCondition(
+            () => client.stages.includes('copper'),
+            'copper start'
+        )
+        await new Promise((resolve) => setImmediate(resolve))
+        assert.deepEqual(failures, [])
+        artwork.resolve()
+        await waitForCondition(
+            () => rows.at(-1).stage === 'error',
+            'reported failure'
+        )
+        assert.deepEqual(failures, [
+            'Deferred 3D detail could not finish loading: Out of copper.'
+        ])
+    } finally {
+        artwork.resolve()
+        harness.restore()
+    }
+})

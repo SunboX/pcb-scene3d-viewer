@@ -1,8 +1,11 @@
+import { PcbScene3dStrokeBuilder } from './PcbScene3dStrokeBuilder.mjs'
+import { PcbScene3dStrokeJoints } from './PcbScene3dStrokeJoints.mjs'
 import { PcbScene3dWorkProgress } from './PcbScene3dWorkProgress.mjs'
-import { PcbScene3dArcUtils } from './PcbScene3dArcUtils.mjs'
 import { PcbScene3dCopperPrismBuilder } from './PcbScene3dCopperPrismBuilder.mjs'
 import { PcbScene3dPadFactory } from './PcbScene3dPadFactory.mjs'
+import { PcbScene3dPrismCutter } from './PcbScene3dPrismCutter.mjs'
 import { PcbScene3dCopperTextFactory } from './PcbScene3dCopperTextFactory.mjs'
+import { PcbScene3dFlatNormals } from './PcbScene3dFlatNormals.mjs'
 import { PcbScene3dMaskCoveredCopperMaterial } from './PcbScene3dMaskCoveredCopperMaterial.mjs'
 import { PcbScene3dCopperOcclusionClipper } from './PcbScene3dCopperOcclusionClipper.mjs'
 import { PcbScene3dCopperLayerFilter } from './PcbScene3dCopperLayerFilter.mjs'
@@ -17,9 +20,6 @@ import { PcbScene3dCopperFillLoopSetResolver } from './PcbScene3dCopperFillLoopS
  * Builds copper-detail meshes for the interactive 3D PCB scene.
  */
 export class PcbScene3dCopperFactory {
-    static #ARC_SEGMENT_DEGREES = 3
-    static #FULL_CIRCLE_EPSILON = 0.001
-    static #ROUND_CAP_SEGMENTS = 16
     static #COPPER_COLOR = 0xd9a61d
 
     /**
@@ -212,20 +212,14 @@ export class PcbScene3dCopperFactory {
                 normalizeBoardPoint,
                 mirrorY
             )
-        const trackMesh = PcbScene3dCopperFactory.#buildTrackMesh(
-            THREE,
-            measure('tracks'),
-            z,
-            normalizeBoardPoint,
-            mirrorY
-        )
-        const arcMesh = PcbScene3dCopperFactory.#buildArcMesh(
-            THREE,
-            measure('arcs'),
-            z,
-            normalizeBoardPoint,
-            mirrorY
-        )
+        const { trackMesh, arcMesh } =
+            PcbScene3dCopperFactory.#buildStrokeMeshes(
+                THREE,
+                { tracks: measure('tracks'), arcs: measure('arcs') },
+                z,
+                normalizeBoardPoint,
+                mirrorY
+            )
         const fillMesh = PcbScene3dCopperFillMeshBuilder.build(
             THREE,
             detail?.fills || [],
@@ -300,24 +294,16 @@ export class PcbScene3dCopperFactory {
         )
         const shouldUnionCoveredLayerPrimitives =
             PcbScene3dCopperFactory.#shouldUnionCoveredLayerPrimitives(options)
+        const cutter = new PcbScene3dPrismCutter(occlusionCutouts)
         let coverageContext = null
-        let trackMesh = PcbScene3dCopperFactory.#buildTrackMesh(
+        // The side that faces the board never shows through the solder mask.
+        let { trackMesh, arcMesh } = PcbScene3dCopperFactory.#buildStrokeMeshes(
             THREE,
-            measure('tracks'),
+            { tracks: measure('tracks'), arcs: measure('arcs') },
             z,
             normalizeBoardPoint,
             mirrorY,
-            material,
-            occlusionCutouts
-        )
-        let arcMesh = PcbScene3dCopperFactory.#buildArcMesh(
-            THREE,
-            measure('arcs'),
-            z,
-            normalizeBoardPoint,
-            mirrorY,
-            material,
-            occlusionCutouts
+            { material, cutter, hasLowerSide: false }
         )
         if (
             shouldUnionCoveredLayerPrimitives &&
@@ -356,7 +342,8 @@ export class PcbScene3dCopperFactory {
                 surfaceOnly: true,
                 clipContainedFillOverlaps: shouldUnionCoveredLayerPrimitives,
                 loopSets,
-                coverageContext
+                coverageContext,
+                cutter
             }
         )
         const textGroup = PcbScene3dCopperTextFactory.buildGroup(
@@ -371,7 +358,8 @@ export class PcbScene3dCopperFactory {
                 ...PcbScene3dMaskCoveredCopperMaterial.textOptions(
                     options?.solderMaskColor
                 ),
-                drillCutouts: occlusionCutouts
+                drillCutouts: occlusionCutouts,
+                cutter
             }
         )
         const textMesh = textGroup.children[0] || null
@@ -404,113 +392,75 @@ export class PcbScene3dCopperFactory {
     }
 
     /**
-     * Builds one widened copper-track mesh for one face.
+     * Builds the widened copper tracks and arcs of one face.
      * @param {any} THREE
-     * @param {any[]} tracks
+     * @param {{ tracks: Iterable<any>, arcs: Iterable<any> }} strokes Tracks and arcs.
      * @param {number} z
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
      * @param {boolean} mirrorY
-     * @param {any | null} [material] Optional material override.
-     * @param {{ x: number, y: number }[][]} [cutouts] Optional geometry cutouts.
-     * @returns {any | null}
+     * @param {{ material?: any, cutter?: PcbScene3dPrismCutter, hasLowerSide?: boolean }} [options] Material override, cutter of the openings, and whether the side that faces the board is needed.
+     * @returns {{ trackMesh: any | null, arcMesh: any | null }}
      */
-    static #buildTrackMesh(
+    static #buildStrokeMeshes(
         THREE,
-        tracks,
+        { tracks, arcs },
         z,
         normalizeBoardPoint,
         mirrorY,
-        material = null,
-        cutouts = []
+        options = {}
     ) {
-        const positions = []
-
+        const halfThickness = PcbScene3dCopperPrismBuilder.halfThicknessMil()
+        const builderOptions = {
+            topZ: z + halfThickness,
+            bottomZ: z - halfThickness,
+            hasLowerSide: options.hasLowerSide,
+            joints: new PcbScene3dStrokeJoints()
+        }
+        const trackStrokes = new PcbScene3dStrokeBuilder(builderOptions)
+        const arcStrokes = new PcbScene3dStrokeBuilder(builderOptions)
+        const resolvePoint = (x, y) =>
+            PcbScene3dCopperFactory.#normalizePoint(
+                normalizeBoardPoint,
+                Number(x || 0),
+                Number(y || 0),
+                mirrorY
+            )
         for (const track of tracks) {
-            const start = PcbScene3dCopperFactory.#normalizePoint(
-                normalizeBoardPoint,
-                Number(track?.x1 || 0),
-                Number(track?.y1 || 0),
-                mirrorY
-            )
-            const end = PcbScene3dCopperFactory.#normalizePoint(
-                normalizeBoardPoint,
-                Number(track?.x2 || 0),
-                Number(track?.y2 || 0),
-                mirrorY
-            )
-            PcbScene3dCopperFactory.#appendTrackTriangles(
-                positions,
-                start,
-                end,
-                Number(track?.width || 0),
-                z,
+            trackStrokes.addTrack(
+                resolvePoint(track?.x1, track?.y1),
+                resolvePoint(track?.x2, track?.y2),
+                track?.width,
                 track
             )
         }
-
-        return PcbScene3dCopperFactory.#buildStrokeMesh(
-            THREE,
-            positions,
-            material,
-            cutouts
-        )
-    }
-
-    /**
-     * Builds one widened copper-arc mesh for one face.
-     * @param {any} THREE
-     * @param {any[]} arcs
-     * @param {number} z
-     * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
-     * @param {boolean} mirrorY
-     * @param {any | null} [material] Optional material override.
-     * @param {{ x: number, y: number }[][]} [cutouts] Optional geometry cutouts.
-     * @returns {any | null}
-     */
-    static #buildArcMesh(
-        THREE,
-        arcs,
-        z,
-        normalizeBoardPoint,
-        mirrorY,
-        material = null,
-        cutouts = []
-    ) {
-        const positions = []
-
         for (const arc of arcs) {
-            const center = PcbScene3dCopperFactory.#normalizePoint(
-                normalizeBoardPoint,
-                Number(arc?.x || 0),
-                Number(arc?.y || 0),
-                mirrorY
-            )
-            PcbScene3dCopperFactory.#appendArcTriangles(
-                positions,
-                center,
-                arc,
-                z,
-                mirrorY
-            )
+            arcStrokes.addArc(resolvePoint(arc?.x, arc?.y), arc, mirrorY)
         }
 
-        return PcbScene3dCopperFactory.#buildStrokeMesh(
-            THREE,
-            positions,
-            material,
-            cutouts
-        )
+        return {
+            trackMesh: PcbScene3dCopperFactory.#buildStrokeMesh(
+                THREE,
+                trackStrokes,
+                options
+            ),
+            arcMesh: PcbScene3dCopperFactory.#buildStrokeMesh(
+                THREE,
+                arcStrokes,
+                options
+            )
+        }
     }
 
     /**
-     * Builds one copper stroke mesh from triangle positions.
+     * Builds one copper stroke mesh.
      * @param {any} THREE
-     * @param {number[]} positions
-     * @param {any | null} [material] Optional material override.
-     * @param {{ x: number, y: number }[][]} [cutouts] Optional geometry cutouts.
+     * @param {PcbScene3dStrokeBuilder} strokes Strokes of one face.
+     * @param {{ material?: any, cutter?: PcbScene3dPrismCutter }} options Material override and cutter of the openings.
      * @returns {any | null}
      */
-    static #buildStrokeMesh(THREE, positions, material = null, cutouts = []) {
+    static #buildStrokeMesh(THREE, strokes, { material, cutter }) {
+        const triangles = strokes.build()
+        const positions = cutter?.remaining(triangles) ?? triangles
         if (!positions.length) {
             return null
         }
@@ -520,18 +470,11 @@ export class PcbScene3dCopperFactory {
             'position',
             new THREE.Float32BufferAttribute(positions, 3)
         )
-        const clippedGeometry = PcbScene3dCopperOcclusionClipper.filter(
-            THREE,
-            geometry,
-            cutouts
-        )
-
-        if (!clippedGeometry) {
-            return null
-        }
+        // Covered copper gets its normals after it was pressed into the mask.
+        if (!material) PcbScene3dFlatNormals.compute(THREE, geometry)
 
         return new THREE.Mesh(
-            clippedGeometry,
+            geometry,
             material || PcbScene3dCopperFactory.#buildMaterial(THREE)
         )
     }
@@ -551,430 +494,6 @@ export class PcbScene3dCopperFactory {
             polygonOffsetFactor: -2,
             polygonOffsetUnits: -2
         })
-    }
-
-    /**
-     * Appends one widened track quad as two triangles.
-     * @param {number[]} positions
-     * @param {{ x: number, y: number }} start
-     * @param {{ x: number, y: number }} end
-     * @param {number} width
-     * @param {number} z
-     * @param {object} [options]
-     * @returns {void}
-     */
-    static #appendTrackTriangles(
-        positions,
-        start,
-        end,
-        width,
-        z,
-        options = {}
-    ) {
-        const dx = end.x - start.x
-        const dy = end.y - start.y
-        const length = Math.hypot(dx, dy)
-        const halfWidth = Math.max(Number(width || 0), 1) / 2
-
-        if (length <= 0.001) {
-            const minX = start.x - halfWidth
-            const maxX = start.x + halfWidth
-            const minY = start.y - halfWidth
-            const maxY = start.y + halfWidth
-
-            PcbScene3dCopperFactory.#appendDiscTriangles(
-                positions,
-                { x: (minX + maxX) / 2, y: (minY + maxY) / 2 },
-                halfWidth,
-                z
-            )
-            return
-        }
-
-        const normalX = (-dy / length) * halfWidth
-        const normalY = (dx / length) * halfWidth
-
-        PcbScene3dCopperFactory.#appendQuadTriangles(
-            positions,
-            { x: start.x + normalX, y: start.y + normalY },
-            { x: end.x + normalX, y: end.y + normalY },
-            { x: end.x - normalX, y: end.y - normalY },
-            { x: start.x - normalX, y: start.y - normalY },
-            z
-        )
-        PcbScene3dCopperPrismBuilder.appendBoundarySideTriangles(
-            positions,
-            { x: start.x + normalX, y: start.y + normalY },
-            { x: end.x + normalX, y: end.y + normalY },
-            z
-        )
-        PcbScene3dCopperPrismBuilder.appendBoundarySideTriangles(
-            positions,
-            { x: end.x - normalX, y: end.y - normalY },
-            { x: start.x - normalX, y: start.y - normalY },
-            z
-        )
-        if (options?.capStartRound !== false) {
-            PcbScene3dCopperFactory.#appendRoundCapTriangles(
-                positions,
-                start,
-                halfWidth,
-                z,
-                -dx / length,
-                -dy / length,
-                options?.capStartSideWall !== false
-            )
-        }
-        if (options?.capEndRound !== false) {
-            PcbScene3dCopperFactory.#appendRoundCapTriangles(
-                positions,
-                end,
-                halfWidth,
-                z,
-                dx / length,
-                dy / length,
-                options?.capEndSideWall !== false
-            )
-        }
-    }
-
-    /**
-     * Appends one widened arc band as triangles.
-     * @param {number[]} positions
-     * @param {{ x: number, y: number }} center
-     * @param {{ radius?: number, width?: number, startAngle?: number, endAngle?: number, sweepAngle?: number }} arc
-     * @param {number} z
-     * @param {boolean} mirrorY
-     * @returns {void}
-     */
-    static #appendArcTriangles(positions, center, arc, z, mirrorY) {
-        const strokeWidth = Math.max(Number(arc?.width || 0), 1)
-        const radius = Math.max(Number(arc?.radius || 0), strokeWidth / 2, 0.8)
-        const outerRadius = radius + strokeWidth / 2
-        const innerRadius = Math.max(radius - strokeWidth / 2, 0)
-        const startAngleRad = (Number(arc?.startAngle || 0) * Math.PI) / 180
-        const deltaAngleDeg = PcbScene3dArcUtils.resolveArcSweepDelta(arc)
-        const isFullCircle =
-            Math.abs(deltaAngleDeg) <=
-                PcbScene3dCopperFactory.#FULL_CIRCLE_EPSILON ||
-            Math.abs(deltaAngleDeg) >=
-                360 - PcbScene3dCopperFactory.#FULL_CIRCLE_EPSILON
-        const deltaAngleRad = isFullCircle
-            ? Math.PI * 2
-            : (deltaAngleDeg * Math.PI) / 180
-        const segments = Math.max(
-            isFullCircle ? 20 : 8,
-            Math.ceil(
-                Math.abs(deltaAngleDeg) /
-                    PcbScene3dCopperFactory.#ARC_SEGMENT_DEGREES
-            )
-        )
-        const yDirection = mirrorY ? -1 : 1
-
-        for (let index = 0; index < segments; index += 1) {
-            const startAngle =
-                startAngleRad + (deltaAngleRad * index) / segments
-            const endAngle =
-                startAngleRad + (deltaAngleRad * (index + 1)) / segments
-            const outerStart = {
-                x: center.x + Math.cos(startAngle) * outerRadius,
-                y: center.y + Math.sin(startAngle) * outerRadius * yDirection
-            }
-            const outerEnd = {
-                x: center.x + Math.cos(endAngle) * outerRadius,
-                y: center.y + Math.sin(endAngle) * outerRadius * yDirection
-            }
-
-            if (innerRadius <= 0.001) {
-                PcbScene3dCopperPrismBuilder.appendTriangle(
-                    positions,
-                    { x: center.x, y: center.y },
-                    outerStart,
-                    outerEnd,
-                    z
-                )
-                PcbScene3dCopperPrismBuilder.appendBoundarySideTriangles(
-                    positions,
-                    outerStart,
-                    outerEnd,
-                    z
-                )
-                continue
-            }
-
-            const innerStart = {
-                x: center.x + Math.cos(startAngle) * innerRadius,
-                y: center.y + Math.sin(startAngle) * innerRadius * yDirection
-            }
-            const innerEnd = {
-                x: center.x + Math.cos(endAngle) * innerRadius,
-                y: center.y + Math.sin(endAngle) * innerRadius * yDirection
-            }
-
-            PcbScene3dCopperFactory.#appendQuadTriangles(
-                positions,
-                outerStart,
-                outerEnd,
-                innerEnd,
-                innerStart,
-                z
-            )
-            PcbScene3dCopperPrismBuilder.appendBoundarySideTriangles(
-                positions,
-                outerStart,
-                outerEnd,
-                z
-            )
-            PcbScene3dCopperPrismBuilder.appendBoundarySideTriangles(
-                positions,
-                innerEnd,
-                innerStart,
-                z
-            )
-        }
-
-        if (!isFullCircle) {
-            const sweepDirection = deltaAngleRad < 0 ? -1 : 1
-            const startTangent = PcbScene3dCopperFactory.#resolveArcTangent(
-                startAngleRad,
-                yDirection,
-                sweepDirection
-            )
-            const endTangent = PcbScene3dCopperFactory.#resolveArcTangent(
-                startAngleRad + deltaAngleRad,
-                yDirection,
-                sweepDirection
-            )
-
-            PcbScene3dCopperFactory.#appendRoundCapTriangles(
-                positions,
-                {
-                    x: center.x + Math.cos(startAngleRad) * radius,
-                    y: center.y + Math.sin(startAngleRad) * radius * yDirection
-                },
-                strokeWidth / 2,
-                z,
-                -startTangent.x,
-                -startTangent.y
-            )
-            PcbScene3dCopperFactory.#appendRoundCapTriangles(
-                positions,
-                {
-                    x:
-                        center.x +
-                        Math.cos(startAngleRad + deltaAngleRad) * radius,
-                    y:
-                        center.y +
-                        Math.sin(startAngleRad + deltaAngleRad) *
-                            radius *
-                            yDirection
-                },
-                strokeWidth / 2,
-                z,
-                endTangent.x,
-                endTangent.y
-            )
-        }
-    }
-
-    /**
-     * Appends one rectangle as two triangles.
-     * @param {number[]} positions
-     * @param {{ x: number, y: number }} a
-     * @param {{ x: number, y: number }} b
-     * @param {{ x: number, y: number }} c
-     * @param {{ x: number, y: number }} d
-     * @param {number} z
-     * @returns {void}
-     */
-    static #appendQuadTriangles(positions, a, b, c, d, z) {
-        PcbScene3dCopperPrismBuilder.appendTriangle(positions, a, b, c, z)
-        PcbScene3dCopperPrismBuilder.appendTriangle(positions, a, c, d, z)
-    }
-
-    /**
-     * Appends one filled circle fan.
-     * @param {number[]} positions
-     * @param {{ x: number, y: number }} center
-     * @param {number} radius
-     * @param {number} z
-     * @returns {void}
-     */
-    static #appendDiscTriangles(positions, center, radius, z) {
-        const safeRadius = Math.max(Number(radius || 0), 0)
-        if (safeRadius <= 0) return
-
-        for (
-            let index = 0;
-            index < PcbScene3dCopperFactory.#ROUND_CAP_SEGMENTS;
-            index += 1
-        ) {
-            const startAngle =
-                (Math.PI * 2 * index) /
-                PcbScene3dCopperFactory.#ROUND_CAP_SEGMENTS
-            const endAngle =
-                (Math.PI * 2 * (index + 1)) /
-                PcbScene3dCopperFactory.#ROUND_CAP_SEGMENTS
-
-            PcbScene3dCopperPrismBuilder.appendTriangle(
-                positions,
-                center,
-                {
-                    x: center.x + Math.cos(startAngle) * safeRadius,
-                    y: center.y + Math.sin(startAngle) * safeRadius
-                },
-                {
-                    x: center.x + Math.cos(endAngle) * safeRadius,
-                    y: center.y + Math.sin(endAngle) * safeRadius
-                },
-                z
-            )
-            PcbScene3dCopperPrismBuilder.appendBoundarySideTriangles(
-                positions,
-                {
-                    x: center.x + Math.cos(startAngle) * safeRadius,
-                    y: center.y + Math.sin(startAngle) * safeRadius
-                },
-                {
-                    x: center.x + Math.cos(endAngle) * safeRadius,
-                    y: center.y + Math.sin(endAngle) * safeRadius
-                },
-                z
-            )
-        }
-    }
-
-    /**
-     * Appends only the exposed half of one rounded stroke endpoint.
-     * @param {number[]} positions Position buffer.
-     * @param {{ x: number, y: number }} center Cap center.
-     * @param {number} radius Cap radius.
-     * @param {number} z Center Z position.
-     * @param {number} outwardX Outward unit X.
-     * @param {number} outwardY Outward unit Y.
-     * @param {boolean} [includeSideWall] Emits cap perimeter wall.
-     * @returns {void}
-     */
-    static #appendRoundCapTriangles(
-        positions,
-        center,
-        radius,
-        z,
-        outwardX,
-        outwardY,
-        includeSideWall = true
-    ) {
-        const safeRadius = Math.max(Number(radius || 0), 0)
-        const outwardLength = Math.hypot(outwardX, outwardY)
-        if (safeRadius <= 0) return
-        if (outwardLength <= 0.001) {
-            PcbScene3dCopperFactory.#appendDiscTriangles(
-                positions,
-                center,
-                safeRadius,
-                z
-            )
-            return
-        }
-
-        const unitX = outwardX / outwardLength
-        const unitY = outwardY / outwardLength
-        const normalX = -unitY
-        const normalY = unitX
-
-        for (
-            let index = 0;
-            index < PcbScene3dCopperFactory.#ROUND_CAP_SEGMENTS;
-            index += 1
-        ) {
-            const startAngle =
-                -Math.PI / 2 +
-                (Math.PI * index) / PcbScene3dCopperFactory.#ROUND_CAP_SEGMENTS
-            const endAngle =
-                -Math.PI / 2 +
-                (Math.PI * (index + 1)) /
-                    PcbScene3dCopperFactory.#ROUND_CAP_SEGMENTS
-            const start = PcbScene3dCopperFactory.#resolveCapPoint(
-                center,
-                safeRadius,
-                unitX,
-                unitY,
-                normalX,
-                normalY,
-                startAngle
-            )
-            const end = PcbScene3dCopperFactory.#resolveCapPoint(
-                center,
-                safeRadius,
-                unitX,
-                unitY,
-                normalX,
-                normalY,
-                endAngle
-            )
-
-            PcbScene3dCopperPrismBuilder.appendTriangle(
-                positions,
-                center,
-                start,
-                end,
-                z
-            )
-            if (includeSideWall) {
-                PcbScene3dCopperPrismBuilder.appendBoundarySideTriangles(
-                    positions,
-                    start,
-                    end,
-                    z
-                )
-            }
-        }
-    }
-
-    /**
-     * Resolves one point on an oriented round cap boundary.
-     * @param {{ x: number, y: number }} center Cap center.
-     * @param {number} radius Cap radius.
-     * @param {number} unitX Outward X direction.
-     * @param {number} unitY Outward Y direction.
-     * @param {number} normalX Cap normal X direction.
-     * @param {number} normalY Cap normal Y direction.
-     * @param {number} angle Local cap angle.
-     * @returns {{ x: number, y: number }}
-     */
-    static #resolveCapPoint(
-        center,
-        radius,
-        unitX,
-        unitY,
-        normalX,
-        normalY,
-        angle
-    ) {
-        return {
-            x:
-                center.x +
-                unitX * Math.cos(angle) * radius +
-                normalX * Math.sin(angle) * radius,
-            y:
-                center.y +
-                unitY * Math.cos(angle) * radius +
-                normalY * Math.sin(angle) * radius
-        }
-    }
-
-    /**
-     * Resolves one normalized centerline tangent for an arc endpoint.
-     * @param {number} angle Endpoint angle in radians.
-     * @param {number} yDirection Mirrored Y direction.
-     * @param {number} sweepDirection Arc sweep direction.
-     * @returns {{ x: number, y: number }}
-     */
-    static #resolveArcTangent(angle, yDirection, sweepDirection) {
-        return {
-            x: -Math.sin(angle) * sweepDirection,
-            y: Math.cos(angle) * yDirection * sweepDirection
-        }
     }
 
     /**

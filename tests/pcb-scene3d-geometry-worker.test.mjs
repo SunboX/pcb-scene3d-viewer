@@ -191,6 +191,43 @@ for (const kind of ['board', 'copper']) {
     )
 }
 
+test('a worker that loads its modules ahead builds the same geometry', async () => {
+    const worker = createWorker()
+    const answers = []
+    worker.addEventListener('message', ({ data }) => answers.push(data.type))
+    for (const threeModuleUrl of [
+        'data:text/javascript,throw new Error("not there")',
+        import.meta.resolve('three')
+    ]) {
+        worker.postMessage({
+            type: 'scene3d:geometry-prepare',
+            threeModuleUrl
+        })
+    }
+    const client = new PcbScene3dGeometryWorkerClient({
+        workerFactory: () => worker,
+        threeModuleUrl: import.meta.resolve('three')
+    })
+    const expected = PcbScene3dGeneratedGeometryBuilder.build(
+        THREE,
+        'board',
+        createScene()
+    )
+    try {
+        const actual = await client.build(THREE, 'board', createScene())
+        assert.deepEqual(snapshot(actual), snapshot(expected))
+        // Only the module that is not there is reported.
+        assert.deepEqual(answers.sort(), [
+            'scene3d:geometry-success',
+            'scene3d:geometry-unprepared'
+        ])
+        PcbScene3dGeometryTransfer.dispose(actual)
+    } finally {
+        client.dispose()
+        PcbScene3dGeometryTransfer.dispose(expected)
+    }
+})
+
 test('unavailable or failed workers fall back to the complete generated geometry', async () => {
     const scene = createScene()
     for (const workerFactory of [

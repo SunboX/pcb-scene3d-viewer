@@ -457,8 +457,8 @@ test('PcbScene3dSilkscreenFactory builds top and bottom overlay groups', () => {
     assert.equal(topTrackBounds.maxX, 24)
     assert.equal(topTrackBounds.minY, -59)
     assert.equal(topTrackBounds.maxY, -51)
-    assert.equal(topTrackBounds.minZ, 32.14)
-    assert.equal(topTrackBounds.maxZ, 32.14)
+    assert.equal(topTrackBounds.minZ, Math.fround(32.14))
+    assert.equal(topTrackBounds.maxZ, Math.fround(32.14))
     assert.ok(topArcBounds.maxX - topArcBounds.minX > 18)
     assert.ok(topArcBounds.maxY - topArcBounds.minY > 4)
     assert.equal(topFillMesh.geometry.type, 'BoxGeometry')
@@ -471,8 +471,8 @@ test('PcbScene3dSilkscreenFactory builds top and bottom overlay groups', () => {
     assert.ok(bottomTrackBounds.minY < -176)
     assert.ok(bottomTrackBounds.maxY <= -142)
     assert.ok(bottomTrackBounds.maxY > -144)
-    assert.equal(bottomTrackBounds.minZ, 32.14)
-    assert.equal(bottomTrackBounds.maxZ, 32.14)
+    assert.equal(bottomTrackBounds.minZ, Math.fround(32.14))
+    assert.equal(bottomTrackBounds.maxZ, Math.fround(32.14))
 })
 
 test('PcbScene3dSilkscreenFactory renders start-equals-end arcs as full circles', () => {
@@ -510,8 +510,8 @@ test('PcbScene3dSilkscreenFactory renders start-equals-end arcs as full circles'
 
     assert.ok(bounds.maxX - bounds.minX > 45)
     assert.ok(bounds.maxY - bounds.minY > 45)
-    assert.equal(bounds.minZ, 12.04)
-    assert.equal(bounds.maxZ, 12.04)
+    assert.equal(bounds.minZ, Math.fround(12.04))
+    assert.equal(bounds.maxZ, Math.fround(12.04))
 })
 
 test('PcbScene3dSilkscreenFactory preserves authored sub-mil track widths', () => {
@@ -888,6 +888,9 @@ test('PcbScene3dSilkscreenFactory renders TrueType silkscreen as textured text',
         assert.equal(textMesh.material.options.metalness, undefined)
         assert.equal(textMesh.material.options.transparent, true)
         assert.equal(textMesh.material.options.depthWrite, false)
+        // One pass shows a flat plate from both of its sides.
+        assert.equal(textMesh.material.options.side, THREE.DoubleSide)
+        assert.equal(textMesh.material.options.forceSinglePass, true)
         assert.equal(textMesh.position.x, 15)
         assert.equal(textMesh.position.y, 20)
         assert.ok(textMesh.position.z > 18)

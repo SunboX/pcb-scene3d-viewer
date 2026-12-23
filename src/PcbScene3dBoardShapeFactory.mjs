@@ -1,8 +1,10 @@
 import { PcbScene3dBoardEdgeCutoutBuilder } from './PcbScene3dBoardEdgeCutoutBuilder.mjs'
 import { PcbScene3dBoardCutoutPathFactory } from './PcbScene3dBoardCutoutPathFactory.mjs'
+import { PcbScene3dContourIndex } from './PcbScene3dContourIndex.mjs'
 import { PcbScene3dDrillPathFactory } from './PcbScene3dDrillPathFactory.mjs'
 import { PcbScene3dOutlineBuilder } from './PcbScene3dOutlineBuilder.mjs'
 import { PcbScene3dPlatedDrillSpecResolver } from './PcbScene3dPlatedDrillSpecResolver.mjs'
+import { PcbScene3dShapeGeometryFactory } from './PcbScene3dShapeGeometryFactory.mjs'
 
 /**
  * Builds the board solid profile, including drilled holes.
@@ -31,67 +33,51 @@ export class PcbScene3dBoardShapeFactory {
         detail = {},
         normalizeBoardPoint = (x, y) => ({ x, y })
     ) {
-        const baseShape = PcbScene3dBoardShapeFactory.#buildBaseShape(
-            THREE,
-            board
-        )
-        const contourPoints =
-            PcbScene3dBoardEdgeCutoutBuilder.resolveShapePoints(baseShape)
+        const { shape, contourPoints, innerCutouts } =
+            PcbScene3dBoardShapeFactory.#resolveOutline(
+                THREE,
+                board,
+                detail,
+                normalizeBoardPoint
+            )
         const boardCutouts = PcbScene3dBoardCutoutPathFactory.resolve(
             THREE,
             board,
             normalizeBoardPoint
         )
-        const drillCutouts = PcbScene3dBoardShapeFactory.#resolveDrillCutouts(
-            THREE,
-            detail,
-            normalizeBoardPoint
-        )
-        const edgeCutouts = drillCutouts.filter(
-            (cutout) =>
-                cutout.isCircular &&
-                !PcbScene3dBoardEdgeCutoutBuilder.isHoleInsideContour(
-                    cutout.points,
+        for (const cutout of [...boardCutouts, ...innerCutouts]) {
+            if (
+                PcbScene3dBoardShapeFactory.#isInsideContour(
+                    cutout,
                     contourPoints
-                )
-        )
-        const shape = edgeCutouts.length
-            ? PcbScene3dBoardEdgeCutoutBuilder.buildShapeFromPoints(
-                  THREE,
-                  PcbScene3dBoardEdgeCutoutBuilder.applyCircularEdgeCutouts(
-                      contourPoints,
-                      edgeCutouts
-                  )
-              )
-            : baseShape
-        const finalContourPoints = edgeCutouts.length
-            ? PcbScene3dBoardEdgeCutoutBuilder.resolveShapePoints(shape)
-            : contourPoints
-        for (const cutout of boardCutouts) {
-            if (
-                PcbScene3dBoardEdgeCutoutBuilder.isHoleInsideContour(
-                    cutout.points,
-                    finalContourPoints
-                )
-            ) {
-                shape.holes.push(cutout.path)
-            }
-        }
-        for (const cutout of drillCutouts) {
-            if (edgeCutouts.includes(cutout)) {
-                continue
-            }
-            if (
-                !cutout.isCircular ||
-                PcbScene3dBoardEdgeCutoutBuilder.isHoleInsideContour(
-                    cutout.points,
-                    finalContourPoints
                 )
             ) {
                 shape.holes.push(cutout.path)
             }
         }
         return shape
+    }
+
+    /**
+     * Builds the outline of the board without its inner holes.
+     * @param {any} THREE
+     * @param {{ widthMil?: number, heightMil?: number, segments?: Array<Record<string, number | string>> }} board
+     * @param {{ pads?: any[], vias?: any[] }} [detail]
+     * @param {(x: number, y: number) => { x: number, y: number }} [normalizeBoardPoint]
+     * @returns {any}
+     */
+    static buildOutlineShape(
+        THREE,
+        board,
+        detail = {},
+        normalizeBoardPoint = (x, y) => ({ x, y })
+    ) {
+        return PcbScene3dBoardShapeFactory.#resolveOutline(
+            THREE,
+            board,
+            detail,
+            normalizeBoardPoint
+        ).shape
     }
 
     /**
@@ -112,25 +98,93 @@ export class PcbScene3dBoardShapeFactory {
             return []
         }
 
-        const contourPoints =
-            PcbScene3dBoardEdgeCutoutBuilder.resolveShapePoints(
-                PcbScene3dBoardShapeFactory.#buildBaseShape(THREE, board)
-            )
+        return PcbScene3dBoardShapeFactory.#resolveOutline(
+            THREE,
+            board,
+            detail,
+            normalizeBoardPoint
+        ).edgeCutouts.map((cutout) => cutout.drillSpec)
+    }
 
-        return PcbScene3dBoardShapeFactory.#resolveDrillCutouts(
+    /**
+     * Resolves the board outline with the notches of drills on its edge.
+     * @param {any} THREE
+     * @param {{ widthMil?: number, heightMil?: number, segments?: Array<Record<string, number | string>> }} board
+     * @param {{ pads?: any[], vias?: any[] }} detail
+     * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
+     * @returns {{ shape: any, contourPoints: { x: number, y: number }[], edgeCutouts: object[], innerCutouts: object[] }}
+     */
+    static #resolveOutline(THREE, board, detail, normalizeBoardPoint) {
+        const baseShape = PcbScene3dBoardShapeFactory.#buildBaseShape(
+            THREE,
+            board
+        )
+        const contourPoints =
+            PcbScene3dBoardEdgeCutoutBuilder.resolveShapePoints(baseShape)
+        const edgeCutouts = []
+        const innerCutouts = []
+        for (const cutout of PcbScene3dBoardShapeFactory.#resolveDrillCutouts(
             THREE,
             detail,
             normalizeBoardPoint
-        )
-            .filter(
-                (cutout) =>
-                    cutout.isCircular &&
-                    !PcbScene3dBoardEdgeCutoutBuilder.isHoleInsideContour(
-                        cutout.points,
-                        contourPoints
-                    )
+        )) {
+            const isInside = PcbScene3dBoardShapeFactory.#isInsideContour(
+                cutout,
+                contourPoints
             )
-            .map((cutout) => cutout.drillSpec)
+            ;(isInside ? innerCutouts : edgeCutouts).push(cutout)
+        }
+        if (!edgeCutouts.length) {
+            return {
+                shape: baseShape,
+                contourPoints,
+                edgeCutouts,
+                innerCutouts
+            }
+        }
+
+        const shape = PcbScene3dBoardEdgeCutoutBuilder.buildShapeFromPoints(
+            THREE,
+            PcbScene3dBoardEdgeCutoutBuilder.applyCircularEdgeCutouts(
+                contourPoints,
+                edgeCutouts
+            )
+        )
+        return {
+            shape,
+            contourPoints:
+                PcbScene3dBoardEdgeCutoutBuilder.resolveShapePoints(shape),
+            edgeCutouts,
+            innerCutouts
+        }
+    }
+
+    /**
+     * Tells whether a cutout can become a hole. Slots always do, because the
+     * outline gets notches for round drills only.
+     * @param {{ points?: { x: number, y: number }[], drillSpec?: object, isCircular?: boolean, centerX?: number, centerY?: number, radius?: number }} cutout Board cutout or drill.
+     * @param {{ x: number, y: number }[]} contourPoints Outline points.
+     * @returns {boolean}
+     */
+    static #isInsideContour(cutout, contourPoints) {
+        if (cutout.isCircular) {
+            return (
+                contourPoints.length >= 3 &&
+                PcbScene3dContourIndex.of(contourPoints).containsCircle(
+                    cutout.centerX,
+                    cutout.centerY,
+                    cutout.radius
+                )
+            )
+        }
+
+        return (
+            Boolean(cutout.drillSpec) ||
+            PcbScene3dBoardEdgeCutoutBuilder.isHoleInsideContour(
+                cutout.points,
+                contourPoints
+            )
+        )
     }
 
     /**
@@ -196,7 +250,7 @@ export class PcbScene3dBoardShapeFactory {
             detail,
             normalizeBoardPoint
         )
-        const geometry = new THREE.ExtrudeGeometry(shape, {
+        const geometry = PcbScene3dShapeGeometryFactory.extrude(THREE, shape, {
             depth: thicknessMil,
             bevelEnabled: false,
             curveSegments: PcbScene3dBoardShapeFactory.#CURVE_SEGMENTS
@@ -217,7 +271,7 @@ export class PcbScene3dBoardShapeFactory {
      * @param {any} THREE
      * @param {{ pads?: any[], vias?: any[] }} detail
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
-     * @returns {{ path: any, points: { x: number, y: number }[], centerX: number, centerY: number, radius: number, isCircular: boolean, drillSpec: { x: number, y: number, diameter: number, slotLength?: number | null, rotationDeg?: number | null } }[]}
+     * @returns {{ path: any, centerX: number, centerY: number, radius: number, isCircular: boolean, drillSpec: { x: number, y: number, diameter: number, slotLength?: number | null, rotationDeg?: number | null } }[]}
      */
     static #resolveDrillCutouts(THREE, detail, normalizeBoardPoint) {
         return PcbScene3dDrillPathFactory.resolveBoardDrillSpecs(detail)
@@ -238,17 +292,9 @@ export class PcbScene3dBoardShapeFactory {
                     PcbScene3dBoardShapeFactory.#isCircularDrillSpec(
                         normalizedSpec
                     )
-                const points = isCircular
-                    ? PcbScene3dBoardEdgeCutoutBuilder.buildCircularCutoutPoints(
-                          Number(normalizedSpec.x || 0),
-                          Number(normalizedSpec.y || 0),
-                          diameter / 2
-                      )
-                    : PcbScene3dBoardShapeFactory.#resolvePathPoints(path)
 
                 return {
                     path,
-                    points,
                     centerX: Number(normalizedSpec.x || 0),
                     centerY: Number(normalizedSpec.y || 0),
                     radius: diameter / 2,
@@ -256,23 +302,7 @@ export class PcbScene3dBoardShapeFactory {
                     drillSpec
                 }
             })
-            .filter((cutout) => cutout.path && cutout.points.length >= 3)
-    }
-
-    /**
-     * Resolves sampled points from one path.
-     * @param {{ getPoints?: (segments: number) => { x: number, y: number }[] } | null} path
-     * @returns {{ x: number, y: number }[]}
-     */
-    static #resolvePathPoints(path) {
-        return (
-            path?.getPoints?.(
-                PcbScene3dBoardShapeFactory.#CONTOUR_SAMPLE_POINTS
-            ) || []
-        ).map((point) => ({
-            x: Number(point.x || 0),
-            y: Number(point.y || 0)
-        }))
+            .filter((cutout) => cutout.path)
     }
 
     /**
