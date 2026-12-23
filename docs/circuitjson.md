@@ -436,8 +436,9 @@ Copper pours can use rectangular, polygon, or B-Rep geometry. Rectangular pours
 support `rotation` or `ccw_rotation`; polygon and B-Rep point coordinates are
 converted from millimeters to mils. Omitted or true
 `covered_with_solder_mask` renders the zone under solder mask, while an
-explicit false value exposes the copper. Pours on inner layers are not visible
-from outside and are left out, as traces on inner layers are:
+explicit false value exposes the copper. Copper on inner layers is not visible
+from outside and is left out: pours, traces, texts, SMT pads, and the thermal
+spokes of planes that lie on inner layers only:
 
 ```js
 {

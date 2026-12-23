@@ -280,3 +280,30 @@ test('mask-open copper text contributes stroke-shaped silkscreen cutouts', () =>
     )
     assert.deepEqual(cutouts.bottom, [])
 })
+
+test('open copper on inner layers leaves the silkscreen whole', () => {
+    const track = (layer) => ({
+        x1: 0,
+        y1: 0,
+        x2: 20,
+        y2: 0,
+        width: 5,
+        solderMaskOpening: true,
+        ...layer
+    })
+    const counts = (layer) => {
+        const cutouts = PcbScene3dSilkscreenCopperCutoutBuilder.build({
+            tracks: [track(layer)]
+        })
+        return [cutouts.top.length, cutouts.bottom.length]
+    }
+
+    assert.deepEqual(counts({ layerId: 2 }), [0, 0])
+    assert.deepEqual(counts({ layer: 'inner1' }), [0, 0])
+    assert.deepEqual(counts({ layer: 'In1.Cu' }), [0, 0])
+    assert.deepEqual(counts({ layerId: 1 }), [1, 0])
+    assert.deepEqual(counts({ layerId: 32 }), [0, 1])
+    assert.deepEqual(counts({ layer: 'bottom' }), [0, 1])
+    assert.deepEqual(counts({ side: 'front' }), [1, 0])
+    assert.deepEqual(counts({}), [1, 0])
+})

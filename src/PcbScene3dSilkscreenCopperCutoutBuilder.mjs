@@ -1,6 +1,6 @@
 import earcut from 'earcut'
 import { PcbAssemblyFillGeometryResolver } from './PcbAssemblyFillGeometryResolver.mjs'
-import { PcbScene3dCircuitJsonLayer } from './PcbScene3dCircuitJsonLayer.mjs'
+import { PcbScene3dCopperLayerFilter } from './PcbScene3dCopperLayerFilter.mjs'
 import { PcbScene3dCopperTextFactory } from './PcbScene3dCopperTextFactory.mjs'
 import { PcbScene3dPadFactory } from './PcbScene3dPadFactory.mjs'
 import { PcbScene3dCopperDrillCutoutBuilder } from './PcbScene3dCopperDrillCutoutBuilder.mjs'
@@ -303,21 +303,15 @@ export class PcbScene3dSilkscreenCopperCutoutBuilder {
     }
 
     /**
-     * Resolves one normalized primitive side.
+     * Resolves the outer face of one normalized primitive. Copper on inner
+     * layers lies below the silkscreen and leaves it whole.
      * @param {object} primitive Surface primitive.
-     * @returns {'top' | 'bottom'}
+     * @returns {'top' | 'bottom' | null} The top without any layer statement.
      */
     static #primitiveSide(primitive) {
-        const layerId = Number(primitive?.layerId)
-        if (layerId === 32) return 'bottom'
-        if (layerId === 1) return 'top'
-
-        return (
-            PcbScene3dCircuitJsonLayer.surfaceSide(
-                primitive?.side ?? primitive?.layer
-            ) ||
-            PcbScene3dCircuitJsonLayer.side(primitive?.side ?? primitive?.layer)
-        )
+        return PcbScene3dCopperLayerFilter.hasLayer(primitive)
+            ? PcbScene3dCopperLayerFilter.side(primitive)
+            : 'top'
     }
 
     /**

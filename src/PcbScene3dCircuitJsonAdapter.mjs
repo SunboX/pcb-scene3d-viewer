@@ -744,12 +744,16 @@ export class PcbScene3dCircuitJsonAdapter {
     }
 
     /**
-     * Builds SMT pad detail primitives.
+     * Builds SMT pad detail primitives. Pads on inner layers have none.
      * @param {{ elementsByType: Map<string, object[]> }} index CircuitJSON index.
      * @returns {object[]}
      */
     static #buildSmtPads(index) {
-        return (index.elementsByType.get('pcb_smtpad') || []).map((pad) => {
+        // The scene shows the outer faces of a board, as it does for tracks.
+        const pads = (index.elementsByType.get('pcb_smtpad') || []).filter(
+            (pad) => !PcbScene3dCircuitJsonLayer.isInner(pad?.layer)
+        )
+        return pads.map((pad) => {
             const side = PcbScene3dCircuitJsonAdapter.#layerSide(pad?.layer)
             const rotation = Number(pad?.ccw_rotation || 0)
             const outline = PcbScene3dPadOutline.fromBoardPoints(

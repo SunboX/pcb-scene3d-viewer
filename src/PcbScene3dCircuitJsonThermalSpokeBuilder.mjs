@@ -89,22 +89,33 @@ export class PcbScene3dCircuitJsonThermalSpokeBuilder {
     }
 
     /**
-     * Resolves the surface side for a thermal spoke.
+     * Resolves the surface side for a thermal spoke. Spokes join a plane, so
+     * the plane decides before the hole, which reaches both faces.
      * @param {object} spoke Thermal spoke row.
      * @param {object | undefined} hole Referenced plated hole.
      * @param {Map<string, object[]>} regionsByPlaneId Ground-plane regions.
-     * @returns {'top' | 'bottom' | null}
+     * @returns {'top' | 'bottom' | null} Null for a plane on inner layers only.
      */
     static #spokeSide(spoke, hole, regionsByPlaneId) {
         const regions =
             regionsByPlaneId.get(String(spoke?.pcb_ground_plane_id || '')) || []
+        const planeLayers = [
+            ...regions.map((region) => region?.layer),
+            spoke?.layer
+        ]
+        const planeSide = planeLayers
+            .map((layer) => PcbScene3dCircuitJsonLayer.surfaceSide(layer))
+            .find(Boolean)
+        if (planeSide) return planeSide
+        if (
+            planeLayers.some((layer) =>
+                PcbScene3dCircuitJsonLayer.isInner(layer)
+            )
+        ) {
+            return null
+        }
+
         return (
-            regions
-                .map((region) =>
-                    PcbScene3dCircuitJsonLayer.surfaceSide(region?.layer)
-                )
-                .find(Boolean) ||
-            PcbScene3dCircuitJsonLayer.surfaceSide(spoke?.layer) ||
             PcbScene3dCircuitJsonLayer.surfaceSide(hole?.layer) ||
             PcbScene3dCircuitJsonLayer.surfaceSide(hole?.layers?.[0]) ||
             'top'

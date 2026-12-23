@@ -175,3 +175,85 @@ test('PcbScene3dCircuitJsonAdapter leaves copper pours on inner layers out', () 
         ]
     )
 })
+
+/** Verifies that a pad on an inner layer does not show up on the top. */
+test('PcbScene3dCircuitJsonAdapter leaves pads on inner layers out', () => {
+    const { detail } = PcbScene3dCircuitJsonAdapter.build([
+        createBoard(),
+        ...['top', 'inner1', 'inner2', 'bottom'].map((layer, index) => ({
+            type: 'pcb_smtpad',
+            pcb_smtpad_id: 'pad_' + layer,
+            shape: 'rect',
+            layer,
+            x: index,
+            y: 0,
+            width: 0.5,
+            height: 0.5
+        }))
+    ])
+
+    assert.deepEqual(
+        detail.pads.map((pad) => [
+            Math.round(pad.x),
+            pad.sizeTopX > 0,
+            pad.sizeBottomX > 0
+        ]),
+        [
+            [0, true, false],
+            [118, false, true]
+        ]
+    )
+})
+
+/** Verifies that spokes lie on the face of their plane, not of their hole. */
+test('PcbScene3dCircuitJsonAdapter leaves thermal spokes of inner planes out', () => {
+    const layerIds = (layers) =>
+        PcbScene3dCircuitJsonAdapter.build([
+            createBoard(),
+            {
+                type: 'pcb_plated_hole',
+                pcb_plated_hole_id: 'hole',
+                shape: 'circle',
+                x: 1,
+                y: 1,
+                hole_diameter: 0.5,
+                outer_diameter: 1,
+                layers: ['top', 'inner1', 'inner2', 'bottom']
+            },
+            {
+                type: 'pcb_ground_plane',
+                pcb_ground_plane_id: 'plane',
+                source_pcb_ground_plane_id: 'source_plane',
+                source_net_id: 'net'
+            },
+            ...layers.map((layer, index) => ({
+                type: 'pcb_ground_plane_region',
+                pcb_ground_plane_region_id: 'region_' + index,
+                pcb_ground_plane_id: 'plane',
+                layer,
+                points: [
+                    { x: 0, y: 0 },
+                    { x: 2, y: 0 },
+                    { x: 2, y: 2 }
+                ]
+            })),
+            {
+                type: 'pcb_thermal_spoke',
+                pcb_thermal_spoke_id: 'spoke',
+                pcb_ground_plane_id: 'plane',
+                pcb_plated_hole_id: 'hole',
+                shape: 'radial',
+                spoke_count: 1,
+                spoke_thickness: 0.2,
+                spoke_inner_diameter: 1,
+                spoke_outer_diameter: 2
+            }
+        ]).detail.tracks.map((track) => track.layerId)
+
+    assert.deepEqual(layerIds(['inner1']), [])
+    assert.deepEqual(layerIds(['inner2', 'inner1']), [])
+    assert.deepEqual(layerIds(['top']), [1])
+    assert.deepEqual(layerIds(['bottom']), [32])
+    assert.deepEqual(layerIds(['inner1', 'bottom']), [32])
+    assert.deepEqual(layerIds([]), [1])
+})
