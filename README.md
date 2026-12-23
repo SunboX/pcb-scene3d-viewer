@@ -47,6 +47,9 @@ second quarter-turn when the imported assembly envelope proves that its depth
 and height axes are already exchanged. See the
 [1.3.3 release notes](docs/release-notes-v1.3.3.md).
 
+Version 2.0.1 exports pads with the shape of the 3D view, round corners included. See the
+[2.0.1 release notes](docs/release-notes-v2.0.1.md).
+
 Version 2.0.0 reads STEP models with [Trislate](https://github.com/SunboX/Trislate), in
 plain JavaScript modules without WebAssembly. See the
 [2.0.0 release notes](docs/release-notes-v2.0.0.md).

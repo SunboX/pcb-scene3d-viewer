@@ -2,8 +2,10 @@ import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
 import { PcbScene3dCopperLayerFilter } from './PcbScene3dCopperLayerFilter.mjs'
 import { PcbScene3dPadCopperSide } from './PcbScene3dPadCopperSide.mjs'
 import { PcbScene3dPadOutline } from './PcbScene3dPadOutline.mjs'
+import { PcbScene3dPadSurfaceShape } from './PcbScene3dPadSurfaceShape.mjs'
 
 const GEOMETRY_EPSILON = 0.001
+const RECTANGULAR_HOLE_SHAPE = 1
 
 /**
  * Builds PCB assembly copper pad meshes.
@@ -11,7 +13,7 @@ const GEOMETRY_EPSILON = 0.001
 export class PcbAssemblyPadMeshBuilder {
     /**
      * Builds all bodies of one pad for an assembly export. Pads with an outline
-     * of their own may have several.
+     * of their own and pads that a drill cuts apart may have several.
      * @param {string} name Mesh name.
      * @param {object} pad Pad primitive.
      * @param {'top' | 'bottom'} side Pad side.
@@ -21,274 +23,144 @@ export class PcbAssemblyPadMeshBuilder {
      * @returns {object[]}
      */
     static buildAll(name, pad, side, z, thickness, color) {
-        const outline = PcbScene3dPadOutline.boardRegions(pad)
-        if (!outline.length) {
-            return [
-                PcbAssemblyPadMeshBuilder.build(
-                    name,
-                    pad,
-                    side,
-                    z,
-                    thickness,
-                    color
-                )
-            ].filter(Boolean)
-        }
-        if (!PcbAssemblyPadMeshBuilder.#padSize(pad, side)) return []
+        const size = PcbAssemblyPadMeshBuilder.#padSize(pad, side)
+        if (!size) return []
 
-        const x = Number(pad?.x || 0)
-        const y = Number(pad?.y || 0)
-        const hole = PcbAssemblyPadMeshBuilder.#holeLoop(pad, x, y)
-        const regions = PcbScene3dPadOutline.subtract(
-            outline,
-            hole
-                ? [
-                      PcbAssemblyPadMeshBuilder.#rotatedPoints(
-                          hole,
-                          x,
-                          y,
-                          Number(pad?.rotation || 0)
-                      )
-                  ]
-                : []
+        const shape = PcbScene3dPadSurfaceShape.resolve(pad, size, side)
+        const copper = PcbScene3dPadOutline.boardRegions(
+            pad,
+            PcbScene3dPadSurfaceShape.regions(shape)
         )
+        const drill = PcbAssemblyPadMeshBuilder.#drill(pad)
+        if (drill && PcbAssemblyPadMeshBuilder.#drillCovers(drill, copper)) {
+            return []
+        }
+
+        const regions = drill
+            ? PcbScene3dPadOutline.subtract(copper, [
+                  PcbAssemblyPadMeshBuilder.#drillLoop(drill)
+              ])
+            : copper
+        // Plain pads without a hole are convex and need no triangles.
+        const isConvex = !drill && shape.kind !== 'polygon'
 
         return regions
-            .map(([outer, ...holes], index) =>
-                PcbAssemblyMeshUtils.triangulatedPrism(
-                    regions.length > 1 ? name + '-island-' + (index + 1) : name,
-                    outer,
-                    holes,
-                    z,
-                    thickness,
-                    color
-                )
-            )
+            .map(([outer, ...holes], index) => {
+                const bodyName =
+                    regions.length > 1 ? name + '-island-' + (index + 1) : name
+                return isConvex
+                    ? PcbAssemblyMeshUtils.prism(
+                          bodyName,
+                          outer,
+                          z,
+                          thickness,
+                          color
+                      )
+                    : PcbAssemblyMeshUtils.triangulatedPrism(
+                          bodyName,
+                          outer,
+                          holes,
+                          z,
+                          thickness,
+                          color
+                      )
+            })
             .filter(Boolean)
     }
 
     /**
-     * Builds one pad mesh for an assembly export.
-     * @param {string} name Mesh name.
+     * Resolves the drill of a pad as a rectangle with round corners in board
+     * axes. Its place counts from the pad's `x` and `y`, wherever the copper of
+     * a face lies.
      * @param {object} pad Pad primitive.
-     * @param {'top' | 'bottom'} side Pad side.
-     * @param {number} z Center Z.
-     * @param {number} thickness Extrusion thickness.
-     * @param {number[]} color Mesh color.
-     * @returns {object | null}
+     * @returns {{ x: number, y: number, width: number, height: number, cornerRadius: number, rotation: number } | null}
      */
-    static build(name, pad, side, z, thickness, color) {
-        const size = PcbAssemblyPadMeshBuilder.#padSize(pad, side)
-        if (!size) {
-            return null
-        }
-
-        const offset = PcbAssemblyPadMeshBuilder.#padOffset(pad, side)
-        const x = Number(pad?.x || 0) + offset.x
-        const y = Number(pad?.y || 0) + offset.y
-        const shape = PcbAssemblyPadMeshBuilder.#padShape(pad, side)
-        const isCircle =
-            Math.abs(size.width - size.height) < GEOMETRY_EPSILON && shape !== 2
-        const hole = PcbAssemblyPadMeshBuilder.#holeLoop(pad, x, y)
-        const mesh = hole
-            ? PcbAssemblyPadMeshBuilder.#drilledMesh(
-                  name,
-                  x,
-                  y,
-                  size,
-                  isCircle,
-                  hole,
-                  z,
-                  thickness,
-                  color
-              )
-            : PcbAssemblyPadMeshBuilder.#solidMesh(
-                  name,
-                  x,
-                  y,
-                  size,
-                  isCircle,
-                  z,
-                  thickness,
-                  color
-              )
-
-        return PcbAssemblyPadMeshBuilder.#rotateMeshAroundZ(
-            mesh,
-            Number(pad?.rotation || 0),
-            x,
-            y
-        )
-    }
-
-    /**
-     * Builds one solid pad mesh.
-     * @param {string} name Mesh name.
-     * @param {number} x Pad center X.
-     * @param {number} y Pad center Y.
-     * @param {{ width: number, height: number }} size Pad size.
-     * @param {boolean} isCircle Whether the pad is circular.
-     * @param {number} z Center Z.
-     * @param {number} thickness Extrusion thickness.
-     * @param {number[]} color Mesh color.
-     * @returns {object}
-     */
-    static #solidMesh(name, x, y, size, isCircle, z, thickness, color) {
-        return isCircle
-            ? PcbAssemblyMeshUtils.cylinder(name, {
-                  x,
-                  y,
-                  z,
-                  radius: size.width / 2,
-                  height: thickness,
-                  color
-              })
-            : PcbAssemblyMeshUtils.box(name, {
-                  x,
-                  y,
-                  z,
-                  width: size.width,
-                  depth: size.height,
-                  height: thickness,
-                  color
-              })
-    }
-
-    /**
-     * Builds one drilled pad mesh.
-     * @param {string} name Mesh name.
-     * @param {number} x Pad center X.
-     * @param {number} y Pad center Y.
-     * @param {{ width: number, height: number }} size Pad size.
-     * @param {boolean} isCircle Whether the pad is circular.
-     * @param {number[][]} hole Hole loop.
-     * @param {number} z Center Z.
-     * @param {number} thickness Extrusion thickness.
-     * @param {number[]} color Mesh color.
-     * @returns {object | null}
-     */
-    static #drilledMesh(name, x, y, size, isCircle, hole, z, thickness, color) {
-        if (
-            PcbAssemblyPadMeshBuilder.#holeConsumesPad(
-                x,
-                y,
-                size,
-                isCircle,
-                hole
-            )
-        ) {
-            return null
-        }
-
-        const outer = isCircle
-            ? PcbAssemblyMeshUtils.circlePoints(x, y, size.width / 2, 32)
-            : PcbAssemblyPadMeshBuilder.#rectanglePoints(x, y, size)
-
-        return PcbAssemblyMeshUtils.prismWithHoles(
-            name,
-            outer,
-            [hole],
-            z,
-            thickness,
-            color
-        )
-    }
-
-    /**
-     * Returns true when a drill leaves no meaningful copper surface.
-     * @param {number} x Pad center X.
-     * @param {number} y Pad center Y.
-     * @param {{ width: number, height: number }} size Pad size.
-     * @param {boolean} isCircle Whether the pad is circular.
-     * @param {number[][]} hole Hole loop.
-     * @returns {boolean}
-     */
-    static #holeConsumesPad(x, y, size, isCircle, hole) {
-        if (isCircle) {
-            const outerRadius = Math.min(size.width, size.height) / 2
-            const innerRadius = hole.reduce(
-                (minRadius, point) =>
-                    Math.min(minRadius, Math.hypot(point[0] - x, point[1] - y)),
-                Infinity
-            )
-            return innerRadius >= outerRadius - GEOMETRY_EPSILON
-        }
-
-        const outerArea = Math.max(size.width, 0) * Math.max(size.height, 0)
-        const holeArea = Math.abs(PcbAssemblyPadMeshBuilder.#polygonArea(hole))
-        return holeArea >= outerArea - GEOMETRY_EPSILON
-    }
-
-    /**
-     * Builds a drill loop when a pad has a usable hole.
-     * @param {object} pad Pad primitive.
-     * @param {number} x Pad center X.
-     * @param {number} y Pad center Y.
-     * @returns {number[][] | null}
-     */
-    static #holeLoop(pad, x, y) {
+    static #drill(pad) {
         const diameter = PcbAssemblyPadMeshBuilder.#holeDiameter(pad)
         if (!diameter) {
             return null
         }
 
-        // The offset lies in board axes, the loop turns with the pad later on.
-        const [[holeX, holeY]] = PcbAssemblyPadMeshBuilder.#rotatedPoints(
-            [
-                [
-                    x + Number(pad?.holeOffsetX || 0),
-                    y + Number(pad?.holeOffsetY || 0)
-                ]
-            ],
-            x,
-            y,
-            -Number(pad?.rotation || 0)
-        )
-        if (Number(pad?.holeShape) === 1) {
-            const width = PcbAssemblyPadMeshBuilder.#firstPositive([
-                pad?.holeWidth,
-                pad?.holeGeometry?.width,
-                diameter
-            ])
-            const height = PcbAssemblyPadMeshBuilder.#firstPositive([
-                pad?.holeHeight,
-                pad?.holeGeometry?.height,
-                diameter
-            ])
-            return PcbAssemblyPadMeshBuilder.#rotatedPoints(
-                PcbAssemblyPadMeshBuilder.#rectanglePoints(holeX, holeY, {
-                    width,
-                    height
-                }),
-                holeX,
-                holeY,
-                Number(pad?.holeRotation ?? pad?.rotation ?? 0) -
-                    Number(pad?.rotation || 0)
-            )
+        const place = {
+            x: Number(pad?.x || 0) + Number(pad?.holeOffsetX || 0),
+            y: Number(pad?.y || 0) + Number(pad?.holeOffsetY || 0),
+            rotation: Number(pad?.holeRotation ?? pad?.rotation ?? 0)
         }
+        if (Number(pad?.holeShape) === RECTANGULAR_HOLE_SHAPE) {
+            return {
+                ...place,
+                width: PcbAssemblyPadMeshBuilder.#firstPositive([
+                    pad?.holeWidth,
+                    pad?.holeGeometry?.width,
+                    diameter
+                ]),
+                height: PcbAssemblyPadMeshBuilder.#firstPositive([
+                    pad?.holeHeight,
+                    pad?.holeGeometry?.height,
+                    diameter
+                ]),
+                cornerRadius: 0
+            }
+        }
+
         const slotLength = PcbAssemblyPadMeshBuilder.#firstPositive([
             pad?.holeSlotLength,
             pad?.slotLength,
             pad?.holeGeometry?.slotLength,
             pad?.holeGeometry?.length
         ])
-        if (slotLength > diameter + GEOMETRY_EPSILON) {
-            return PcbAssemblyPadMeshBuilder.#rotatedPoints(
-                PcbAssemblyMeshUtils.capsulePoints(
-                    holeX - (slotLength - diameter) / 2,
-                    holeY,
-                    holeX + (slotLength - diameter) / 2,
-                    holeY,
-                    diameter / 2
-                ),
-                holeX,
-                holeY,
-                Number(pad?.holeRotation ?? pad?.rotation ?? 0) -
-                    Number(pad?.rotation || 0)
-            )
+        return {
+            ...place,
+            width: Math.max(slotLength, diameter),
+            height: diameter,
+            cornerRadius: diameter / 2
         }
+    }
 
-        return PcbAssemblyMeshUtils.circlePoints(holeX, holeY, diameter / 2, 24)
+    /**
+     * Builds the edge of a drill in board coordinates.
+     * @param {{ x: number, y: number, width: number, height: number, cornerRadius: number, rotation: number }} drill Drill.
+     * @returns {number[][]}
+     */
+    static #drillLoop(drill) {
+        const [[loop]] = PcbScene3dPadOutline.boardRegions(drill, [
+            [
+                PcbScene3dPadSurfaceShape.roundedLoop(
+                    drill.width,
+                    drill.height,
+                    drill.cornerRadius
+                )
+            ]
+        ])
+        return loop
+    }
+
+    /**
+     * Returns true when a drill leaves no copper, because no edge of the copper
+     * reaches past it. Drills are convex, so the corners of the copper decide.
+     * @param {{ x: number, y: number, width: number, height: number, cornerRadius: number, rotation: number }} drill Drill.
+     * @param {number[][][][]} regions Copper in board coordinates.
+     * @returns {boolean}
+     */
+    static #drillCovers(drill, regions) {
+        const angle = (-drill.rotation * Math.PI) / 180
+        const cosine = Math.cos(angle)
+        const sine = Math.sin(angle)
+        const straightX = drill.width / 2 - drill.cornerRadius
+        const straightY = drill.height / 2 - drill.cornerRadius
+
+        return regions.every(([outer]) =>
+            outer.every(([x, y]) => {
+                const dx = x - drill.x
+                const dy = y - drill.y
+                const reachX = Math.abs(dx * cosine - dy * sine) - straightX
+                const reachY = Math.abs(dx * sine + dy * cosine) - straightY
+                return (
+                    Math.hypot(Math.max(reachX, 0), Math.max(reachY, 0)) <=
+                    drill.cornerRadius + GEOMETRY_EPSILON
+                )
+            })
+        )
     }
 
     /**
@@ -371,134 +243,6 @@ export class PcbAssemblyPadMeshBuilder {
         return PcbScene3dCopperLayerFilter.hasLayer(pad)
             ? PcbScene3dCopperLayerFilter.side(pad) === side
             : side === 'top'
-    }
-
-    /**
-     * Resolves side-specific pad center offset.
-     * @param {object} pad Pad primitive.
-     * @param {'top' | 'bottom'} side Pad side.
-     * @returns {{ x: number, y: number }}
-     */
-    static #padOffset(pad, side) {
-        const prefix = side === 'bottom' ? 'Bottom' : 'Top'
-
-        return {
-            x: Number(pad?.['offset' + prefix + 'X'] || 0),
-            y: Number(pad?.['offset' + prefix + 'Y'] || 0)
-        }
-    }
-
-    /**
-     * Resolves the renderer pad shape code for one side.
-     * @param {object} pad Pad primitive.
-     * @param {'top' | 'bottom'} side Pad side.
-     * @returns {number}
-     */
-    static #padShape(pad, side) {
-        const prefix = side === 'bottom' ? 'Bottom' : 'Top'
-        const rounded = pad?.['roundedRectShape' + prefix]
-        // An empty field states no shape, it is not the shape number zero.
-        if (Number.isInteger(rounded)) {
-            return rounded
-        }
-
-        return Number(
-            pad?.['shape' + prefix] ||
-                pad?.shapeMid ||
-                (side === 'top' ? pad?.shapeBottom : pad?.shapeTop) ||
-                0
-        )
-    }
-
-    /**
-     * Builds rectangle points for an axis-aligned pad.
-     * @param {number} x Center X.
-     * @param {number} y Center Y.
-     * @param {{ width: number, height: number }} size Pad size.
-     * @returns {number[][]}
-     */
-    static #rectanglePoints(x, y, size) {
-        const halfWidth = size.width / 2
-        const halfHeight = size.height / 2
-        return [
-            [x - halfWidth, y - halfHeight],
-            [x + halfWidth, y - halfHeight],
-            [x + halfWidth, y + halfHeight],
-            [x - halfWidth, y + halfHeight]
-        ]
-    }
-
-    /**
-     * Rotates points around a center.
-     * @param {number[][]} points Source points.
-     * @param {number} centerX Center X.
-     * @param {number} centerY Center Y.
-     * @param {number} rotationDeg Rotation in degrees.
-     * @returns {number[][]}
-     */
-    static #rotatedPoints(points, centerX, centerY, rotationDeg) {
-        if (Math.abs(Number(rotationDeg || 0)) < GEOMETRY_EPSILON) {
-            return points
-        }
-
-        const angle = (Number(rotationDeg || 0) * Math.PI) / 180
-        const cos = Math.cos(angle)
-        const sin = Math.sin(angle)
-        return points.map((point) => {
-            const dx = point[0] - centerX
-            const dy = point[1] - centerY
-            return [
-                centerX + dx * cos - dy * sin,
-                centerY + dx * sin + dy * cos
-            ]
-        })
-    }
-
-    /**
-     * Calculates polygon area using the shoelace formula.
-     * @param {number[][]} points Polygon points.
-     * @returns {number}
-     */
-    static #polygonArea(points) {
-        let area = 0
-        for (let index = 0; index < points.length; index += 1) {
-            const point = points[index]
-            const next = points[(index + 1) % points.length]
-            area += point[0] * next[1] - next[0] * point[1]
-        }
-
-        return area / 2
-    }
-
-    /**
-     * Rotates one mesh around a Z-axis origin.
-     * @param {object | null} mesh Mesh to rotate.
-     * @param {number} rotationDeg Rotation angle.
-     * @param {number} originX Origin X.
-     * @param {number} originY Origin Y.
-     * @returns {object | null}
-     */
-    static #rotateMeshAroundZ(mesh, rotationDeg, originX, originY) {
-        if (!mesh || Math.abs(Number(rotationDeg || 0)) < GEOMETRY_EPSILON) {
-            return mesh
-        }
-
-        const rotationRad = (Number(rotationDeg || 0) * Math.PI) / 180
-        const cos = Math.cos(rotationRad)
-        const sin = Math.sin(rotationRad)
-
-        return {
-            ...mesh,
-            vertices: mesh.vertices.map((vertex) => {
-                const dx = Number(vertex[0] || 0) - originX
-                const dy = Number(vertex[1] || 0) - originY
-                return [
-                    originX + dx * cos - dy * sin,
-                    originY + dx * sin + dy * cos,
-                    Number(vertex[2] || 0)
-                ]
-            })
-        }
     }
 
     /**

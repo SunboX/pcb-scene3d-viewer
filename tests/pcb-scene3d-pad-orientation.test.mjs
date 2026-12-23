@@ -215,7 +215,7 @@ test('both faces of a turned pad cover the same board area in the view', () => {
     )
 
     for (const side of /** @type {const} */ (['top', 'bottom'])) {
-        const mesh = PcbAssemblyPadMeshBuilder.build(
+        const [mesh] = PcbAssemblyPadMeshBuilder.buildAll(
             'pad',
             pad,
             side,
@@ -240,7 +240,7 @@ test('exported pads keep a drill beside their center where the board has it', ()
             hole_ccw_rotation: undefined
         }
     ])
-    const mesh = PcbAssemblyPadMeshBuilder.build(
+    const [mesh] = PcbAssemblyPadMeshBuilder.buildAll(
         'pad',
         pad,
         'top',
@@ -267,7 +267,7 @@ test('exported pads keep a drill beside their center where the board has it', ()
 
 test('exported square pads stay square when the source leaves the corner shape empty', () => {
     for (const side of /** @type {const} */ (['top', 'bottom'])) {
-        const mesh = PcbAssemblyPadMeshBuilder.build(
+        const [mesh] = PcbAssemblyPadMeshBuilder.buildAll(
             'pad',
             {
                 x: 0,

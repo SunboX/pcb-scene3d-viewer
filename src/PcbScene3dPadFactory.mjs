@@ -3,6 +3,7 @@ import { PcbScene3dDrillPathFactory } from './PcbScene3dDrillPathFactory.mjs'
 import { PcbScene3dBoardEdgeCutoutBuilder } from './PcbScene3dBoardEdgeCutoutBuilder.mjs'
 import { PcbScene3dCutoutGeometryFilter } from './PcbScene3dCutoutGeometryFilter.mjs'
 import { PcbScene3dGeometryFaceRefiner } from './PcbScene3dGeometryFaceRefiner.mjs'
+import { PcbScene3dPadSurfaceShape } from './PcbScene3dPadSurfaceShape.mjs'
 import { PcbScene3dPadSurfaceStack } from './PcbScene3dPadSurfaceStack.mjs'
 import { PcbScene3dPadOutline } from './PcbScene3dPadOutline.mjs'
 import { PcbScene3dPadCopperSide } from './PcbScene3dPadCopperSide.mjs'
@@ -11,7 +12,6 @@ import { PcbScene3dPadCopperSide } from './PcbScene3dPadCopperSide.mjs'
  * Builds copper pad meshes for the interactive 3D PCB scene.
  */
 export class PcbScene3dPadFactory {
-    static #PAD_SHAPE_RECTANGULAR = 2
     static #PAD_THICKNESS_MIL = 2.2
     static #DRILL_SAMPLE_POINTS = 72
     static #CUTOUT_MAX_EDGE_LENGTH = 1.5
@@ -111,30 +111,9 @@ export class PcbScene3dPadFactory {
             pad,
             normalizedSide
         )
-        const cornerRadius = PcbScene3dPadFactory.#resolvePadCornerRadius(
-            pad,
-            size,
-            normalizedSide
-        )
-        const offset = PcbScene3dPadFactory.#resolvePadOffset(
-            pad,
-            normalizedSide
-        )
 
         return {
-            width: size.width,
-            height: size.height,
-            kind: PcbScene3dPadFactory.#resolvePadKind(
-                pad,
-                size,
-                cornerRadius,
-                normalizedSide
-            ),
-            radius: Math.max(size.width, size.height) / 2,
-            cornerRadius,
-            ...PcbScene3dPadOutline.specFields(pad),
-            offsetX: offset.x,
-            offsetY: offset.y,
+            ...PcbScene3dPadSurfaceShape.resolve(pad, size, normalizedSide),
             hasHole: Number(pad?.holeDiameter || 0) > 0,
             holeDiameter: Math.max(Number(pad?.holeDiameter || 0), 0),
             holeSlotLength:
@@ -182,144 +161,6 @@ export class PcbScene3dPadFactory {
         return {
             width: Math.max(width, holeDiameter, 1),
             height: Math.max(height, holeDiameter, 1)
-        }
-    }
-
-    /**
-     * Resolves the authored pad kind for one face.
-     * @param {{ shapeTop?: number, shapeMid?: number, shapeBottom?: number, hasRoundedRect?: boolean, roundedRectShapeTop?: number | null, roundedRectShapeBottom?: number | null, outlineRegions?: number[][][][] }} pad
-     * @param {{ width: number, height: number }} size
-     * @param {number} cornerRadius
-     * @param {'top' | 'bottom'} side
-     * @returns {'circle' | 'rect' | 'rounded-rect' | 'polygon'}
-     */
-    static #resolvePadKind(pad, size, cornerRadius, side) {
-        if (PcbScene3dPadOutline.regions(pad).length) {
-            return 'polygon'
-        }
-
-        if (PcbScene3dPadFactory.#isCircularPad(pad, size, side)) {
-            return 'circle'
-        }
-
-        if (cornerRadius > 0.001) {
-            return 'rounded-rect'
-        }
-
-        return 'rect'
-    }
-
-    /**
-     * Returns true when one pad should render as a circular copper disc.
-     * @param {{ shapeTop?: number, shapeMid?: number, shapeBottom?: number, hasRoundedRect?: boolean, roundedRectShapeTop?: number | null, roundedRectShapeBottom?: number | null }} pad
-     * @param {{ width: number, height: number }} size
-     * @param {'top' | 'bottom'} side
-     * @returns {boolean}
-     */
-    static #isCircularPad(pad, size, side) {
-        if (
-            PcbScene3dPadFactory.#resolvePadShape(pad, side) ===
-            PcbScene3dPadFactory.#PAD_SHAPE_RECTANGULAR
-        ) {
-            return false
-        }
-
-        return Math.abs(Number(size.width) - Number(size.height)) < 0.001
-    }
-
-    /**
-     * Resolves the effective pad shape code for one face, including any
-     * rounded-rect extension override when present.
-     * @param {{ shapeTop?: number, shapeMid?: number, shapeBottom?: number, hasRoundedRect?: boolean, roundedRectShapeTop?: number | null, roundedRectShapeBottom?: number | null }} pad
-     * @param {'top' | 'bottom'} side
-     * @returns {number}
-     */
-    static #resolvePadShape(pad, side) {
-        if (side === 'bottom') {
-            if (
-                pad?.hasRoundedRect &&
-                Number.isInteger(pad?.roundedRectShapeBottom)
-            ) {
-                return Number(pad.roundedRectShapeBottom)
-            }
-
-            return Number(
-                pad?.shapeBottom || pad?.shapeMid || pad?.shapeTop || 0
-            )
-        }
-
-        if (pad?.hasRoundedRect && Number.isInteger(pad?.roundedRectShapeTop)) {
-            return Number(pad.roundedRectShapeTop)
-        }
-
-        return Number(pad?.shapeTop || pad?.shapeMid || pad?.shapeBottom || 0)
-    }
-
-    /**
-     * Resolves the visible corner radius for one pad face.
-     * @param {{ shapeTop?: number, shapeMid?: number, shapeBottom?: number, hasRoundedRect?: boolean, roundedRectShapeTop?: number | null, roundedRectShapeBottom?: number | null, cornerRadiusTop?: number | null, cornerRadiusBottom?: number | null }} pad
-     * @param {{ width: number, height: number }} size
-     * @param {'top' | 'bottom'} side
-     * @returns {number}
-     */
-    static #resolvePadCornerRadius(pad, size, side) {
-        const roundedRectCornerRadius =
-            PcbScene3dPadFactory.#resolveRoundedRectCornerRadius(
-                pad,
-                size,
-                side
-            )
-        if (roundedRectCornerRadius > 0) {
-            return roundedRectCornerRadius
-        }
-
-        if (PcbScene3dPadFactory.#resolvePadShape(pad, side) === 1) {
-            return Math.min(size.width, size.height) / 2
-        }
-
-        return 0
-    }
-
-    /**
-     * Resolves one optional explicit rounded-rect corner radius.
-     * @param {{ hasRoundedRect?: boolean, cornerRadiusTop?: number | null, cornerRadiusBottom?: number | null }} pad
-     * @param {{ width: number, height: number }} size
-     * @param {'top' | 'bottom'} side
-     * @returns {number}
-     */
-    static #resolveRoundedRectCornerRadius(pad, size, side) {
-        const rawCornerRadius =
-            side === 'bottom'
-                ? Number(pad?.cornerRadiusBottom)
-                : Number(pad?.cornerRadiusTop)
-        if (
-            pad?.hasRoundedRect &&
-            Number.isFinite(rawCornerRadius) &&
-            rawCornerRadius > 0
-        ) {
-            return Math.min(size.width, size.height) * (rawCornerRadius / 100)
-        }
-
-        return 0
-    }
-
-    /**
-     * Resolves the local copper offset for one face.
-     * @param {{ offsetTopX?: number, offsetTopY?: number, offsetBottomX?: number, offsetBottomY?: number }} pad
-     * @param {'top' | 'bottom'} side
-     * @returns {{ x: number, y: number }}
-     */
-    static #resolvePadOffset(pad, side) {
-        if (side === 'bottom') {
-            return {
-                x: Number(pad?.offsetBottomX ?? pad?.offsetTopX ?? 0),
-                y: Number(pad?.offsetBottomY ?? pad?.offsetTopY ?? 0)
-            }
-        }
-
-        return {
-            x: Number(pad?.offsetTopX ?? pad?.offsetBottomX ?? 0),
-            y: Number(pad?.offsetTopY ?? pad?.offsetBottomY ?? 0)
         }
     }
 

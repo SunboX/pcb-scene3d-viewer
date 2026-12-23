@@ -880,13 +880,20 @@ test('PcbAssemblyGeometryBuilder keeps copper beside slotted circular pad drills
         createSlottedPadScene(),
         { modelMeshLoader: createModelMeshLoader() }
     )
-    const topPad = findMesh(geometry.meshes, 'pad-top-1')
-    const bottomPad = findMesh(geometry.meshes, 'pad-bottom-1')
 
-    assert.ok(topPad)
-    assert.ok(bottomPad)
-    assert.deepEqual(planarCentroidsInsideRadius(topPad, 10, [100, -10]), [])
-    assert.deepEqual(planarCentroidsInsideRadius(bottomPad, 10, [100, -10]), [])
+    // The slot is as long as the pad is wide, so it leaves two halves.
+    for (const side of ['top', 'bottom']) {
+        const halves = [1, 2].map((number) =>
+            findMesh(geometry.meshes, `pad-${side}-1-island-${number}`)
+        )
+        assert.ok(halves.every(Boolean), side)
+        for (const half of halves) {
+            assert.deepEqual(
+                planarCentroidsInsideRadius(half, 10, [100, -10]),
+                []
+            )
+        }
+    }
 })
 
 test('PcbAssemblyGeometryBuilder applies pad drill offsets to board and copper openings', async () => {

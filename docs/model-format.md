@@ -348,6 +348,12 @@ solder-mask faces, and exported substrate meshes iterate the contour list.
 Rounded SMT pads set `hasRoundedRect`, the side-specific
 `roundedRectShapeTop`/`roundedRectShapeBottom`, and
 `cornerRadiusTop`/`cornerRadiusBottom` as a percent of the shortest copper side.
+Exported boards have the same corners as the 3D view.
+
+Copper that lies beside its pad states the distance per face as `offsetTopX`,
+`offsetTopY`, `offsetBottomX`, and `offsetBottomY`, in the axes of the unturned
+pad. The drill stays at the pad's `x` and `y`.
+
 Route-derived vias use the same `detail.vias` shape as standalone vias, and
 surface route segments use `layerId: 1` for top copper or `layerId: 32` for
 bottom copper.
