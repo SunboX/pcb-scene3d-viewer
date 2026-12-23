@@ -21,6 +21,8 @@ The test suite covers:
   simple bodies a board file describes, beside the ones of the view;
 - place, turn, alignment, and size of models, generated bodies, and texts of CircuitJSON
   boards in the view beside the export, for all sources of the rows;
+- simple bodies and selection frames measured by pads and holes, on both sides of the
+  board and for all sources of the rows, and what the inspector calls the drawn body;
 - rotations of CircuitJSON models around all axes on both sides of the board, against
   `Euler` of Three.js, in the view and in the export;
 - mirrored and turned texts of CircuitJSON boards on both sides, with and without a

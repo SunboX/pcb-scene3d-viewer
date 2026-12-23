@@ -9,6 +9,43 @@ export class PcbScene3dCameraRig {
     /** Vertical share of the view direction below which the board is seen edge-on. */
     static #EDGE_ON_SLOPE = 0.25
 
+    /** Vertical field of view in degrees, as long as the view is wide enough. */
+    static #FIELD_OF_VIEW = 38
+
+    /** Width to height from which a square board fits with all of its corners. */
+    static #FULL_WIDTH_ASPECT = 1.2
+
+    /**
+     * Resolves the vertical field of view for the proportions of a view. A
+     * view narrower than a board keeps the horizontal field and sees more
+     * above and below instead, so the board is not cut off at its sides.
+     * @param {number} aspect Width to height of the view.
+     * @returns {number} Field of view in degrees.
+     */
+    static resolveFieldOfView(aspect) {
+        const widening =
+            aspect > 0
+                ? Math.max(PcbScene3dCameraRig.#FULL_WIDTH_ASPECT / aspect, 1)
+                : 1
+        const halfHeight =
+            Math.tan((PcbScene3dCameraRig.#FIELD_OF_VIEW * Math.PI) / 360) *
+            widening
+
+        return (Math.atan(halfHeight) * 360) / Math.PI
+    }
+
+    /**
+     * Fits a camera to the proportions of its view.
+     * @param {{ aspect?: number, fov?: number, updateProjectionMatrix?: () => void }} camera Three.js camera.
+     * @param {number} aspect Width to height of the view.
+     * @returns {void}
+     */
+    static applyAspect(camera, aspect) {
+        camera.aspect = aspect
+        camera.fov = PcbScene3dCameraRig.resolveFieldOfView(aspect)
+        camera.updateProjectionMatrix?.()
+    }
+
     /**
      * Resolves the initial camera radius from the board size.
      * @param {{ board?: { widthMil?: number, heightMil?: number }, sourceFormat?: string }} sceneDescription
@@ -291,11 +328,9 @@ export class PcbScene3dCameraRig {
             camera,
             controls
         )
-        const radius = Math.max(Number(pose.radius || 0), 1)
-        const fovRadians = (Number(camera.fov || 38) * Math.PI) / 180
 
         state.active = true
-        state.orthographicHeight = 2 * radius * Math.tan(fovRadians / 2)
+        state.radius = Math.max(Number(pose.radius || 0), 1)
         PcbScene3dCameraRig.#applyOrthographicProjection(camera, state)
         controls?.update?.()
     }
@@ -313,7 +348,7 @@ export class PcbScene3dCameraRig {
         if (!userData[stateKey]) {
             userData[stateKey] = {
                 active: false,
-                orthographicHeight: 0,
+                radius: 0,
                 originalUpdateProjectionMatrix:
                     camera.updateProjectionMatrix?.bind?.(camera) || null,
                 isPerspectiveCamera: camera.isPerspectiveCamera,
@@ -364,7 +399,15 @@ export class PcbScene3dCameraRig {
      */
     static #applyOrthographicProjection(camera, state) {
         const zoom = Math.max(Number(camera.zoom || 1), 0.0001)
-        const height = Math.max(Number(state.orthographicHeight || 0), 1)
+        // The field of view follows the proportions of the view, so the height
+        // is resolved anew after each resize.
+        const fieldOfView = Number(
+            camera.fov || PcbScene3dCameraRig.#FIELD_OF_VIEW
+        )
+        const height = Math.max(
+            2 * state.radius * Math.tan((fieldOfView * Math.PI) / 360),
+            1
+        )
         const width = height * Math.max(Number(camera.aspect || 1), 0.0001)
         const left = -width / 2
         const right = width / 2

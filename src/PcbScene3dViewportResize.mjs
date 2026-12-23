@@ -22,14 +22,26 @@ export class PcbScene3dViewportResize {
 
     /**
      * Resolves the viewport size while guarding against zero-sized mounts.
+     * Small views keep their real size: a picture with other proportions
+     * would be stretched into them.
      * @param {HTMLElement | null} viewportNode Viewport mount node.
      * @returns {{ width: number, height: number }}
      */
     static resolveSize(viewportNode) {
         const rect = viewportNode?.getBoundingClientRect?.()
         return {
-            width: Math.max(Math.round(Number(rect?.width || 960)), 320),
-            height: Math.max(Math.round(Number(rect?.height || 560)), 320)
+            width: PcbScene3dViewportResize.#pixels(rect?.width, 960),
+            height: PcbScene3dViewportResize.#pixels(rect?.height, 560)
         }
+    }
+
+    /**
+     * Resolves one side of the viewport in whole pixels.
+     * @param {number | undefined} length Measured length.
+     * @param {number} fallback Length of a view that is not laid out yet.
+     * @returns {number}
+     */
+    static #pixels(length, fallback) {
+        return Math.max(Math.round(Number(length) || fallback), 1)
     }
 }

@@ -76,6 +76,12 @@ export class PcbScene3dController {
     /** @type {boolean} */
     #isDisposed
 
+    /** @type {boolean} */
+    #isReady
+
+    /** @type {string} */
+    #shownSourceType
+
     /**
      * @param {HTMLElement} viewportNode
      * @param {any} documentModel
@@ -126,6 +132,8 @@ export class PcbScene3dController {
                 ? options.onComponentSelectionChange
                 : null
         this.#isDisposed = false
+        this.#isReady = false
+        this.#shownSourceType = ''
         this.#runtime = null
         this.#selectionIndex = new Map()
         this.#componentAdjustments = new Map()
@@ -218,7 +226,7 @@ export class PcbScene3dController {
                     return
                 }
 
-                this.#setLoadingVisible(false)
+                this.#showReady()
             })
         } catch (error) {
             this.#diagnostics.showFailure('scene3d.startFailed', error)
@@ -356,7 +364,7 @@ export class PcbScene3dController {
                 return
             }
 
-            this.#setLoadingVisible(false)
+            this.#showReady()
         } catch (error) {
             if (this.#isDisposed) {
                 return
@@ -382,7 +390,7 @@ export class PcbScene3dController {
                     return
                 }
 
-                this.#setLoadingVisible(false)
+                this.#showReady()
             })
         } catch (error) {
             this.#diagnostics.showFailure('scene3d.startFailed', error)
@@ -686,6 +694,23 @@ export class PcbScene3dController {
     }
 
     /**
+     * Ends loading. Only now it is known which models could be loaded, so the
+     * inspector may have named a wrong source until here.
+     * @returns {void}
+     */
+    #showReady() {
+        this.#isReady = true
+        if (
+            this.#selectedComponentKey &&
+            this.#shownSourceType !==
+                this.#resolveSelectionSourceType(this.#selectedComponentKey)
+        ) {
+            this.#refreshSelection()
+        }
+        this.#setLoadingVisible(false)
+    }
+
+    /**
      * Shows the stored selected component in the inspector.
      * @returns {void}
      */
@@ -709,6 +734,7 @@ export class PcbScene3dController {
      */
     #setSelection(selection) {
         const designator = String(selection?.designator || '').trim()
+        this.#shownSourceType = String(selection?.sourceType || '')
         if (!designator) {
             if (this.#selectionNode) {
                 this.#selectionNode.innerHTML =
@@ -836,9 +862,16 @@ export class PcbScene3dController {
     /**
      * Resolves the current source type label for one selected component.
      * @param {string} designator Component designator.
-     * @returns {string}
+     * @returns {string} Empty for components without a body.
      */
     #resolveSelectionSourceType(designator) {
+        const drawnType = this.#isReady
+            ? this.#runtime?.getComponentSourceType?.(designator)
+            : null
+        if (typeof drawnType === 'string') {
+            return drawnType
+        }
+
         const selectionEntry = this.#selectionIndex.get(designator)
         if (selectionEntry?.externalPlacement) {
             return 'external-model'

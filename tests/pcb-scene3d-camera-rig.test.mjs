@@ -301,3 +301,77 @@ test('PcbScene3dCameraRig restores perspective projection after inspection', () 
     assert.equal(camera.far, 25000)
     assert.equal(controls.maxDistance, 8000)
 })
+
+/**
+ * Shows a square board in a view of the given proportions. The first view is
+ * the isometric one, from which the other presets take their distance.
+ * @param {string} preset Camera preset.
+ * @param {number} aspect Width to height of the view.
+ * @returns {THREE.PerspectiveCamera}
+ */
+function showSquareBoard(preset, aspect) {
+    const scene = { board: { widthMil: 1000, heightMil: 1000 } }
+    const camera = createCamera()
+    const controls = createControls()
+    PcbScene3dCameraRig.applyAspect(camera, aspect)
+    PcbScene3dCameraRig.applyPreset(camera, controls, 'isometric', scene)
+    PcbScene3dCameraRig.applyPreset(camera, controls, preset, scene)
+    return camera
+}
+
+/**
+ * Projects the corners of a square board and returns the largest distance
+ * from the middle of the view, where 1 is the edge of the view.
+ * @param {THREE.Camera} camera Camera to inspect.
+ * @returns {{ x: number, y: number }}
+ */
+function squareBoardReach(camera) {
+    camera.updateMatrixWorld(true)
+    const corners = [
+        [-500, -500],
+        [-500, 500],
+        [500, -500],
+        [500, 500]
+    ].map(([x, y]) => new THREE.Vector3(x, y, 0).project(camera))
+
+    return {
+        x: Math.max(...corners.map((corner) => Math.abs(corner.x))),
+        y: Math.max(...corners.map((corner) => Math.abs(corner.y)))
+    }
+}
+
+test('PcbScene3dCameraRig shows the whole board in narrow views', () => {
+    for (const aspect of [0.35, 0.7, 1, 1.2, 2.4]) {
+        for (const preset of ['isometric', 'top', 'bottom']) {
+            const camera = showSquareBoard(preset, aspect)
+            const reach = squareBoardReach(camera)
+
+            assert.equal(camera.aspect, aspect)
+            assert.ok(reach.x < 0.95, `${preset} ${aspect}: x ${reach.x}`)
+            assert.ok(reach.y < 0.95, `${preset} ${aspect}: y ${reach.y}`)
+        }
+    }
+})
+
+test('PcbScene3dCameraRig keeps its field of view in wide views', () => {
+    for (const aspect of [1.2, 1.6, 3, 0, NaN]) {
+        const fieldOfView = PcbScene3dCameraRig.resolveFieldOfView(aspect)
+        assert.ok(Math.abs(fieldOfView - 38) < 1e-9, `${aspect}`)
+    }
+})
+
+test('PcbScene3dCameraRig fits an inspection view again after a resize', () => {
+    const camera = showSquareBoard('top', 1.6)
+    const wide = squareBoardReach(camera)
+
+    PcbScene3dCameraRig.applyAspect(camera, 0.5)
+    const narrow = squareBoardReach(camera)
+    assert.ok(narrow.x < 0.95 && narrow.y < 0.95)
+    // The board keeps its proportions: one unit is as long in both directions.
+    assert.ok(Math.abs(narrow.x * 0.5 - narrow.y) < 1e-9)
+
+    PcbScene3dCameraRig.applyAspect(camera, 1.6)
+    const again = squareBoardReach(camera)
+    assert.ok(Math.abs(again.x - wide.x) < 1e-9)
+    assert.ok(Math.abs(again.y - wide.y) < 1e-9)
+})

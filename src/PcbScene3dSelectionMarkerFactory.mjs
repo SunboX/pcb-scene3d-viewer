@@ -1,5 +1,7 @@
 import { PcbAssemblySceneFrame } from './PcbAssemblySceneFrame.mjs'
 import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
+import { PcbScene3dMeasuredBodies } from './PcbScene3dMeasuredBodies.mjs'
+import { PcbScene3dPadCorners } from './PcbScene3dPadCorners.mjs'
 
 /**
  * Builds flat board-surface markers for the currently selected component.
@@ -29,9 +31,11 @@ export class PcbScene3dSelectionMarkerFactory {
             return null
         }
 
-        const component = PcbScene3dSelectionMarkerFactory.#componentByKey(
-            sceneDescription,
-            designator
+        const component = PcbScene3dMeasuredBodies.drawn(
+            PcbScene3dSelectionMarkerFactory.#componentByKey(
+                sceneDescription,
+                designator
+            )
         )
         if (!component) {
             return null
@@ -134,58 +138,9 @@ export class PcbScene3dSelectionMarkerFactory {
      * @returns {{ minX: number, minY: number, maxX: number, maxY: number } | null}
      */
     static #boundsFromPads(pads) {
-        const points = []
-        ;(pads || []).forEach((pad) => {
-            points.push(...PcbScene3dSelectionMarkerFactory.#padCorners(pad))
-        })
-
-        return PcbScene3dSelectionMarkerFactory.#boundsFromPoints(points)
-    }
-
-    /**
-     * Resolves conservative board-space corners for one pad.
-     * @param {object} pad Pad record.
-     * @returns {{ x: number, y: number }[]}
-     */
-    static #padCorners(pad) {
-        const x = Number(pad?.x)
-        const y = Number(pad?.y)
-        const width = PcbScene3dSelectionMarkerFactory.#maxPositive([
-            pad?.sizeTopX,
-            pad?.sizeMidX,
-            pad?.sizeBottomX,
-            pad?.holeDiameter
-        ])
-        const height = PcbScene3dSelectionMarkerFactory.#maxPositive([
-            pad?.sizeTopY,
-            pad?.sizeMidY,
-            pad?.sizeBottomY,
-            pad?.holeDiameter
-        ])
-        if (
-            !Number.isFinite(x) ||
-            !Number.isFinite(y) ||
-            !(width > 0) ||
-            !(height > 0)
-        ) {
-            return []
-        }
-
-        const offsetX = Number(pad?.offsetTopX ?? pad?.offsetBottomX ?? 0) || 0
-        const offsetY = Number(pad?.offsetTopY ?? pad?.offsetBottomY ?? 0) || 0
-        const angle = (Number(pad?.rotation || 0) * Math.PI) / 180
-        const cos = Math.cos(angle)
-        const sin = Math.sin(angle)
-
-        return [
-            { x: -width / 2 + offsetX, y: -height / 2 + offsetY },
-            { x: width / 2 + offsetX, y: -height / 2 + offsetY },
-            { x: width / 2 + offsetX, y: height / 2 + offsetY },
-            { x: -width / 2 + offsetX, y: height / 2 + offsetY }
-        ].map((corner) => ({
-            x: x + corner.x * cos - corner.y * sin,
-            y: y + corner.x * sin + corner.y * cos
-        }))
+        return PcbScene3dSelectionMarkerFactory.#boundsFromPoints(
+            pads.flatMap((pad) => PcbScene3dPadCorners.resolve(pad))
+        )
     }
 
     /**
@@ -356,19 +311,5 @@ export class PcbScene3dSelectionMarkerFactory {
         const offset =
             height / 2 + PcbScene3dSelectionMarkerFactory.#MARKER_Z_OFFSET_MIL
         return side === 'bottom' ? centerZ - offset : centerZ + offset
-    }
-
-    /**
-     * Resolves the maximum positive finite value from a candidate list.
-     * @param {unknown[]} values Candidate values.
-     * @returns {number}
-     */
-    static #maxPositive(values) {
-        return Math.max(
-            0,
-            ...(values || [])
-                .map((value) => Number(value))
-                .filter((value) => Number.isFinite(value) && value > 0)
-        )
     }
 }

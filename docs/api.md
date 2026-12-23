@@ -284,6 +284,9 @@ Methods:
   `fallback-bodies`, or `copper`.
 - `setSelectedDesignator(designator)`: updates highlighted component. Pass the
   `componentKey` for a component that shares its designator.
+- `getComponentSourceType(designator)`: tells as what the component is drawn:
+  `external-model` for a loaded model, `static-body` for a body of the board file,
+  `component` for a simple body, and an empty text without any of them.
 - `centerSelectedComponent()`: moves the highlighted component to the middle of
   the view, at the same direction and zoom.
 - `setComponentAdjustment(designator, adjustment)`: applies a live,

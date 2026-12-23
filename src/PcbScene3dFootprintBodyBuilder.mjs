@@ -48,6 +48,25 @@ export class PcbScene3dFootprintBodyBuilder {
     }
 
     /**
+     * Tells whether the name of its package describes the body of a part. A
+     * part type such as `simple_pin_header` only says what the part is, not how
+     * many pins it has or how large it is.
+     * @param {{ footprintModel?: object } | null | undefined} body Resolved body descriptor.
+     * @param {{ cadComponent?: object | null, component?: object | null, sourceComponent?: object | null }} metadata Component metadata.
+     * @returns {boolean}
+     */
+    static isNamedPackage(body, metadata) {
+        return (
+            Boolean(body?.footprintModel) &&
+            PcbScene3dFootprintBodyBuilder.#footprintText(
+                metadata?.cadComponent,
+                metadata?.component,
+                metadata?.sourceComponent
+            ) !== metadata?.sourceComponent?.ftype
+        )
+    }
+
+    /**
      * Resolves a generated component body descriptor.
      * @param {string} footprintText Source footprint text.
      * @param {{ width?: number, depth?: number, height?: number }} fallbackSizeMil Fallback body size in mils.

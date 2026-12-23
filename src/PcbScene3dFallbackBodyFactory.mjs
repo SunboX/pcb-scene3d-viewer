@@ -3,6 +3,7 @@ import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
 import { PcbScene3dBodyColor } from './PcbScene3dBodyColor.mjs'
 import { PcbScene3dComponentAdjustment } from './PcbScene3dComponentAdjustment.mjs'
 import { PcbScene3dFootprintBodyBuilder } from './PcbScene3dFootprintBodyBuilder.mjs'
+import { PcbScene3dMeasuredBodies } from './PcbScene3dMeasuredBodies.mjs'
 import { PcbScene3dMountRig } from './PcbScene3dMountRig.mjs'
 
 /**
@@ -12,11 +13,12 @@ export class PcbScene3dFallbackBodyFactory {
     /**
      * Builds one procedural fallback body root.
      * @param {any} THREE Three.js namespace.
-     * @param {{ designator?: string, positionMil: { x: number, y: number, z: number }, rotationDeg: number, mountSide: string, body: { family: string, sizeMil: { width: number, depth: number, height: number } } }} component Component scene entry.
+     * @param {{ designator?: string, positionMil: { x: number, y: number, z: number }, rotationDeg: number, mountSide: string, body: { family: string, sizeMil: { width: number, depth: number, height: number } }, measuredBody?: object }} sceneComponent Component scene entry.
      * @param {{ companionBase?: boolean, sceneDescription?: object }} [options] Rendering options. The scene tells in which sense its component rows turn.
      * @returns {{ rootGroup: any, adjustmentGroup: any }}
      */
-    static build(THREE, component, options = {}) {
+    static build(THREE, sceneComponent, options = {}) {
+        const component = PcbScene3dMeasuredBodies.drawn(sceneComponent)
         const family = component.body.family
         const material = new THREE.MeshStandardMaterial({
             color: PcbScene3dFallbackBodyFactory.#resolveColor(family, options),

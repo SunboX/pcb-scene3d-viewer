@@ -29,6 +29,7 @@ import { PcbScene3dRuntimeBoardMeshes } from './PcbScene3dRuntimeBoardMeshes.mjs
 import { PcbScene3dRuntimeHelpers } from './PcbScene3dRuntimeHelpers.mjs'
 import { PcbScene3dRuntimeSurfaceArtworkLoader } from './PcbScene3dRuntimeSurfaceArtworkLoader.mjs'
 import { PcbScene3dSelectionMarkerOverlay } from './PcbScene3dSelectionMarkerOverlay.mjs'
+import { PcbScene3dSelectionSource } from './PcbScene3dSelectionSource.mjs'
 import { PcbScene3dSelectionStyler } from './PcbScene3dSelectionStyler.mjs'
 import { PcbScene3dStaticBodyFactory } from './PcbScene3dStaticBodyFactory.mjs'
 import { PcbScene3dViewportResize } from './PcbScene3dViewportResize.mjs'
@@ -228,6 +229,12 @@ export class PcbScene3dRuntime {
             designator
         )
     }
+    /** @param {string} designator @returns {string} As what it is drawn, empty without a body. */
+    getComponentSourceType(designator) {
+        return PcbScene3dSelectionSource.resolve(
+            this.#selectionRoots.get(designator)
+        )
+    }
     /**
      * Applies a live model-local adjustment to one component.
      * @param {string} designator Component designator.
@@ -359,9 +366,10 @@ export class PcbScene3dRuntime {
         this.#renderer.domElement.style.width = '100%'
         this.#renderer.domElement.style.height = '100%'
         this.#scene = new THREE.Scene()
+        const aspect = size.width / size.height
         this.#camera = new THREE.PerspectiveCamera(
-            38,
-            size.width / size.height,
+            PcbScene3dCameraRig.resolveFieldOfView(aspect),
+            aspect,
             10,
             Math.max(this.#initialRadius * 30, 25000)
         )
@@ -802,8 +810,7 @@ export class PcbScene3dRuntime {
 
         const size = PcbScene3dViewportResize.resolveSize(this.#viewportNode)
         this.#renderer.setSize(size.width, size.height, false)
-        this.#camera.aspect = size.width / size.height
-        this.#camera.updateProjectionMatrix()
+        PcbScene3dCameraRig.applyAspect(this.#camera, size.width / size.height)
         this.#controls?.update?.()
         this.#render()
     }

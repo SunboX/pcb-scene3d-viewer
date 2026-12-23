@@ -1,4 +1,5 @@
 import { PcbScene3dSelectionInspectorRenderer } from './PcbScene3dSelectionInspectorRenderer.mjs'
+import { PcbScene3dReplacedControl } from './PcbScene3dReplacedControl.mjs'
 
 /**
  * Binds editable component transform controls to controller callbacks.
@@ -662,6 +663,11 @@ export class PcbScene3dAdjustmentControlBinder {
         this.#deleteAdjustment(designator)
         const baseline = this.#resolveBaselineAdjustment(designator)
         this.#applyRuntimeAdjustment(designator, baseline)
-        this.#refreshSelection(designator)
+        PcbScene3dReplacedControl.use({
+            control: resetButton,
+            container: event.currentTarget,
+            selector: '[data-scene-3d-adjustment-reset]',
+            action: () => this.#refreshSelection(designator)
+        })
     }
 }

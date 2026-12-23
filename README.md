@@ -47,6 +47,9 @@ second quarter-turn when the imported assembly envelope proves that its depth
 and height axes are already exchanged. See the
 [1.3.3 release notes](docs/release-notes-v1.3.3.md).
 
+Version 2.0.3 draws small views and parts without a model in their real proportions. See the
+[2.0.3 release notes](docs/release-notes-v2.0.3.md).
+
 Version 2.0.2 leaves all copper of inner layers out of the outer faces of a board. See the
 [2.0.2 release notes](docs/release-notes-v2.0.2.md).
 

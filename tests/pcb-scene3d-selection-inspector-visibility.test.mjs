@@ -60,6 +60,27 @@ test('PcbScene3dSelectionInspectorRenderer renders selected component hide toggl
     assert.match(hiddenMarkup, /scene-3d__selection-eye-off-icon/)
 })
 
+test('PcbScene3dSelectionInspectorRenderer names the board side in the language of the view', () => {
+    const german = {
+        'scene3d.mountSide': 'Bestückungsseite',
+        'scene3d.top': 'Oberseite',
+        'scene3d.bottom': 'Unterseite'
+    }
+    const options = buildSelectedOptions(false)
+    options.translate = (key) => german[key] || PcbScene3dText.fallback(key)
+
+    assert.match(
+        PcbScene3dSelectionInspectorRenderer.renderSelected(options),
+        /<dt>Bestückungsseite<\/dt><dd>Oberseite<\/dd>/
+    )
+
+    options.selectionEntry.externalPlacement.mountSide = 'bottom'
+    assert.match(
+        PcbScene3dSelectionInspectorRenderer.renderSelected(options),
+        /<dt>Bestückungsseite<\/dt><dd>Unterseite<\/dd>/
+    )
+})
+
 test('PcbScene3dSelectionInspectorRenderer renders selected static body metadata', () => {
     const markup = PcbScene3dSelectionInspectorRenderer.renderSelected({
         designator: 'FAKE_CLIP_ASSEMBLY@-600,0',

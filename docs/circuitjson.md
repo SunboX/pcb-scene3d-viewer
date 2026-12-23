@@ -261,6 +261,16 @@ through-hole pin-header, passive-chip, pushbutton, testpoint, and TO-style
 package strings add simple lead, pin, or terminal geometry while keeping the
 plain box fallback for unrecognized package text.
 
+When neither the rows nor the name of a package tell how large a part is, as on
+boards of KiCad, the adapter measures its pads and holes. `measuredBody` of the
+scene component holds the size, position, and board position of the box that covers
+them, and the view draws that box as the simple body and the selection frame around it.
+`body` stays as it is, since models are placed with it. A part without a model that has
+a single pin or none is a test point, a fiducial, or a mounting hole:
+`renderFallbackBody` is `false` there and only the frame uses the measured size.
+Assembly exports contain a measured body only in place of a model that was left out,
+because pads do not tell whether a part has a body at all.
+
 Layer values resolve as follows:
 
 - `1`, `top`, `front`, `f.cu`, and top-side artwork layer names map to the

@@ -6,6 +6,7 @@ import { PcbAssemblySceneFrame } from './PcbAssemblySceneFrame.mjs'
 import { PcbAssemblyStaticBodyMeshBuilder } from './PcbAssemblyStaticBodyMeshBuilder.mjs'
 import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlacementDefaults.mjs'
 import { PcbScene3dFootprintBodyBuilder } from './PcbScene3dFootprintBodyBuilder.mjs'
+import { PcbScene3dMeasuredBodies } from './PcbScene3dMeasuredBodies.mjs'
 import { PcbScene3dModelAlignment } from './PcbScene3dModelAlignment.mjs'
 import { PcbScene3dModelPlacements } from './PcbScene3dModelPlacements.mjs'
 
@@ -243,7 +244,7 @@ export class PcbAssemblyComponentMeshBuilder {
             )
             .flatMap((component, index) =>
                 PcbAssemblyComponentMeshBuilder.#fallbackComponentMeshes(
-                    component,
+                    PcbScene3dMeasuredBodies.drawn(component),
                     index,
                     frame
                 )
@@ -365,6 +366,12 @@ export class PcbAssemblyComponentMeshBuilder {
 
         if (component.renderFallbackBody === true) {
             return Boolean(component?.body?.sizeMil)
+        }
+
+        // Pads do not tell whether there is a body at all, as jumpers and net
+        // ties have none. A solid needs a model that it stands in for.
+        if (component.measuredBody && !component.externalModel) {
+            return false
         }
 
         const componentKey = PcbScene3dComponentKey.of(component)

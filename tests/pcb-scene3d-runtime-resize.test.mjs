@@ -399,6 +399,27 @@ test('PcbScene3dRuntime resizes when the viewport element changes size', async (
         assert.equal(lastCamera?.aspect, 720 / 540)
         assert.ok(Number(lastCamera?.projectionUpdates || 0) > 0)
 
+        // A small view is drawn in its own size, or the board looks squashed.
+        viewportNode.width = 578.4
+        viewportNode.height = 147.2
+        lastResizeObserver.trigger()
+
+        assert.deepEqual(lastRenderer?.setSizeCalls.at(-1), {
+            width: 578,
+            height: 147
+        })
+        assert.equal(lastCamera?.aspect, 578 / 147)
+
+        // A view that is not laid out has no proportions to draw in.
+        viewportNode.width = 0
+        viewportNode.height = 0
+        lastResizeObserver.trigger()
+
+        assert.deepEqual(lastRenderer?.setSizeCalls.at(-1), {
+            width: 960,
+            height: 560
+        })
+
         runtime.dispose()
         assert.equal(lastResizeObserver.disconnected, true)
     } finally {

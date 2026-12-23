@@ -1,3 +1,5 @@
+import { PcbScene3dReplacedControl } from './PcbScene3dReplacedControl.mjs'
+
 /**
  * Binds the selected-component visibility toggle in the inspector.
  */
@@ -94,12 +96,20 @@ export class PcbScene3dSelectionVisibilityBinder {
         }
 
         this.#setHidden(designator, !this.#resolveHidden(designator))
-        this.#refreshSelection(
-            designator,
-            String(
-                button?.getAttribute?.('data-scene-3d-component-source') || ''
-            )
-        )
+        PcbScene3dReplacedControl.use({
+            control: button,
+            container: event?.currentTarget,
+            selector: '[data-scene-3d-component-visibility]',
+            action: () =>
+                this.#refreshSelection(
+                    designator,
+                    String(
+                        button?.getAttribute?.(
+                            'data-scene-3d-component-source'
+                        ) || ''
+                    )
+                )
+        })
     }
 
     /**

@@ -1,3 +1,9 @@
+const SOURCE_TYPE_TEXT_KEYS = new Map([
+    ['external-model', 'scene3d.externalModel'],
+    ['static-body', 'scene3d.staticBody'],
+    ['component', 'scene3d.fallbackBody']
+])
+
 /**
  * Renders selected-component inspector markup and normalizes live transform
  * adjustment values.
@@ -95,10 +101,12 @@ export class PcbScene3dSelectionInspectorRenderer {
             ],
             [
                 options.translate('scene3d.mountSide'),
-                externalPlacement?.mountSide ||
-                    component?.mountSide ||
-                    staticBodyPlacement?.mountSide ||
-                    ''
+                PcbScene3dSelectionInspectorRenderer.#formatMountSide(
+                    externalPlacement?.mountSide ||
+                        component?.mountSide ||
+                        staticBodyPlacement?.mountSide,
+                    options.translate
+                )
             ],
             [
                 options.translate('scene3d.rotation'),
@@ -577,6 +585,18 @@ export class PcbScene3dSelectionInspectorRenderer {
     }
 
     /**
+     * Formats the board side of a part with the names of the view presets.
+     * @param {string | undefined} mountSide Board side.
+     * @param {(key: string) => string} translate Translation lookup.
+     * @returns {string}
+     */
+    static #formatMountSide(mountSide, translate) {
+        if (mountSide === 'top') return translate('scene3d.top')
+        if (mountSide === 'bottom') return translate('scene3d.bottom')
+        return String(mountSide || '')
+    }
+
+    /**
      * Formats one selection source type label.
      * @param {{ sourceType?: string } | null | undefined} selection Selection payload.
      * @param {{ externalPlacement?: any | null, staticBodyPlacement?: any | null }} selectionEntry Selection metadata.
@@ -584,21 +604,20 @@ export class PcbScene3dSelectionInspectorRenderer {
      * @returns {string}
      */
     static #formatSourceType(selection, selectionEntry, translate) {
-        if (
-            selection?.sourceType === 'external-model' ||
-            selectionEntry?.externalPlacement
-        ) {
-            return translate('scene3d.externalModel')
-        }
+        const sourceType = selection?.sourceType
+        // An empty kind stands for a part that has no body.
+        if (sourceType === '') return ''
 
-        if (
-            selection?.sourceType === 'static-body' ||
-            selectionEntry?.staticBodyPlacement
-        ) {
-            return translate('scene3d.staticBody')
-        }
-
-        return translate('scene3d.fallbackBody')
+        return translate(
+            SOURCE_TYPE_TEXT_KEYS.get(sourceType) ||
+                SOURCE_TYPE_TEXT_KEYS.get(
+                    selectionEntry?.externalPlacement
+                        ? 'external-model'
+                        : selectionEntry?.staticBodyPlacement
+                          ? 'static-body'
+                          : 'component'
+                )
+        )
     }
 
     /**

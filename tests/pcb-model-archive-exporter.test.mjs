@@ -108,6 +108,44 @@ test('PcbModelArchiveExporter builds a deduplicated archive from resolved model 
 })
 
 /**
+ * Verifies CircuitJSON components, whose `pattern` is the kind of part, name
+ * their folders after the footprint, or after the model without one.
+ */
+test('PcbModelArchiveExporter names CircuitJSON folders after footprints instead of kinds of parts', async () => {
+    const part = (designator, footprint, name) => ({
+        designator,
+        footprint,
+        pattern: 'simple_chip',
+        source: 'circuitjson',
+        externalModel: {
+            origin: 'session',
+            name,
+            relativePath: 'models/' + name,
+            format: 'wrl',
+            file: new Blob(['#VRML V2.0 utf8'])
+        }
+    })
+    const result = await PcbModelArchiveExporter.buildArchive({
+        archiveBaseName: 'forge-demo',
+        sceneDescription: {
+            components: [
+                part('U1', 'Made:SOIC-8', 'soic.wrl'),
+                part('U2', 'Made:SOIC-8', 'soic.wrl'),
+                part('U3', 'Made:Sensor', 'sensor.wrl'),
+                part('U4', '', 'loose.wrl'),
+                part('U5', '', 'loose.wrl')
+            ]
+        }
+    })
+
+    assert.deepEqual(Object.keys(unzipSync(result.archiveBytes)).sort(), [
+        'Made-SOIC-8/soic.wrl',
+        'Made-Sensor/sensor.wrl',
+        'loose/loose.wrl'
+    ])
+})
+
+/**
  * Verifies repeated footprint patterns with distinct resolved models receive
  * deterministic archive suffixes instead of overwriting one another.
  */

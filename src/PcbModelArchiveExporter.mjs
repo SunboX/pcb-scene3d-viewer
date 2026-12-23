@@ -604,29 +604,30 @@ export class PcbModelArchiveExporter {
 
     /**
      * Resolves the preferred export label for one model placement.
-     * @param {{ pattern?: string, designator?: string, externalModel?: any } | null} component
+     * @param {{ footprint?: string, pattern?: string, designator?: string, externalModel?: any } | null} component
      * @param {{ designator?: string, externalModel?: any } | null} placement
      * @returns {string}
      */
     static #resolvePattern(component, placement) {
-        const componentPattern = String(component?.pattern || '').trim()
-        if (componentPattern) {
-            return componentPattern
-        }
-
-        const designator = String(
-            component?.designator || placement?.designator || ''
-        ).trim()
-        if (designator) {
-            return designator
-        }
-
-        return PcbModelArchiveExporter.#stripExtension(
+        const designator = component?.designator || placement?.designator
+        const modelName = PcbModelArchiveExporter.#stripExtension(
             String(
                 component?.externalModel?.name ||
                     placement?.externalModel?.name ||
-                    'model'
+                    ''
             )
+        )
+        // CircuitJSON components state their footprint beside `pattern`, which
+        // then only holds the kind of part. Without a footprint name the model
+        // itself names the folder, so parts that share a model share a folder.
+        const labels =
+            component?.footprint === undefined
+                ? [component?.pattern, designator, modelName]
+                : [component.footprint, modelName, designator]
+
+        return (
+            labels.map((label) => String(label || '').trim()).find(Boolean) ||
+            'model'
         )
     }
 

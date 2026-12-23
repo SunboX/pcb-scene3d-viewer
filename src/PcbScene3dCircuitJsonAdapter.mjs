@@ -24,11 +24,12 @@ import { PcbScene3dCircuitJsonSolderPasteBuilder } from './PcbScene3dCircuitJson
 import { CircuitJsonCadModelAssetResolver } from './CircuitJsonCadModelAssetResolver.mjs'
 import { PcbScene3dDescriptorSafeRecord } from './PcbScene3dDescriptorSafeRecord.mjs'
 import { PcbScene3dCircuitJsonModelAsset } from './PcbScene3dCircuitJsonModelAsset.mjs'
+import { PcbScene3dCircuitJsonBodySize } from './PcbScene3dCircuitJsonBodySize.mjs'
 import { PcbScene3dCircuitJsonPadCorner } from './PcbScene3dCircuitJsonPadCorner.mjs'
+import { PcbScene3dMeasuredBodies } from './PcbScene3dMeasuredBodies.mjs'
 import { PcbScene3dPadOutline } from './PcbScene3dPadOutline.mjs'
 import { PcbScene3dModelBoardRotation } from './PcbScene3dModelBoardRotation.mjs'
 
-const DEFAULT_COMPONENT_HEIGHT_MIL = 60
 const RECTANGULAR_PAD_SHAPE = 2
 const CIRCULAR_PAD_SHAPE = 1
 const MODEL_URL_FIELDS = [
@@ -148,7 +149,8 @@ export class PcbScene3dCircuitJsonAdapter {
             board,
             externalPlacementByComponentId,
             cadComponentByComponentId,
-            componentNames
+            componentNames,
+            new PcbScene3dMeasuredBodies(index, detail.pads, board, conventions)
         )
 
         return {
@@ -228,6 +230,7 @@ export class PcbScene3dCircuitJsonAdapter {
      * @param {Map<string, object>} externalPlacementByComponentId External placement metadata by PCB component ID.
      * @param {Map<string, object>} cadComponentByComponentId CAD metadata by PCB component ID.
      * @param {Map<object, { key: string, reference: string }>} componentNames Component names by PCB component element.
+     * @param {PcbScene3dMeasuredBodies} measuredBodies Bodies of parts whose rows state no size.
      * @returns {object[]}
      */
     static #buildComponents(
@@ -235,7 +238,8 @@ export class PcbScene3dCircuitJsonAdapter {
         board,
         externalPlacementByComponentId,
         cadComponentByComponentId,
-        componentNames
+        componentNames,
+        measuredBodies
     ) {
         return (index.elementsByType.get('pcb_component') || []).map(
             (component, componentIndex) => {
@@ -262,12 +266,11 @@ export class PcbScene3dCircuitJsonAdapter {
                 const mountSide = PcbScene3dCircuitJsonAdapter.#layerSide(
                     component?.layer
                 )
-                const bodySize =
-                    PcbScene3dCircuitJsonAdapter.#componentBodySize(
-                        component,
-                        externalPlacement,
-                        cadComponent
-                    )
+                const bodySize = PcbScene3dCircuitJsonBodySize.resolve(
+                    component,
+                    externalPlacement,
+                    cadComponent
+                )
                 const body =
                     PcbScene3dFootprintBodyBuilder.resolveComponentBody({
                         cadComponent,
@@ -282,7 +285,7 @@ export class PcbScene3dCircuitJsonAdapter {
                     board.thicknessMil / 2 +
                     Number(body?.sizeMil?.height || bodySize.height) / 2
 
-                return {
+                const sceneComponent = {
                     ...identity,
                     value: PcbScene3dCircuitJsonComponentValue.resolve(
                         sourceComponent
@@ -318,6 +321,27 @@ export class PcbScene3dCircuitJsonAdapter {
                     body,
                     externalModel: externalPlacement?.externalModel || null
                 }
+                const isSizeKnown =
+                    PcbScene3dCircuitJsonBodySize.isStated(
+                        component,
+                        externalPlacement,
+                        cadComponent
+                    ) ||
+                    PcbScene3dFootprintBodyBuilder.isNamedPackage(body, {
+                        cadComponent,
+                        component,
+                        sourceComponent
+                    })
+
+                return isSizeKnown
+                    ? sceneComponent
+                    : {
+                          ...sceneComponent,
+                          ...measuredBodies.fieldsFor(
+                              componentId,
+                              sceneComponent
+                          )
+                      }
             }
         )
     }
@@ -331,39 +355,6 @@ export class PcbScene3dCircuitJsonAdapter {
         return externalPlacement?.renderAsBoundingBox === true
             ? { renderFallbackBody: true }
             : {}
-    }
-
-    /**
-     * Resolves fallback body dimensions for one component.
-     * @param {object} component PCB component element.
-     * @param {object | null} externalPlacement External placement metadata.
-     * @param {object | null} cadComponent CAD component element.
-     * @returns {{ width: number, depth: number, height: number }}
-     */
-    static #componentBodySize(component, externalPlacement, cadComponent) {
-        const boundingSize =
-            externalPlacement?.boundingBoxSizeMil ||
-            PcbScene3dCircuitJsonAdapter.#sizeMmToMil(
-                cadComponent?.model_size || cadComponent?.size
-            )
-        const width =
-            PcbScene3dCircuitJsonAdapter.#positiveNumber(boundingSize?.x) ||
-            CircuitJsonUnits.mmToMil(component?.width, 2)
-        const depth =
-            PcbScene3dCircuitJsonAdapter.#positiveNumber(boundingSize?.y) ||
-            CircuitJsonUnits.mmToMil(component?.height, 1.2)
-        const height =
-            PcbScene3dCircuitJsonAdapter.#positiveNumber(boundingSize?.z) ||
-            CircuitJsonUnits.mmToMil(
-                component?.component_height,
-                DEFAULT_COMPONENT_HEIGHT_MIL / 39.37007874015748
-            )
-
-        return {
-            width: Math.max(width, 20),
-            depth: Math.max(depth, 20),
-            height: Math.max(height, 10)
-        }
     }
 
     /**
@@ -486,36 +477,12 @@ export class PcbScene3dCircuitJsonAdapter {
             return {}
         }
 
-        const size = PcbScene3dCircuitJsonAdapter.#sizeMmToMil(
+        const size = PcbScene3dCircuitJsonBodySize.fromMm(
             cadComponent?.model_size || cadComponent?.size
         )
         return {
             renderAsBoundingBox: true,
             ...(size ? { boundingBoxSizeMil: size } : {})
-        }
-    }
-
-    /**
-     * Converts a model size object from millimeters to mils.
-     * @param {object | undefined} size Size metadata.
-     * @returns {{ x: number, y: number, z: number } | null}
-     */
-    static #sizeMmToMil(size) {
-        const x = size?.x ?? size?.width
-        const y = size?.y ?? size?.height
-        const z = size?.z ?? size?.depth
-        if (
-            !Number.isFinite(Number(x)) &&
-            !Number.isFinite(Number(y)) &&
-            !Number.isFinite(Number(z))
-        ) {
-            return null
-        }
-
-        return {
-            x: CircuitJsonUnits.mmToMil(x, 0),
-            y: CircuitJsonUnits.mmToMil(y, 0),
-            z: CircuitJsonUnits.mmToMil(z, 0)
         }
     }
 
@@ -961,15 +928,5 @@ export class PcbScene3dCircuitJsonAdapter {
      */
     static #layerSide(layer) {
         return PcbScene3dCircuitJsonLayer.side(layer)
-    }
-
-    /**
-     * Returns a positive finite number or zero.
-     * @param {unknown} value Candidate value.
-     * @returns {number}
-     */
-    static #positiveNumber(value) {
-        const number = Number(value)
-        return Number.isFinite(number) && number > 0 ? number : 0
     }
 }
