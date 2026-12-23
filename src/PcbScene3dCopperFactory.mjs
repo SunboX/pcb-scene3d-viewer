@@ -286,14 +286,18 @@ export class PcbScene3dCopperFactory {
         options = {}
     ) {
         const measure = PcbScene3dWorkProgress.forDetail(detail, options)
-        const fills = detail?.fills || []
-        const loopSets = PcbScene3dCopperFillLoopSetResolver.resolve(
-            measure('fills'),
-            normalizeBoardPoint,
-            mirrorY
-        )
+        const fills = measure('fills')
         const shouldUnionCoveredLayerPrimitives =
             PcbScene3dCopperFactory.#shouldUnionCoveredLayerPrimitives(options)
+        // Strokes are cut by all fills. Without that the fills are resolved
+        // one after another when their mesh is built, which needs less memory.
+        const loopSets = shouldUnionCoveredLayerPrimitives
+            ? PcbScene3dCopperFillLoopSetResolver.resolve(
+                  fills,
+                  normalizeBoardPoint,
+                  mirrorY
+              )
+            : null
         const cutter = new PcbScene3dPrismCutter(occlusionCutouts)
         let coverageContext = null
         // The side that faces the board never shows through the solder mask.
@@ -305,11 +309,7 @@ export class PcbScene3dCopperFactory {
             mirrorY,
             { material, cutter, hasLowerSide: false }
         )
-        if (
-            shouldUnionCoveredLayerPrimitives &&
-            loopSets.length &&
-            (trackMesh || arcMesh)
-        ) {
+        if (loopSets?.length && (trackMesh || arcMesh)) {
             coverageContext =
                 PcbScene3dCopperFillCoverageContext.fromLoopSets(loopSets)
             if (trackMesh) {

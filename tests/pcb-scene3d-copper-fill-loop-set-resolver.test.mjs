@@ -147,3 +147,51 @@ test('PcbScene3dCopperFillLoopSetResolver removes invalid points duplicates and 
         }
     ])
 })
+
+test('copper fill loop sets are resolved one after another on request', () => {
+    const read = []
+    const square = (x) => ({
+        points: [
+            { x, y: 0 },
+            { x: x + 5, y: 0 },
+            { x: x + 5, y: 5 },
+            { x, y: 5 }
+        ]
+    })
+    /**
+     * Notes when each fill is read.
+     * @returns {Generator<object>}
+     */
+    function* fills() {
+        for (const x of [0, 10, 20]) {
+            read.push(x)
+            yield square(x)
+        }
+    }
+
+    const loopSets = PcbScene3dCopperFillLoopSetResolver.iterate(
+        fills(),
+        (x, y) => ({ x, y }),
+        false
+    )
+    assert.deepEqual(read, [])
+    assert.equal(loopSets.next().value.bounds.minX, 0)
+    assert.deepEqual(read, [0])
+    assert.equal(loopSets.next().value.bounds.minX, 10)
+    assert.deepEqual(read, [0, 10])
+
+    assert.deepEqual(
+        [
+            ...PcbScene3dCopperFillLoopSetResolver.iterate(
+                fills(),
+                (x, y) => ({ x, y }),
+                true
+            )
+        ],
+        PcbScene3dCopperFillLoopSetResolver.resolve(
+            fills(),
+            (x, y) => ({ x, y }),
+            true
+        )
+    )
+})

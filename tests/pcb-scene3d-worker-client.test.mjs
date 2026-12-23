@@ -183,3 +183,37 @@ test('PcbScene3dWorkerClient tells waiting scenes that their worker failed', asy
     await assert.rejects(scene, /3D scene worker failed: load failed/)
     client.dispose()
 })
+
+test('PcbScene3dWorkerClient ends its worker as soon as nobody waits for a scene', async () => {
+    const workers = []
+    const client = new PcbScene3dWorkerClient(() => {
+        workers.push(new FakeWorker())
+        return workers.at(-1)
+    })
+    const answer = (worker, index, type) =>
+        worker.emitMessage({
+            type,
+            requestId: worker.postedMessages[index].requestId,
+            sceneDescription: { index },
+            message: 'no scene'
+        })
+
+    // Its copy of the document would take memory while the view is built.
+    const first = client.prepareScene({}, [])
+    const second = client.prepareScene({}, [])
+    answer(workers[0], 0, 'scene3d:progress')
+    answer(workers[0], 0, 'scene3d:success')
+    assert.deepEqual(await first, { index: 0 })
+    assert.equal(workers[0].terminated, false)
+    answer(workers[0], 1, 'scene3d:error')
+    await assert.rejects(second, /no scene/)
+    assert.equal(workers[0].terminated, true)
+    assert.equal(workers.length, 1)
+
+    const third = client.prepareScene({}, [])
+    assert.equal(workers.length, 2)
+    answer(workers[1], 0, 'scene3d:success')
+    assert.deepEqual(await third, { index: 0 })
+    assert.equal(workers[1].terminated, true)
+    client.dispose()
+})

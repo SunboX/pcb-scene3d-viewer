@@ -8,15 +8,31 @@ export class PcbScene3dCopperFillLoopSetResolver {
     static #GEOMETRY_EPSILON = 0.001
 
     /**
-     * Resolves every valid fill island in source order.
-     * @param {object[]} fills Filled copper primitives.
+     * Resolves every valid fill island and its holes.
+     * @param {Iterable<object>} fills Fill sources.
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint Board normalizer.
      * @param {boolean} mirrorY Whether to mirror underside Y coordinates.
      * @returns {{ outer: number[][], holes: number[][][], bounds: { minX: number, minY: number, maxX: number, maxY: number } }[]}
      */
     static resolve(fills, normalizeBoardPoint, mirrorY) {
-        const loopSets = []
+        return [
+            ...PcbScene3dCopperFillLoopSetResolver.iterate(
+                fills,
+                normalizeBoardPoint,
+                mirrorY
+            )
+        ]
+    }
 
+    /**
+     * Resolves the same islands one after another, so that the corners of
+     * one large fill are free again before those of the next one are read.
+     * @param {Iterable<object>} fills Fill sources.
+     * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint Board normalizer.
+     * @param {boolean} mirrorY Whether to mirror underside Y coordinates.
+     * @returns {Generator<{ outer: number[][], holes: number[][][], bounds: { minX: number, minY: number, maxX: number, maxY: number } }>}
+     */
+    static *iterate(fills, normalizeBoardPoint, mirrorY) {
         for (const fill of fills || []) {
             for (const loops of PcbAssemblyFillGeometryResolver.resolveAll(
                 fill
@@ -27,13 +43,9 @@ export class PcbScene3dCopperFillLoopSetResolver {
                         normalizeBoardPoint,
                         mirrorY
                     )
-                if (loopSet) {
-                    loopSets.push(loopSet)
-                }
+                if (loopSet) yield loopSet
             }
         }
-
-        return loopSets
     }
 
     /**

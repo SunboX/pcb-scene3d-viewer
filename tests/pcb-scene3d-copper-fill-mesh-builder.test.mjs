@@ -637,3 +637,46 @@ test('PcbScene3dCopperFillMeshBuilder treats an empty polygon result as success'
     assert.equal(mesh, null)
     assert.equal(clipCalls, 0)
 })
+
+test('copper fills resolved one after another have the same faces and walls', () => {
+    const fills = [
+        createFill(0, 0, 30, 20, [
+            [
+                { x: 10, y: 5 },
+                { x: 20, y: 5 },
+                { x: 20, y: 15 },
+                { x: 10, y: 15 }
+            ]
+        ]),
+        createFill(40, 0, 60, 20)
+    ]
+    const normalize = (x, y) => ({ x, y })
+    const build = (source, options) =>
+        positionArray(
+            PcbScene3dCopperFillMeshBuilder.build(
+                THREE,
+                source,
+                0,
+                0.2,
+                normalize,
+                false,
+                new THREE.MeshBasicMaterial(),
+                [],
+                options
+            )
+        )
+    const loopSets = PcbScene3dCopperFillLoopSetResolver.resolve(
+        fills,
+        normalize,
+        false
+    )
+
+    const streamed = build(fills.values(), {})
+    assert.deepEqual(streamed, build([], { loopSets }))
+    // Two sides with 8 and 2 triangles, and walls along 12 edges.
+    assert.equal(streamed.length, (2 * (8 + 2) + 2 * 12) * 9)
+    assert.deepEqual(
+        build(fills.values(), { surfaceOnly: true }),
+        build([], { loopSets, surfaceOnly: true })
+    )
+})

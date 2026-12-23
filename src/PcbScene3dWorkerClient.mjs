@@ -134,6 +134,7 @@ export class PcbScene3dWorkerClient {
             return
         }
         this.#pendingRequests.delete(requestId)
+        this.#releaseIdleWorker()
         if (payload?.type === 'scene3d:success') {
             pendingRequest.resolve(payload.sceneDescription || {})
             return
@@ -142,6 +143,19 @@ export class PcbScene3dWorkerClient {
         pendingRequest.reject(
             new Error(payload?.message || '3D scene worker failed.')
         )
+    }
+
+    /**
+     * Ends the worker when nobody waits for it anymore. An idle worker keeps
+     * its copy of the document, and all threads of a page share one memory
+     * limit that the geometry of large boards needs. The next request starts
+     * a new worker.
+     * @returns {void}
+     */
+    #releaseIdleWorker() {
+        if (this.#pendingRequests.size) return
+        this.#worker?.terminate()
+        this.#worker = null
     }
 
     /**

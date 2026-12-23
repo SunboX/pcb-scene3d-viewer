@@ -4,6 +4,7 @@ import { PcbScene3dCopperFillCoverageContext } from './PcbScene3dCopperFillCover
 import { PcbScene3dCopperFillLoopSetResolver } from './PcbScene3dCopperFillLoopSetResolver.mjs'
 import { PcbScene3dCopperFillPolygonBoolean } from './PcbScene3dCopperFillPolygonBoolean.mjs'
 import { PcbScene3dCopperOcclusionClipper } from './PcbScene3dCopperOcclusionClipper.mjs'
+import { PcbScene3dTriangleBuffer } from './PcbScene3dTriangleBuffer.mjs'
 
 /**
  * Builds saved copper fill meshes for the interactive 3D scene.
@@ -12,7 +13,7 @@ export class PcbScene3dCopperFillMeshBuilder {
     /**
      * Builds one combined copper fill mesh.
      * @param {any} THREE Three.js namespace.
-     * @param {object[]} fills Filled copper primitives.
+     * @param {Iterable<object>} fills Filled copper primitives.
      * @param {number} z Center Z.
      * @param {number} thickness Visual copper thickness.
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint Board normalizer.
@@ -33,23 +34,22 @@ export class PcbScene3dCopperFillMeshBuilder {
         cutouts = [],
         options = {}
     ) {
-        const positions = []
+        const positions = new PcbScene3dTriangleBuffer()
         const halfThickness = Math.max(Number(thickness || 0), 0.001) / 2
         const bottomZ = Number(z || 0) - halfThickness
         const topZ = Number(z || 0) + halfThickness
-        const loopSets = Array.isArray(options?.loopSets)
-            ? options.loopSets
-            : PcbScene3dCopperFillLoopSetResolver.resolve(
-                  fills,
-                  normalizeBoardPoint,
-                  mirrorY
-              )
-
-        if (
+        const clipsOverlaps =
             PcbScene3dCopperFillMeshBuilder.#shouldClipContainedFillOverlaps(
                 options
             )
-        ) {
+        // Only the overlaps need all fills at the same time.
+        const loopSets = Array.isArray(options?.loopSets)
+            ? options.loopSets
+            : PcbScene3dCopperFillLoopSetResolver[
+                  clipsOverlaps ? 'resolve' : 'iterate'
+              ](fills, normalizeBoardPoint, mirrorY)
+
+        if (clipsOverlaps) {
             PcbScene3dCopperFillMeshBuilder.#appendClippedFillPositions(
                 THREE,
                 positions,
@@ -77,7 +77,7 @@ export class PcbScene3dCopperFillMeshBuilder {
         const geometry = new THREE.BufferGeometry()
         geometry.setAttribute(
             'position',
-            new THREE.Float32BufferAttribute(positions, 3)
+            new THREE.Float32BufferAttribute(positions.values, 3)
         )
         const clippedGeometry = PcbScene3dCopperFillMeshBuilder.#clipGeometry(
             THREE,
@@ -119,7 +119,7 @@ export class PcbScene3dCopperFillMeshBuilder {
     /**
      * Appends fill positions while removing duplicate overlap surfaces.
      * @param {any} THREE Three.js namespace.
-     * @param {number[]} positions Position buffer.
+     * @param {PcbScene3dTriangleBuffer} positions Position buffer.
      * @param {{ outer: number[][], holes: number[][][], bounds: object }[]} loopSets Normalized fill islands.
      * @param {number} bottomZ Lower Z.
      * @param {number} topZ Upper Z.
@@ -196,7 +196,7 @@ export class PcbScene3dCopperFillMeshBuilder {
     /**
      * Appends one loop set using the older triangle clipper fallback.
      * @param {any} THREE Three.js namespace.
-     * @param {number[]} positions Position buffer.
+     * @param {PcbScene3dTriangleBuffer} positions Position buffer.
      * @param {{ outer: number[][], holes: number[][][], bounds: object }} loopSet Candidate loop set.
      * @param {{ outer: number[][], holes: number[][][], bounds: object }[]} emittedLoopSets Already emitted loop sets.
      * @param {number} loopSetIndex Flattened candidate source index.
@@ -228,7 +228,7 @@ export class PcbScene3dCopperFillMeshBuilder {
             return
         }
 
-        const loopPositions = []
+        const loopPositions = new PcbScene3dTriangleBuffer()
         PcbScene3dCopperFillMeshBuilder.#appendNormalizedLoopSetPositions(
             loopPositions,
             loopSet,
@@ -236,8 +236,7 @@ export class PcbScene3dCopperFillMeshBuilder {
             topZ,
             options
         )
-        PcbScene3dCopperFillMeshBuilder.#appendPositions(
-            positions,
+        positions.append(
             PcbScene3dCopperFillMeshBuilder.#clipPositionsAgainstCoverage(
                 THREE,
                 loopPositions,
@@ -284,25 +283,13 @@ export class PcbScene3dCopperFillMeshBuilder {
     }
 
     /**
-     * Appends a potentially large position array without using argument spread.
-     * @param {number[]} target Target position buffer.
-     * @param {number[]} source Source positions.
-     * @returns {void}
-     */
-    static #appendPositions(target, source) {
-        for (const value of source) {
-            target.push(value)
-        }
-    }
-
-    /**
      * Clips position triangles against eligible prepared fill areas.
      * @param {any} THREE Three.js namespace.
-     * @param {number[]} positions Candidate triangle positions.
+     * @param {PcbScene3dTriangleBuffer} positions Candidate triangle positions.
      * @param {object} coverageContext Prepared ordered fill coverage.
      * @param {number} beforeSourceIndex Exclusive source-order prefix.
      * @param {Set<number>} allowedSourceIndexes Eligible earlier sources.
-     * @returns {number[]}
+     * @returns {ArrayLike<number>}
      */
     static #clipPositionsAgainstCoverage(
         THREE,
@@ -312,13 +299,13 @@ export class PcbScene3dCopperFillMeshBuilder {
         allowedSourceIndexes
     ) {
         if (!positions.length || !allowedSourceIndexes.size) {
-            return positions
+            return positions.values
         }
 
         const geometry = new THREE.BufferGeometry()
         geometry.setAttribute(
             'position',
-            new THREE.Float32BufferAttribute(positions, 3)
+            new THREE.Float32BufferAttribute(positions.values, 3)
         )
         const mesh = new THREE.Mesh(geometry)
         const clippedMesh = PcbScene3dCopperFillAreaClipper.filterPrepared(
@@ -331,11 +318,11 @@ export class PcbScene3dCopperFillMeshBuilder {
             return []
         }
 
-        return Array.from(clippedMesh.geometry.attributes.position.array)
+        return clippedMesh.geometry.attributes.position.array
     }
     /**
      * Appends one already-normalized fill island loop set.
-     * @param {number[]} positions Position buffer.
+     * @param {PcbScene3dTriangleBuffer} positions Position buffer.
      * @param {{ outer: number[][], holes: number[][][] }} loops Fill loop set.
      * @param {number} bottomZ Lower Z.
      * @param {number} topZ Upper Z.
@@ -487,7 +474,7 @@ export class PcbScene3dCopperFillMeshBuilder {
 
     /**
      * Appends top or bottom triangulated faces.
-     * @param {number[]} positions Position buffer.
+     * @param {PcbScene3dTriangleBuffer} positions Position buffer.
      * @param {number[][]} points Flattened points.
      * @param {number[]} triangles Earcut triangle indexes.
      * @param {number} z Face Z.
@@ -496,19 +483,26 @@ export class PcbScene3dCopperFillMeshBuilder {
      */
     static #appendSurfaceTriangles(positions, points, triangles, z, reverse) {
         for (let index = 0; index + 2 < triangles.length; index += 3) {
-            const face = [
-                points[triangles[index]],
-                points[triangles[index + 1]],
-                points[triangles[index + 2]]
-            ]
-            if (reverse) face.reverse()
-            PcbScene3dCopperFillMeshBuilder.#appendTriangle(positions, face, z)
+            const first = points[triangles[reverse ? index + 2 : index]]
+            const second = points[triangles[index + 1]]
+            const third = points[triangles[reverse ? index : index + 2]]
+            positions.appendTriangle(
+                first[0],
+                first[1],
+                z,
+                second[0],
+                second[1],
+                z,
+                third[0],
+                third[1],
+                z
+            )
         }
     }
 
     /**
      * Appends vertical side walls around one loop.
-     * @param {number[]} positions Position buffer.
+     * @param {PcbScene3dTriangleBuffer} positions Position buffer.
      * @param {number[][]} loop Loop points.
      * @param {number} bottomZ Lower Z.
      * @param {number} topZ Upper Z.
@@ -516,56 +510,32 @@ export class PcbScene3dCopperFillMeshBuilder {
      */
     static #appendLoopWalls(positions, loop, bottomZ, topZ) {
         for (let index = 0; index < loop.length; index += 1) {
-            const current = loop[index]
-            const next = loop[(index + 1) % loop.length]
+            const [x, y] = loop[index]
+            const [nextX, nextY] = loop[(index + 1) % loop.length]
 
-            PcbScene3dCopperFillMeshBuilder.#appendVertex(
-                positions,
-                current,
-                bottomZ
+            positions.appendTriangle(
+                x,
+                y,
+                bottomZ,
+                nextX,
+                nextY,
+                bottomZ,
+                nextX,
+                nextY,
+                topZ
             )
-            PcbScene3dCopperFillMeshBuilder.#appendVertex(
-                positions,
-                next,
-                bottomZ
-            )
-            PcbScene3dCopperFillMeshBuilder.#appendVertex(positions, next, topZ)
-            PcbScene3dCopperFillMeshBuilder.#appendVertex(
-                positions,
-                current,
-                bottomZ
-            )
-            PcbScene3dCopperFillMeshBuilder.#appendVertex(positions, next, topZ)
-            PcbScene3dCopperFillMeshBuilder.#appendVertex(
-                positions,
-                current,
+            positions.appendTriangle(
+                x,
+                y,
+                bottomZ,
+                nextX,
+                nextY,
+                topZ,
+                x,
+                y,
                 topZ
             )
         }
-    }
-
-    /**
-     * Appends one triangle.
-     * @param {number[]} positions Position buffer.
-     * @param {number[][]} face Triangle points.
-     * @param {number} z Face Z.
-     * @returns {void}
-     */
-    static #appendTriangle(positions, face, z) {
-        for (const point of face) {
-            PcbScene3dCopperFillMeshBuilder.#appendVertex(positions, point, z)
-        }
-    }
-
-    /**
-     * Appends one 3D vertex.
-     * @param {number[]} positions Position buffer.
-     * @param {number[]} point XY point.
-     * @param {number} z Z value.
-     * @returns {void}
-     */
-    static #appendVertex(positions, point, z) {
-        positions.push(point[0], point[1], z)
     }
 
     /**
