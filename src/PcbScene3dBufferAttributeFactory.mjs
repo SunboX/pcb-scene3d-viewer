@@ -92,6 +92,10 @@ export class PcbScene3dBufferAttributeFactory {
      * @returns {ArrayLike<number>}
      */
     static #normalizeValues(values, TypedArrayConstructor) {
+        // WebGL has no buffers with 64-bit numbers.
+        if (values instanceof Float64Array) {
+            return new TypedArrayConstructor(values)
+        }
         if (PcbScene3dBufferAttributeFactory.#isTypedNumberArray(values)) {
             return values
         }

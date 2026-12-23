@@ -28,12 +28,14 @@ For applications with an "About", "Licenses", or "Legal Notices" screen,
 include a reasonable reference to this project and its original author there.
 
 Third-party package dependencies retain their own notices and license terms.
-In particular, distributions that include `@sunbox/occt-import-js` and Open
-CASCADE Technology must preserve the notices shipped by that installed package
-in:
+In particular, distributions that include `trislate`, which reads the STEP
+models and is available under the GNU GPL v3.0 or later
+(https://github.com/SunboX/Trislate), must preserve the notices shipped by that
+installed package in:
 
-- `node_modules/@sunbox/occt-import-js/dist/license.occt-import-js.txt`;
-- `node_modules/@sunbox/occt-import-js/dist/license.occt.txt`;
-- `node_modules/@sunbox/occt-import-js/dist/OCCT_LGPL_EXCEPTION.txt`.
+- `node_modules/trislate/LICENSE.md`;
+- `node_modules/trislate/NOTICE`;
+- `node_modules/trislate/NOTICE.md`;
+- `node_modules/trislate/LICENSES/`.
 
 Package-manager dependencies retain their own licenses.

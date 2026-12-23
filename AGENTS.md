@@ -44,6 +44,17 @@
 - Keep renderer fixes universal. Never special-case a specific file name,
   project identifier, fixture helper, or source-derived phrase.
 
+## STEP Import
+
+- STEP models are read with Trislate, our importer in plain JavaScript modules
+  (npm package `trislate`, https://github.com/SunboX/Trislate, sibling checkout
+  `../trislate`). Do not add another STEP importer or a WebAssembly build.
+- Load the modules of its `src/` directory as they are: `src/index.mjs`, and
+  `src/browser/import-worker.mjs` in a worker. Never pre-compile, bundle, or copy
+  them.
+- When a STEP model is read wrongly, fix the importer in Trislate and publish it,
+  instead of repairing its meshes here.
+
 ## Fix Quality Rules
 
 - Fixes must always address the general behavior, not a specific example,

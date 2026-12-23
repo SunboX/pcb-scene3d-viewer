@@ -47,6 +47,10 @@ second quarter-turn when the imported assembly envelope proves that its depth
 and height axes are already exchanged. See the
 [1.3.3 release notes](docs/release-notes-v1.3.3.md).
 
+Version 2.0.0 reads STEP models with [Trislate](https://github.com/SunboX/Trislate), in
+plain JavaScript modules without WebAssembly. See the
+[2.0.0 release notes](docs/release-notes-v2.0.0.md).
+
 Version 1.3.37 draws the line around filled shapes on the silkscreen. See the
 [1.3.37 release notes](docs/release-notes-v1.3.37.md).
 
@@ -150,8 +154,8 @@ Version 1.3.7 resolves session models kept in an enclosing project directory
 and groups repeated external-model failures. See the
 [1.3.7 release notes](docs/release-notes-v1.3.7.md).
 
-Version 1.3.6 requires the matching OCCT 0.0.29 worker. Version 1.3.5 reports
-OCCT worker resource failures to the current STEP load
+Version 1.3.6 requires the matching version of the STEP importer package. Version
+1.3.5 reports resource failures of its worker to the current STEP load
 and permits a later retry. See the
 [1.3.5 release notes](docs/release-notes-v1.3.5.md).
 
@@ -197,12 +201,12 @@ stay on the main model origin; `authHeadersForUrl` is the explicit per-URL
 override. The model ZIP exporter uses the same policy and writes each raw model
 under its original source basename with safe GLTF, OBJ, and WRL companions.
 
-STEP loading uses the installed `@sunbox/occt-import-js` package directly. Its
-package-owned worker is reused for browser imports, while runtimes without Web
-Workers dynamically import the same ESM factory. Hosts only need to serve the
-package `dist/` directory at
-`/node_modules/@sunbox/occt-import-js/dist/`; no copied runtime, global script,
-or host-owned worker is required.
+STEP models are read by the installed [`trislate`](https://github.com/SunboX/Trislate)
+package, an importer in plain JavaScript modules without WebAssembly. One of its
+import workers reads all models of a loader, while runtimes without Web Workers
+import the same modules directly. Hosts only need to serve the package directory
+`src/` at `/node_modules/trislate/src/`; no build step, copied runtime, global
+script, or host-owned worker is required.
 
 ## Install
 

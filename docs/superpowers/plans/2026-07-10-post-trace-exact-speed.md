@@ -2,11 +2,11 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Reduce exact cold 3D completion time by overlapping OCCT work with board detail and eliminating repeated small-polygon linear scans.
+**Goal:** Reduce exact cold 3D completion time by overlapping the STEP import with board detail and eliminating repeated small-polygon linear scans.
 
 **Architecture:** Keep progressive rendering and geometry outputs unchanged. Change only scheduling in `PcbScene3dRuntime`, and reuse the existing `PcbScene3dAabbIndex` after a small polygon has demonstrated enough repeated query work to amortize construction.
 
-**Tech Stack:** JavaScript ES modules, Node test runner, Three.js runtime, existing AABB index, OCCT web worker.
+**Tech Stack:** JavaScript ES modules, Node test runner, Three.js runtime, existing AABB index, web worker for STEP imports.
 
 ## Global Constraints
 

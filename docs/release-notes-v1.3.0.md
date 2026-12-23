@@ -30,9 +30,9 @@ PCB surface fidelity without source-format or host-app adapters.
 
 ## Compatibility and performance
 
-- The runtime baseline is `circuitjson-toolkit@^1.2.0`; the existing
-  `@sunbox/occt-import-js@^0.0.28` WASM package remains compatible and does not
-  require a coordinated rebuild.
+- The runtime baseline is `circuitjson-toolkit@^1.2.0`; the existing WASM
+  package of the STEP importer remains compatible and does not require a
+  coordinated rebuild.
 - Existing scene descriptions, document envelopes, controller/runtime
   parameters, and return shapes remain accepted. The palette method and
   CircuitJSON fields above are additive.

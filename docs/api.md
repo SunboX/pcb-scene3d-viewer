@@ -244,14 +244,14 @@ same units, material color, opacity, and vertex-color behavior. 3MF files are dr
 by Three.js in the runtime and read by the viewer's own reader for the assembly
 export, both in the unit that the file states.
 
-STEP imports resolve `occt-import-js.js`, `occt-import-js.wasm`, and
-`occt-import-js-worker.js` from the installed `@sunbox/occt-import-js` package.
-The package worker is persistent and serialized per loader. When Web Workers
-are unavailable, the viewer dynamically imports the ESM factory directly; it
-does not inject a classic script or depend on a global factory. Worker transfer
-uses a loader-owned byte snapshot, and rejected ESM initialization is evicted
-so callers retain their input and can retry transient failures.
-Worker resource failures are returned to the loader as failed import results;
+STEP models are read by the installed `trislate` package. The viewer starts its
+module worker `/node_modules/trislate/src/browser/import-worker.mjs`, which is
+persistent and serialized per loader. When Web Workers are unavailable, the
+viewer imports `/node_modules/trislate/src/index.mjs` instead. Both are the plain
+modules of the package: serve its `src/` directory as it is. Worker transfer uses
+a loader-owned byte snapshot, and a rejected module import is evicted so callers
+retain their input and can retry transient failures.
+A failed import comes back from the worker as a result with its error message;
 the loader rejects the affected request with the reported cause and can retry
 the next load without an uncaught worker exception.
 

@@ -634,9 +634,9 @@ export class PcbScene3dExternalModels {
     /**
      * Removes a duplicated quarter-turn when the imported STEP assembly has
      * already exchanged its authored depth and height axes. Native STEP point
-     * envelopes describe pre-assembly coordinates, while OCCT returns the
-     * fully placed mesh, so comparing both frames is required before applying
-     * the separate Altium body tilt.
+     * envelopes describe pre-assembly coordinates, while the importer returns
+     * the fully placed mesh, so comparing both frames is required before
+     * applying the separate Altium body tilt.
      * @param {{ externalModel?: { origin?: string }, projection?: { source?: string, boundsMil?: { depth?: number, height?: number } } }} placement Placement metadata.
      * @param {{ userData?: { scene3dSourceBoundsMil?: { sizeY?: number, sizeZ?: number } } }} modelGroup Loaded model group.
      * @param {{ x?: number, y?: number, z?: number }} modelRotation Authored model rotation.

@@ -9,7 +9,7 @@ The exported assembly is the same board as its source.
 - WRL models are read with their `Transform` nodes: translation, rotation, scale, center, and scale orientation, nested as the file has them. `Switch` and `LOD` nodes give the part that is shown, and `DEF` and `USE` are followed. The assembly export took the points of all shapes as they are.
 - Models that only a component row names, such as model files next to an Altium board, are part of the exported assembly. Only the 3D view had them.
 - The view and the export share the place of these models: they stand on the board and turn with their row. The view turned them the other way on Altium boards and let them float by half the height of the part.
-- STEP files follow the clear text encoding of ISO 10303-21: entities of several types stand in brackets, and real numbers have a decimal point. The OpenCASCADE reader of the viewer reported `Incorrect Syntax` and read the coordinates 25.4 times too large.
+- STEP files follow the clear text encoding of ISO 10303-21: entities of several types stand in brackets, and real numbers have a decimal point. The STEP reader of the viewer reported `Incorrect Syntax` and read the coordinates 25.4 times too large.
 - Boards whose outline runs the other way are no longer inside out, and their top and bottom artwork is on the right side.
 - Stitched parts of model archives follow the same axes.
 
@@ -31,4 +31,4 @@ A scene can state how it counts with `yAxis` (`up` or `down`) and `componentRota
 - 287 embedded models of four open-source Altium boards were compared with the import of KiCad. View and export are within 0.1 mm.
 - 263 different WRL files in VRML 2.0 gave the same boxes and triangles as the VRML loader of Three.js.
 - A GLB file that KiCad wrote is read as a model in its true size and with its top up.
-- KiCad and the OpenCASCADE reader load the exported STEP files without a syntax error and in true size.
+- KiCad and the STEP reader of the viewer load the exported STEP files without a syntax error and in true size.

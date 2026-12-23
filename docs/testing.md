@@ -12,7 +12,8 @@ The test suite covers:
   copper, and silkscreen;
 - runtime camera, preset, resizing, selection, and visibility behavior;
 - external STEP/STP, WRL/VRML, STL, OBJ, GLTF/GLB, and 3MF live loading;
-- direct ESM and package-owned worker loading for the installed OCCT importer;
+- loading of the installed STEP importer as module and as worker, face colors of its
+  meshes, models far from their origin, and exported STEP boards read back with it;
 - model ZIP archive export;
 - place, turn, and faces of made-up boards and models in the exported assembly,
   for scenes that count `y` up or down, compared with the view;

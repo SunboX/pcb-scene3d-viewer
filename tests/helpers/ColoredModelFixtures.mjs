@@ -1,7 +1,3 @@
-import { readFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
-import { pathToFileURL } from 'node:url'
-
 import { PcbAssemblyColor } from '../../src/PcbAssemblyColor.mjs'
 import { PcbAssemblyMeshUtils } from '../../src/PcbAssemblyMeshUtils.mjs'
 import { PcbAssemblyStepWriter } from '../../src/PcbAssemblyStepWriter.mjs'
@@ -244,19 +240,12 @@ Shape {
     }
 
     /**
-     * Creates a STEP loader that reads files with OpenCascade.
+     * Creates a STEP loader that reads files with the installed importer.
      * @returns {Promise<PcbScene3dStepLoader>}
      */
     static async stepLoader() {
-        const entry = createRequire(import.meta.url).resolve(
-            '@sunbox/occt-import-js'
-        )
-        const { default: create } = await import(pathToFileURL(entry).href)
-        const wasmBinary = await readFile(entry.replace(/\.js$/u, '.wasm'))
-        const importer = await create({ wasmBinary })
-
         return new PcbScene3dStepLoader({
-            importerLoader: async () => importer,
+            importerLoader: () => import('trislate/src/index.mjs'),
             stepWorkerFactory: null
         })
     }

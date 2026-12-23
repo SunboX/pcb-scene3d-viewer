@@ -1,9 +1,19 @@
 import { PcbScene3dModelIdentity } from './PcbScene3dModelIdentity.mjs'
 import { PcbScene3dModelContent } from './PcbScene3dModelContent.mjs'
-import { PcbScene3dOcctImporterLoader } from './PcbScene3dOcctImporterLoader.mjs'
+import { PcbScene3dStepImporterLoader } from './PcbScene3dStepImporterLoader.mjs'
 
 /**
- * Browser-side STEP mesh loader backed by occt-import-js.
+ * Import settings of the viewer. The deflection is a share of the model size.
+ */
+const IMPORT_PARAMETERS = Object.freeze({
+    linearUnit: 'inch',
+    linearDeflectionType: 'bounding_box_ratio',
+    linearDeflection: 0.0015,
+    angularDeflection: 0.35
+})
+
+/**
+ * Browser-side STEP mesh loader backed by Trislate.
  */
 export class PcbScene3dStepLoader {
     /** @type {() => Promise<{ ReadStepFile?: (content: Uint8Array, params: Record<string, any> | null) => any }>} */
@@ -103,6 +113,9 @@ export class PcbScene3dStepLoader {
         try {
             const content = await PcbScene3dStepLoader.#readModelContent(model)
             const result = await this.#readImporterResult(content)
+            if (result?.success === false && result.error) {
+                throw new Error(String(result.error))
+            }
 
             const meshPayloads = Array.isArray(result?.meshes)
                 ? result.meshes
@@ -120,6 +133,8 @@ export class PcbScene3dStepLoader {
                 meshPayloads: PcbScene3dStepLoader.#normalizeModelOrigin(
                     meshPayloads,
                     model
+                ).map((meshPayload) =>
+                    PcbScene3dStepLoader.#withDrawableBuffers(meshPayload)
                 )
             }
         } catch (error) {
@@ -139,8 +154,8 @@ export class PcbScene3dStepLoader {
     }
 
     /**
-     * Reads one importer result either through the page importer or a nested
-     * worker-backed importer.
+     * Reads one importer result in a worker, or in the page where no worker
+     * exists.
      * @param {Uint8Array} content
      * @returns {Promise<any>}
      */
@@ -154,16 +169,11 @@ export class PcbScene3dStepLoader {
             throw new Error('STEP importer is unavailable.')
         }
 
-        return importer.ReadStepFile(content, {
-            linearUnit: 'inch',
-            linearDeflectionType: 'bounding_box_ratio',
-            linearDeflection: 0.0015,
-            angularDeflection: 0.35
-        })
+        return await importer.ReadStepFile(content, { ...IMPORT_PARAMETERS })
     }
 
     /**
-     * Reads one importer result through a short-lived worker-backed importer.
+     * Reads one importer result with the worker, after all earlier requests.
      * @param {Uint8Array} content
      * @returns {Promise<any>}
      */
@@ -181,8 +191,7 @@ export class PcbScene3dStepLoader {
 
     /**
      * Reads one importer result through the loader-owned persistent worker.
-     * Requests are serialized because the package worker does not echo a
-     * request id back in its response payload.
+     * Requests are serialized, so every answer belongs to the active request.
      * @param {Uint8Array} content
      * @returns {Promise<any>}
      */
@@ -195,12 +204,7 @@ export class PcbScene3dStepLoader {
                 {
                     format: 'step',
                     buffer: content,
-                    params: {
-                        linearUnit: 'inch',
-                        linearDeflectionType: 'bounding_box_ratio',
-                        linearDeflection: 0.0015,
-                        angularDeflection: 0.35
-                    }
+                    params: { ...IMPORT_PARAMETERS }
                 },
                 [content.buffer]
             )
@@ -234,24 +238,13 @@ export class PcbScene3dStepLoader {
 
     /**
      * Routes the active worker response back to the pending import promise.
-     * @param {{ data?: any }} event
+     * @param {{ data?: { result?: any } }} event
      * @returns {void}
      */
     #handleWorkerMessage(event) {
         const activeRequest = this.#activeWorkerRequest
         this.#activeWorkerRequest = null
-        if (event?.data?.success === false && event.data.error) {
-            activeRequest?.reject(
-                new Error(
-                    String(
-                        event.data.error.message ||
-                            'STEP importer worker failed.'
-                    )
-                )
-            )
-            return
-        }
-        activeRequest?.resolve(event?.data || {})
+        activeRequest?.resolve(event?.data?.result || {})
     }
 
     /**
@@ -398,18 +391,7 @@ export class PcbScene3dStepLoader {
             Array.isArray(mesh?.color) && mesh.color.length >= 3
                 ? mesh.color.slice(0, 3).map((channel) => Number(channel || 0))
                 : null
-        const faceColorSource = Array.isArray(mesh?.brep_face_runs)
-            ? mesh.brep_face_runs
-            : Array.isArray(mesh?.brep_faces)
-              ? mesh.brep_faces
-              : []
-        const faceColors = faceColorSource
-            ? faceColorSource
-                  .map((faceColor) =>
-                      PcbScene3dStepLoader.#normalizeFaceColorRange(faceColor)
-                  )
-                  .filter(Boolean)
-            : []
+        const faces = Array.isArray(mesh?.brep_faces) ? mesh.brep_faces : []
 
         return {
             name: String(mesh?.name || ''),
@@ -417,7 +399,54 @@ export class PcbScene3dStepLoader {
             positions,
             normals,
             indices,
-            faceColors
+            faceColors: PcbScene3dStepLoader.#joinFaceColorRanges(
+                faces
+                    .map((face) =>
+                        PcbScene3dStepLoader.#normalizeFaceColorRange(face)
+                    )
+                    .filter(Boolean)
+            )
+        }
+    }
+
+    /**
+     * Joins neighboring faces of one color. The view draws every range on its
+     * own, and a part can have thousands of faces.
+     * @param {{ first: number, last: number, color: number[] | null }[]} ranges Ranges in the order of the triangles.
+     * @returns {{ first: number, last: number, color: number[] | null }[]}
+     */
+    static #joinFaceColorRanges(ranges) {
+        const joined = []
+        for (const range of ranges) {
+            const previous = joined.at(-1)
+            if (
+                previous &&
+                previous.last + 1 === range.first &&
+                String(previous.color) === String(range.color)
+            ) {
+                previous.last = range.last
+            } else {
+                joined.push({ ...range })
+            }
+        }
+        return joined
+    }
+
+    /**
+     * Stores the coordinates with the precision of a graphics card. The
+     * importer delivers twice as many bytes.
+     * @param {{ name: string, color: number[] | null, positions: ArrayLike<number>, normals: ArrayLike<number>, indices: ArrayLike<number>, faceColors: { first: number, last: number, color: number[] | null }[] }} meshPayload Mesh with its final coordinates.
+     * @returns {{ name: string, color: number[] | null, positions: Float32Array, normals: Float32Array, indices: Uint32Array, faceColors: { first: number, last: number, color: number[] | null }[] }}
+     */
+    static #withDrawableBuffers(meshPayload) {
+        const convert = (values, BufferType) =>
+            values instanceof BufferType ? values : new BufferType(values)
+
+        return {
+            ...meshPayload,
+            positions: convert(meshPayload.positions, Float32Array),
+            normals: convert(meshPayload.normals, Float32Array),
+            indices: convert(meshPayload.indices, Uint32Array)
         }
     }
 
@@ -608,13 +637,14 @@ export class PcbScene3dStepLoader {
     }
 
     /**
-     * Loads the browser OCCT importer instance once per page.
+     * Loads the importer module once per page.
      * @returns {Promise<{ ReadStepFile?: (content: Uint8Array, params: Record<string, any> | null) => any }>}
      */
     static async #loadBrowserImporter() {
-        return await PcbScene3dOcctImporterLoader.loadCached({
-            resolveAssetUrl: (fileName) =>
-                PcbScene3dStepLoader.#resolveImporterAssetUrl(fileName)
+        return await PcbScene3dStepImporterLoader.loadCached({
+            moduleUrl: PcbScene3dStepLoader.#versionedUrl(
+                '/node_modules/trislate/src/index.mjs'
+            )
         })
     }
 
@@ -629,24 +659,20 @@ export class PcbScene3dStepLoader {
 
         return () =>
             new globalThis.Worker(
-                PcbScene3dStepLoader.#resolveImporterAssetUrl(
-                    'occt-import-js-worker.js'
-                )
+                PcbScene3dStepLoader.#versionedUrl(
+                    '/node_modules/trislate/src/browser/import-worker.mjs'
+                ),
+                { type: 'module' }
             )
     }
 
     /**
-     * Resolves one installed importer asset URL with the current app version.
-     * @param {string} fileName
+     * Adds the current app version to the URL of an importer module.
+     * @param {string} url Module URL.
      * @returns {string}
      */
-    static #resolveImporterAssetUrl(fileName) {
+    static #versionedUrl(url) {
         const versionKey = new URL(import.meta.url).searchParams.get('v') || ''
-        const suffix = versionKey ? '?v=' + encodeURIComponent(versionKey) : ''
-        return (
-            '/node_modules/@sunbox/occt-import-js/dist/' +
-            String(fileName || '') +
-            suffix
-        )
+        return versionKey ? url + '?v=' + encodeURIComponent(versionKey) : url
     }
 }

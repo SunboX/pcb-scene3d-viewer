@@ -29,7 +29,6 @@ test('required project files exist', async () => {
         'LICENSE',
         'LICENSES/AGPL-3.0-or-later.txt',
         'LICENSES/CC-BY-SA-4.0.txt',
-        'LICENSES/LGPL-2.1-or-later.txt',
         'LICENSES/LicenseRef-PolyForm-Noncommercial-1.0.0.txt',
         'REUSE.toml',
         'NOTICE.md',
@@ -71,7 +70,7 @@ test('required project files exist', async () => {
         'src/PcbScene3dModelContent.mjs',
         'src/PcbScene3dModelFetchPolicy.mjs',
         'src/PcbScene3dModelIdentity.mjs',
-        'src/PcbScene3dOcctImporterLoader.mjs',
+        'src/PcbScene3dStepImporterLoader.mjs',
         'src/PcbScene3dStepLoader.mjs',
         'src/PcbScene3dShellRenderer.mjs',
         'src/styles/scene3d.css'
@@ -91,7 +90,7 @@ test('package exports public entrypoints', async () => {
     const pkg = JSON.parse(raw)
 
     assert.equal(pkg.name, 'pcb-scene3d-viewer')
-    assert.equal(pkg.version, '1.3.39')
+    assert.equal(pkg.version, '2.0.0')
     assert.equal(pkg.type, 'module')
     assert.equal(pkg.exports['.'], './src/index.mjs')
     assert.equal(pkg.exports['./scene3d'], './src/scene3d.mjs')
@@ -104,7 +103,7 @@ test('package exports public entrypoints', async () => {
         'git+https://github.com/SunboX/pcb-scene3d-viewer.git'
     )
     assert.equal(pkg.dependencies['circuitjson-toolkit'], '^1.4.20')
-    assert.equal(pkg.dependencies['@sunbox/occt-import-js'], '^0.0.29')
+    assert.equal(pkg.dependencies.trislate, '^1.1.1')
     assert.equal(pkg.dependencies.earcut, '3.0.2')
     assert.equal(pkg.files.includes('docs/circuitjson.md'), true)
     assert.equal(pkg.files.includes('docs/release-notes-v1.2.0.md'), true)

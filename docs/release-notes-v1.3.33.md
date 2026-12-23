@@ -13,6 +13,6 @@ Boards, copper, and silkscreen with notches have their own shape in every export
 
 ## Verification
 
-- Sixteen made-up outlines as board, copper, and silkscreen, both sides, were read back from STEP solids, STEP triangles, WRL, GLTF, and GLB, STEP through OCCT and WRL through the VRML loader of Three.js. All 480 faces cover their outline and nothing beside it, 105 did not before.
+- Sixteen made-up outlines as board, copper, and silkscreen, both sides, were read back from STEP solids, STEP triangles, WRL, GLTF, and GLB, STEP through the STEP reader of the viewer and WRL through the VRML loader of Three.js. All 480 faces cover their outline and nothing beside it, 105 did not before.
 - 1500 random outlines give closed bodies with the area of their outline.
 - The bodies of 80 real KiCad and Altium boards were compared by area. As triangles, 88 faces on 22 boards were filled wrong before; now one body differs by 0.16 percent, whose outline crosses itself in the source file. Splitting the faces of the KiCad boards took 1.6 instead of 59 seconds.

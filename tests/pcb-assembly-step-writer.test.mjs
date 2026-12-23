@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
 import test from 'node:test'
+import { ReadStepFile } from 'trislate/src/index.mjs'
 import { PcbAssemblyMeshUtils, PcbAssemblyStepWriter } from '../src/scene3d.mjs'
-
-const rootPath = fileURLToPath(new URL('../', import.meta.url))
 
 /**
  * Builds a simple closed board mesh for STEP writer tests.
@@ -262,27 +259,7 @@ test('PcbAssemblyStepWriter tessellates concave board outlines without fill chor
     assert.deepEqual(outsideBoardTriangleCentroids(surface, boardPolygon), [])
 })
 
-test('PcbAssemblyStepWriter output imports through the installed OCCT STEP reader', () => {
-    const script = `
-import { readFile } from 'node:fs/promises'
-import {
-    PcbAssemblyMeshUtils,
-    PcbAssemblyStepWriter
-} from './src/scene3d.mjs'
-
-try {
-    const occtSource = await readFile('./node_modules/@sunbox/occt-import-js/dist/occt-import-js.js', 'utf8')
-    const occtModule = await import(
-        'data:text/javascript;base64,' + Buffer.from(occtSource).toString('base64')
-    )
-    const wasmBinary = await readFile('./node_modules/@sunbox/occt-import-js/dist/occt-import-js.wasm')
-    const wasmDataUrl =
-        'data:application/octet-stream;base64,' + Buffer.from(wasmBinary).toString('base64')
-    const occtFactory = occtModule.default
-    const occt = await occtFactory({
-        wasmBinary,
-        locateFile: () => wasmDataUrl
-    })
+test('PcbAssemblyStepWriter output imports through the installed STEP importer', async () => {
     const mesh = PcbAssemblyMeshUtils.cylinder('board', {
         radius: 50,
         height: 10,
@@ -292,38 +269,58 @@ try {
         name: 'fake-board',
         meshes: [mesh]
     })
-    const result = occt.ReadFile(
-        'step',
-        new TextEncoder().encode(stepText),
-        null
-    )
-    if (!result?.success || !Array.isArray(result.meshes) || !result.meshes.length) {
-        console.error(JSON.stringify(result))
-        process.exit(1)
-    }
-    console.log(JSON.stringify({
-        success: result.success,
-        meshCount: result.meshes.length
-    }))
-} catch (error) {
-    console.error(String(error?.stack || error?.message || error))
-    process.exit(1)
-}
-`
-    const result = spawnSync(process.execPath, ['--input-type=module'], {
-        cwd: rootPath,
-        encoding: 'utf8',
-        input: script,
-        timeout: 20000
+    const result = await ReadStepFile(new TextEncoder().encode(stepText), {
+        linearUnit: 'inch'
     })
-    const output = [result.stdout, result.stderr].filter(Boolean).join('\n')
 
-    assert.equal(result.status, 0, output)
+    assert.equal(result.success, true)
+    assert.equal(result.meshes.length, 1)
+    const { array } = result.meshes[0].attributes.position
+    // A cylinder stands on the Y axis. The scene counts in mils, and the
+    // importer was asked for inches.
+    const expected = [0.1, 0.01, 0.1]
+    expected.forEach((extent, axis) => {
+        const values = array.filter((_, index) => index % 3 === axis)
+        assert.ok(
+            Math.abs(Math.max(...values) - Math.min(...values) - extent) < 1e-6
+        )
+    })
+})
 
-    const summaryLine = result.stdout.trim().split('\n').at(-1)
-    const summary = JSON.parse(summaryLine)
-    assert.equal(summary.success, true)
-    assert.ok(summary.meshCount > 0)
+test('PcbAssemblyStepWriter output of dense boards imports with every part in its color', async () => {
+    const stepText = PcbAssemblyStepWriter.write({
+        name: 'dense-board',
+        meshes: forceTessellatedMeshes(createBoxMesh())
+    })
+    const result = await ReadStepFile(new TextEncoder().encode(stepText), {
+        linearUnit: 'inch'
+    })
+
+    assert.match(stepText, /TRIANGULATED_SURFACE_SET/)
+    assert.equal(result.success, true)
+    // Each part is one face of 12 triangles in a single mesh.
+    const [mesh] = result.meshes
+    assert.equal(result.meshes.length, 1)
+    assert.deepEqual(
+        mesh.brep_faces.map((face) => [face.first, face.last]),
+        Array.from({ length: 514 }, (_entry, index) => [
+            index * 12,
+            index * 12 + 11
+        ])
+    )
+    createBoxMesh().color.forEach((value, channel) => {
+        assert.ok(Math.abs(mesh.brep_faces[0].color[channel] - value) < 1e-5)
+    })
+    const { array } = mesh.attributes.position
+    const board = array.slice(0, 8 * 3)
+    const extents = [0, 1, 2].map((axis) => {
+        const values = board.filter((_value, index) => index % 3 === axis)
+        return Math.max(...values) - Math.min(...values)
+    })
+    assert.deepEqual(
+        extents.map((extent) => Number(extent.toFixed(6))),
+        [0.1, 0.01, 0.08]
+    )
 })
 
 test('PcbAssemblyStepWriter follows the clear text encoding of ISO 10303-21', () => {

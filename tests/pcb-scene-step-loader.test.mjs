@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { PcbScene3dOcctImporterLoader } from '../src/PcbScene3dOcctImporterLoader.mjs'
+import { PcbScene3dStepImporterLoader } from '../src/PcbScene3dStepImporterLoader.mjs'
 import { PcbScene3dStepLoader } from '../src/PcbScene3dStepLoader.mjs'
 
 /**
@@ -72,17 +72,15 @@ class FakeStepWorker {
 
             if (this.#failNextMessage) {
                 this.#failNextMessage = false
-                this.#emitMessage({
+                this.#emitResult({
                     success: false,
-                    error: {
-                        message: 'Importer resource could not be fetched.'
-                    }
+                    error: 'Importer resource could not be fetched.'
                 })
                 return
             }
 
             const byteLength = Number(workerMessage?.buffer?.byteLength || 0)
-            this.#emitMessage({
+            this.#emitResult({
                 success: true,
                 meshes: [
                     {
@@ -111,12 +109,12 @@ class FakeStepWorker {
     }
 
     /**
-     * @param {any} data
+     * @param {any} result
      * @returns {void}
      */
-    #emitMessage(data) {
+    #emitResult(result) {
         ;[...(this.#listeners.get('message') || [])].forEach((listener) =>
-            listener({ data })
+            listener({ data: { id: undefined, result } })
         )
     }
 
@@ -131,67 +129,53 @@ class FakeStepWorker {
     }
 }
 
-test('PcbScene3dOcctImporterLoader loads the package ESM factory directly', async () => {
+test('PcbScene3dStepImporterLoader returns the reader functions of the module', async () => {
     const loadedUrls = []
-    const factoryOptions = []
     const importer = { ReadStepFile() {} }
-    const result = await PcbScene3dOcctImporterLoader.load({
-        resolveAssetUrl: (fileName) =>
-            '/node_modules/@sunbox/occt-import-js/dist/' + fileName + '?v=12',
+    const result = await PcbScene3dStepImporterLoader.load({
+        moduleUrl: '/node_modules/trislate/src/index.mjs?v=12',
         loadModule: async (url) => {
             loadedUrls.push(url)
-            return {
-                default: async (options) => {
-                    factoryOptions.push(options)
-                    return importer
-                }
-            }
+            return importer
         }
     })
 
     assert.equal(result, importer)
-    assert.deepEqual(loadedUrls, [
-        '/node_modules/@sunbox/occt-import-js/dist/occt-import-js.js?v=12'
-    ])
-    assert.equal(
-        factoryOptions[0].locateFile('occt-import-js.wasm'),
-        '/node_modules/@sunbox/occt-import-js/dist/occt-import-js.wasm?v=12'
-    )
-    assert.equal(Object.hasOwn(globalThis, 'occtimportjs'), false)
+    assert.deepEqual(loadedUrls, ['/node_modules/trislate/src/index.mjs?v=12'])
 })
 
-test('PcbScene3dOcctImporterLoader rejects modules without a factory', async () => {
+test('PcbScene3dStepImporterLoader rejects missing URLs and modules without a reader', async () => {
     await assert.rejects(
-        PcbScene3dOcctImporterLoader.load({
-            resolveAssetUrl: (fileName) => fileName,
+        PcbScene3dStepImporterLoader.load({
+            moduleUrl: '/other.mjs',
             loadModule: async () => ({})
         }),
-        /did not export a factory/u
+        /exports no ReadStepFile/u
     )
+    await assert.rejects(PcbScene3dStepImporterLoader.load({}), TypeError)
+    await assert.rejects(PcbScene3dStepImporterLoader.loadCached({}), TypeError)
 })
 
-test('PcbScene3dOcctImporterLoader retries a rejected cached import', async () => {
+test('PcbScene3dStepImporterLoader retries a rejected cached import', async () => {
     let loadCalls = 0
     const options = {
-        resolveAssetUrl: (fileName) => '/retryable-occt/' + fileName,
+        moduleUrl: '/retryable/index.mjs',
         loadModule: async () => {
             loadCalls += 1
             if (loadCalls === 1) {
                 throw new Error('Transient module failure.')
             }
-            return {
-                default: async () => ({ ReadStepFile() {} })
-            }
+            return { ReadStepFile() {} }
         }
     }
 
     await assert.rejects(
-        PcbScene3dOcctImporterLoader.loadCached(options),
+        PcbScene3dStepImporterLoader.loadCached(options),
         /Transient module failure/u
     )
-    const importer = await PcbScene3dOcctImporterLoader.loadCached(options)
+    const importer = await PcbScene3dStepImporterLoader.loadCached(options)
     const cachedImporter =
-        await PcbScene3dOcctImporterLoader.loadCached(options)
+        await PcbScene3dStepImporterLoader.loadCached(options)
 
     assert.equal(typeof importer.ReadStepFile, 'function')
     assert.equal(cachedImporter, importer)
@@ -253,9 +237,12 @@ test('PcbScene3dStepLoader caches parsed STEP payloads by model identity', async
     assert.equal(firstLoad.meshPayloads.length, 1)
     assert.deepEqual(
         firstLoad.meshPayloads[0].positions,
-        [0, 0, 0, 1, 0, 0, 0, 1, 0]
+        new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0])
     )
-    assert.deepEqual(firstLoad.meshPayloads[0].indices, [0, 1, 2])
+    assert.deepEqual(
+        firstLoad.meshPayloads[0].indices,
+        new Uint32Array([0, 1, 2])
+    )
     assert.deepEqual(firstLoad.meshPayloads[0].faceColors, [
         {
             first: 1,
@@ -331,11 +318,10 @@ test('PcbScene3dStepLoader distinguishes canonical paths and reuses identical so
 })
 
 /**
- * Verifies importer-provided typed arrays and compact face ranges survive
- * normalization so large STEP models do not get expanded back into plain JS
- * arrays before rendering.
+ * Verifies that buffers a graphics card can use survive normalization, so
+ * large STEP models are not copied before rendering.
  */
-test('PcbScene3dStepLoader preserves typed mesh arrays and compact face runs', async () => {
+test('PcbScene3dStepLoader preserves drawable mesh arrays', async () => {
     const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0])
     const normals = new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1])
     const indices = new Uint32Array([0, 1, 2])
@@ -348,7 +334,7 @@ test('PcbScene3dStepLoader preserves typed mesh arrays and compact face runs', a
                         {
                             name: 'typed-body',
                             color: [0.5, 0.5, 0.5],
-                            brep_face_runs: [
+                            brep_faces: [
                                 {
                                     first: 0,
                                     last: 0,
@@ -385,6 +371,75 @@ test('PcbScene3dStepLoader preserves typed mesh arrays and compact face runs', a
             color: [0.9, 0.8, 0.7]
         }
     ])
+})
+
+/**
+ * Verifies that one draw call shows all neighboring faces of one color.
+ */
+test('PcbScene3dStepLoader joins neighboring faces of one color', async () => {
+    const [red, blue] = [
+        [1, 0, 0],
+        [0, 0, 1]
+    ]
+    const colors = [red, [...red], blue, null, null, red]
+    const faces = colors.map((color, index) => ({
+        first: 2 * index,
+        last: 2 * index + 1,
+        color
+    }))
+    // An empty face has no triangles, and the next face starts at its place.
+    faces.splice(1, 0, { first: 2, last: 1, color: blue })
+    const loader = new PcbScene3dStepLoader({
+        importerLoader: async () => ({
+            ReadStepFile: async () => ({
+                success: true,
+                meshes: [
+                    {
+                        name: 'faces',
+                        brep_faces: faces,
+                        attributes: {
+                            position: {
+                                array: new Float64Array([
+                                    0, 0, 0, 1, 0, 0, 0, 1, 0.1
+                                ])
+                            },
+                            normal: {
+                                array: new Float64Array([
+                                    0, 0, 1, 0, 0, 1, 0, 0, 1
+                                ])
+                            }
+                        },
+                        index: {
+                            array: Uint32Array.from(
+                                { length: 6 * colors.length },
+                                (_, index) => index % 3
+                            )
+                        }
+                    }
+                ]
+            })
+        })
+    })
+
+    const { meshPayloads } = await loader.loadModel({
+        origin: 'session',
+        name: 'faces.step',
+        payloadText: 'ISO-10303-21;',
+        relativePath: 'parts/faces.step'
+    })
+
+    assert.deepEqual(meshPayloads[0].faceColors, [
+        { first: 0, last: 3, color: red },
+        { first: 4, last: 5, color: blue },
+        { first: 6, last: 9, color: null },
+        { first: 10, last: 11, color: red }
+    ])
+    assert.deepEqual(
+        meshPayloads[0].positions,
+        new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0.1])
+    )
+    assert.ok(meshPayloads[0].normals instanceof Float32Array)
+    assert.deepEqual(faces[0], { first: 0, last: 1, color: red })
 })
 
 /**
@@ -455,8 +510,59 @@ test('PcbScene3dStepLoader normalizes large baked-in XY model offsets', async ()
 
     assert.deepEqual(
         load.meshPayloads[0].positions,
-        [-0.5, -0.5, 0, 0.5, -0.5, 0, -0.5, 0.5, 0]
+        new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, -0.5, 0.5, 0])
     )
+})
+
+/**
+ * Verifies that a small body far away from the origin keeps its shape. The
+ * buffers of a graphics card have too few digits for such coordinates.
+ */
+test('PcbScene3dStepLoader moves distant models before it shortens their numbers', async () => {
+    const corners = [
+        [0, 0, 0],
+        [0.0123, 0, 0],
+        [0, 0.0456, 0.0789]
+    ]
+    const loader = new PcbScene3dStepLoader({
+        importerLoader: async () => ({
+            ReadStepFile: async () => ({
+                success: true,
+                meshes: [
+                    {
+                        attributes: {
+                            position: {
+                                array: Float64Array.from(
+                                    corners.flatMap(([x, y, z]) => [
+                                        x + 100000,
+                                        y - 70000,
+                                        z
+                                    ])
+                                )
+                            }
+                        },
+                        index: { array: new Uint32Array([0, 1, 2]) }
+                    }
+                ]
+            })
+        })
+    })
+
+    const { meshPayloads } = await loader.loadModel({
+        origin: 'embedded',
+        name: 'distant.step',
+        payloadText: 'ISO-10303-21;',
+        sourceStream: 'Models/2'
+    })
+
+    corners
+        .flatMap(([x, y, z]) => [x - 0.00615, y - 0.0228, z])
+        .forEach((value, index) => {
+            assert.ok(
+                Math.abs(meshPayloads[0].positions[index] - value) < 1e-7,
+                `${index}: ${meshPayloads[0].positions[index]}`
+            )
+        })
 })
 
 /**
@@ -501,26 +607,27 @@ test('PcbScene3dStepLoader preserves session STEP model origins', async () => {
 
     assert.deepEqual(
         load.meshPayloads[0].positions,
-        [1000, 10, 0, 1001, 10, 0, 1000, 11, 0]
+        new Float32Array([1000, 10, 0, 1001, 10, 0, 1000, 11, 0])
     )
 })
 
 /**
- * Verifies browser runtimes use the installed OCCT worker by default so STEP
- * imports do not execute WASM on the main thread.
+ * Verifies browser runtimes use the import worker of the installed package by
+ * default, so STEP imports do not block the page.
  */
 test('PcbScene3dStepLoader uses a browser STEP worker by default', async () => {
     const originalWorker = globalThis.Worker
-    const createdWorkerUrls = []
+    const createdWorkers = []
     let importerCalls = 0
 
     globalThis.Worker = class DefaultFakeStepWorker extends FakeStepWorker {
         /**
          * @param {string | URL} url
+         * @param {WorkerOptions} options
          */
-        constructor(url) {
+        constructor(url, options) {
             super()
-            createdWorkerUrls.push(String(url))
+            createdWorkers.push([String(url), options])
         }
     }
 
@@ -545,11 +652,12 @@ test('PcbScene3dStepLoader uses a browser STEP worker by default', async () => {
         })
 
         assert.equal(importerCalls, 0)
-        assert.equal(createdWorkerUrls.length, 1)
-        assert.match(
-            createdWorkerUrls[0],
-            /\/node_modules\/@sunbox\/occt-import-js\/dist\/occt-import-js-worker\.js/
-        )
+        assert.deepEqual(createdWorkers, [
+            [
+                '/node_modules/trislate/src/browser/import-worker.mjs',
+                { type: 'module' }
+            ]
+        ])
         assert.equal(load.meshPayloads.length, 1)
     } finally {
         loader.dispose?.()

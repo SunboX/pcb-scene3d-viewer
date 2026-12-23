@@ -5,7 +5,7 @@
 The July 10 post-change browser trace reaches the first base-board frame at
 about 5.2 seconds, finishes deferred copper at about 11.2 seconds, and presents
 the complete assembly at about 24.0 seconds. The STEP payload is already
-downloaded at 1.2 seconds, but OCCT does not start until deferred copper has
+downloaded at 1.2 seconds, but its import does not start until deferred copper has
 finished. The copper task itself spends most of its 3.27 seconds repeatedly
 scanning small prepared-polygon segment arrays.
 
@@ -25,7 +25,7 @@ failure handling must remain unchanged.
    the import time on repeat visits, but it does not improve a cold load and
    adds invalidation, storage, serialization, and quota behavior. It remains a
    separate follow-up.
-3. **Rebuild OCCT for speed.** The current wrapper combines `-O3` with a
+3. **Rebuild the STEP importer for speed.** The current package combines `-O3` with a
    trailing `-Oz`. A true `-O3` build may improve cold imports, but it requires
    a full WASM rebuild and exact mesh-output comparison. It remains an isolated
    experiment so it cannot delay the two trace-proven changes.
