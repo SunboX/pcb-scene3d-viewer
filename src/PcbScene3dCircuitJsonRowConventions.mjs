@@ -75,6 +75,33 @@ export class PcbScene3dCircuitJsonRowConventions {
     }
 
     /**
+     * Resolves where a text lies beside its anchor. The names of the nine
+     * places state the height first, so `top_center` is a text below its anchor
+     * that is centered sideways only.
+     * @param {object | null | undefined} text CircuitJSON text element.
+     * @returns {{ hAlign: 'left' | 'center' | 'right', vAlign: 'top' | 'center' | 'bottom' }}
+     */
+    static textAlignment(text) {
+        const value = String(
+            text?.source_anchor_alignment || text?.anchor_alignment || ''
+        ).toLowerCase()
+        const isCentered =
+            !value.includes('top') && /center|middle/u.test(value)
+        return {
+            hAlign: value.includes('left')
+                ? 'left'
+                : value.includes('right')
+                  ? 'right'
+                  : 'center',
+            vAlign: value.includes('bottom')
+                ? 'bottom'
+                : isCentered
+                  ? 'center'
+                  : 'top'
+        }
+    }
+
+    /**
      * Tells whether a text is mirrored as seen from the top. A row that states
      * it is taken at its word. Without a statement a text can be read from its
      * own side, so on the bottom it is mirrored.

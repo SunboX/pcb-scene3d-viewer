@@ -154,7 +154,7 @@ export class PcbScene3dCircuitJsonCopperTextBuilder {
         const position =
             PcbScene3dCircuitJsonCopperTextBuilder.#textPosition(text)
         const alignment =
-            PcbScene3dCircuitJsonCopperTextBuilder.#textAlignment(text)
+            PcbScene3dCircuitJsonRowConventions.textAlignment(text)
 
         return {
             x: CircuitJsonUnits.mmToMil(position.x, 0),
@@ -200,32 +200,6 @@ export class PcbScene3dCircuitJsonCopperTextBuilder {
         return {
             x: Number.isFinite(x) ? x : 0,
             y: Number.isFinite(y) ? y : 0
-        }
-    }
-
-    /**
-     * Resolves viewer alignment from canonical anchor metadata.
-     * @param {object} text CircuitJSON text element.
-     * @returns {{ hAlign: 'left' | 'center' | 'right', vAlign: 'top' | 'center' | 'bottom' }}
-     */
-    static #textAlignment(text) {
-        const value = String(
-            text?.source_anchor_alignment || text?.anchor_alignment || ''
-        )
-            .trim()
-            .toLowerCase()
-            .replaceAll('-', '_')
-        return {
-            hAlign: value.includes('left')
-                ? 'left'
-                : value.includes('right')
-                  ? 'right'
-                  : 'center',
-            vAlign: value.includes('bottom')
-                ? 'bottom'
-                : value.includes('center') || value.includes('middle')
-                  ? 'center'
-                  : 'top'
         }
     }
 

@@ -177,3 +177,24 @@ test('texts of KiCad and Altium boards are mirrored as their rows state it', () 
         }
     }
 })
+
+test('texts lie at each of the nine places beside their anchor', () => {
+    for (const [type, , extra] of KINDS) {
+        for (const vAlign of ['top', 'center', 'bottom']) {
+            for (const hAlign of ['left', 'center', 'right']) {
+                const place =
+                    vAlign === hAlign ? 'center' : `${vAlign}_${hAlign}`
+                const text = sceneText(
+                    type,
+                    { ...extra, layer: 'top', source_anchor_alignment: place },
+                    'KiCad'
+                )
+                assert.deepEqual(
+                    [text.vAlign, text.hAlign],
+                    [vAlign, hAlign],
+                    `${type} ${place}`
+                )
+            }
+        }
+    }
+})

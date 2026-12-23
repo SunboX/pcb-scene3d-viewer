@@ -27,6 +27,7 @@ The test suite covers:
   `Euler` of Three.js, in the view and in the export;
 - mirrored and turned texts of KiCad boards on both sides, also where the mirror contradicts
   the side;
+- all nine places of a text beside its anchor, on copper and on the silkscreen;
 - mirrored and turned texts of CircuitJSON boards on both sides, with and without a
   statement in the row;
 - area, winding, pictures, and closed edges of boards and copper with notches in WRL, GLTF, and

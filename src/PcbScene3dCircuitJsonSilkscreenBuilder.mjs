@@ -397,7 +397,7 @@ export class PcbScene3dCircuitJsonSilkscreenBuilder {
             0.12
         )
         const alignment =
-            PcbScene3dCircuitJsonSilkscreenBuilder.#textAlignment(text)
+            PcbScene3dCircuitJsonRowConventions.textAlignment(text)
 
         return {
             sourceId:
@@ -434,32 +434,6 @@ export class PcbScene3dCircuitJsonSilkscreenBuilder {
                 }
         )
         return position || { x: 0, y: 0 }
-    }
-
-    /**
-     * Resolves normalized text alignment from CircuitJSON anchor metadata.
-     * @param {object} text CircuitJSON text element.
-     * @returns {{ hAlign: 'left' | 'center' | 'right', vAlign: 'top' | 'center' | 'bottom' }}
-     */
-    static #textAlignment(text) {
-        const value = String(
-            text?.source_anchor_alignment || text?.anchor_alignment || ''
-        )
-            .trim()
-            .toLowerCase()
-            .replaceAll('-', '_')
-        const hAlign = value.includes('left')
-            ? 'left'
-            : value.includes('right')
-              ? 'right'
-              : 'center'
-        const vAlign = value.includes('bottom')
-            ? 'bottom'
-            : value.includes('center') || value.includes('middle')
-              ? 'center'
-              : 'top'
-
-        return { hAlign, vAlign }
     }
 
     /**
