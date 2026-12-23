@@ -6,7 +6,8 @@ const TOOLKIT_CONVENTIONS = new Map([
         Object.freeze({
             yAxis: 'down',
             componentRotation: 'ccw',
-            bottomPartsMirrorAngles: true
+            bottomPartsMirrorAngles: true,
+            bottomTextsMirrorAngles: true
         })
     ],
     ['altium', Object.freeze({ yAxis: 'down', componentRotation: 'cw' })]
@@ -27,9 +28,10 @@ export class PcbScene3dCircuitJsonRowConventions {
      * Resolves the direction of `y` and the sense of rotations, both as seen
      * from the top. Rows of KiCad boards state the angles of flat shapes in
      * parts on the bottom as that side is seen, so they count the other way.
+     * So do their texts on the bottom, whether they are mirrored or not.
      * @param {{ elementsByType: Map<string, object[]> }} index CircuitJSON index.
      * @param {string | undefined} sourceFormat Format of the source document, if known.
-     * @returns {{ yAxis: 'up' | 'down', componentRotation: 'ccw' | 'cw', bottomPartsMirrorAngles?: boolean }}
+     * @returns {{ yAxis: 'up' | 'down', componentRotation: 'ccw' | 'cw', bottomPartsMirrorAngles?: boolean, bottomTextsMirrorAngles?: boolean }}
      */
     static resolve(index, sourceFormat) {
         const metadata = index.elementsByType.get('source_project_metadata')
@@ -51,12 +53,25 @@ export class PcbScene3dCircuitJsonRowConventions {
     /**
      * Builds the field that tells the text factory how a text row counts. The
      * glyphs of the stroke font are drawn for boards that count `y` down, so
-     * only rows that count `y` up have to state it.
-     * @param {{ yAxis?: 'up' | 'down' } | null | undefined} conventions Row conventions.
-     * @returns {{ yAxis?: 'up' }}
+     * only rows that count `y` up have to state it. In all others the text
+     * factory turns a text as it reads, so the other way when it is mirrored.
+     * Rows whose angles follow the side instead state the opposite angle for
+     * texts that are mirrored on the top or readable from the top on the bottom.
+     * @param {{ yAxis?: 'up' | 'down', bottomTextsMirrorAngles?: boolean } | null | undefined} conventions Row conventions.
+     * @param {{ mirrored?: boolean, rotation?: number } | null} [text] Text primitive with the angle of its row.
+     * @param {'top' | 'bottom' | null} [side] Side of the layer of the text.
+     * @returns {{ yAxis?: 'up', rotation?: number }}
      */
-    static textFields(conventions) {
-        return conventions?.yAxis === 'up' ? { yAxis: 'up' } : {}
+    static textFields(conventions, text = null, side = null) {
+        if (conventions?.yAxis === 'up') return { yAxis: 'up' }
+
+        const rotation = Number(text?.rotation) || 0
+        const readsWithSide = Boolean(text?.mirrored) === (side === 'bottom')
+        return conventions?.bottomTextsMirrorAngles === true &&
+            rotation !== 0 &&
+            !readsWithSide
+            ? { rotation: -rotation }
+            : {}
     }
 
     /**

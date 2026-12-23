@@ -475,7 +475,9 @@ text is mirrored as seen from the top. A text is mirrored around its anchor firs
 turned counter-clockwise by `ccw_rotation` afterwards. Without a statement a text can be
 read from its own side: on the bottom it is mirrored, on the top it is not. tscircuit
 writes its silkscreen without the field and reads it the same way. An explicit `false`
-on the bottom keeps a text that reads backwards from below.
+on the bottom keeps a text that reads backwards from below. Rows of KiCad boards count the
+angles of texts on the bottom with the clock as seen from the top, mirrored or not, and all
+others against it.
 
 Component model metadata can be supplied on `cad_component` elements with
 `model_3mf_url`, `model_step_url`, `model_wrl_url`, `model_glb_url`,

@@ -25,6 +25,8 @@ The test suite covers:
   board and for all sources of the rows, and what the inspector calls the drawn body;
 - rotations of CircuitJSON models around all axes on both sides of the board, against
   `Euler` of Three.js, in the view and in the export;
+- mirrored and turned texts of KiCad boards on both sides, also where the mirror contradicts
+  the side;
 - mirrored and turned texts of CircuitJSON boards on both sides, with and without a
   statement in the row;
 - area, winding, pictures, and closed edges of boards and copper with notches in WRL, GLTF, and

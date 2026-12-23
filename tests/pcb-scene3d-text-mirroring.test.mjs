@@ -119,6 +119,46 @@ for (const [type, field, extra] of KINDS) {
     })
 }
 
+test('texts of KiCad boards turn as KiCad does, mirrored or not', () => {
+    for (const [type, field, extra] of KINDS) {
+        // KiCad draws its glyphs with `y` down, like the rows.
+        const upright = strokes(
+            sceneText(type, { ...extra, layer: 'top' }, 'KiCad')
+        )
+        for (const layer of ['top', 'bottom']) {
+            for (const isMirrored of [false, true]) {
+                for (const turn of TURNS) {
+                    // Rows count the bottom as it is seen, `pcbnew` counts
+                    // against the clock from the top on both sides.
+                    const text = sceneText(
+                        type,
+                        {
+                            ...extra,
+                            layer,
+                            ccw_rotation:
+                                layer === 'bottom' ? (360 - turn) % 360 : turn,
+                            [field]: isMirrored
+                        },
+                        'KiCad'
+                    )
+                    const angle = (turn * Math.PI) / 180
+                    const expected = upright.map(([x, y]) => {
+                        const u = isMirrored ? -x : x
+                        return [
+                            u * Math.cos(angle) + y * Math.sin(angle),
+                            -u * Math.sin(angle) + y * Math.cos(angle)
+                        ]
+                    })
+                    assert.ok(
+                        distance(strokes(text), expected) < 1,
+                        [type, layer, isMirrored, turn].join(' ')
+                    )
+                }
+            }
+        }
+    }
+})
+
 test('texts of KiCad and Altium boards are mirrored as their rows state it', () => {
     for (const software of ['KiCad', 'Altium Designer']) {
         for (const stated of [true, false]) {
@@ -128,7 +168,11 @@ test('texts of KiCad and Altium boards are mirrored as their rows state it', () 
                 software
             )
             assert.equal(text.mirrored, stated, software)
-            assert.equal(text.rotation, 30, software)
+            assert.equal(
+                text.rotation,
+                software === 'KiCad' && !stated ? -30 : 30,
+                software
+            )
             assert.equal(text.yAxis, undefined, software)
         }
     }

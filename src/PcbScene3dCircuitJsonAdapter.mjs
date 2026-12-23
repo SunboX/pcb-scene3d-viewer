@@ -123,7 +123,8 @@ export class PcbScene3dCircuitJsonAdapter {
         )
         const detail = PcbScene3dCircuitJsonAdapter.#buildDetail(flatIndex, {
             ...resolvedOptions,
-            yAxis: conventions.yAxis
+            yAxis: conventions.yAxis,
+            bottomTextsMirrorAngles: conventions.bottomTextsMirrorAngles
         })
         const componentNames =
             PcbScene3dCircuitJsonComponentIdentity.names(index)

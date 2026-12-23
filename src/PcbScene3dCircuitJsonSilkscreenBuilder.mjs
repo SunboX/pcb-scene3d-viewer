@@ -342,7 +342,7 @@ export class PcbScene3dCircuitJsonSilkscreenBuilder {
      * @param {object[]} texts Source text elements.
      * @param {object} top Top-side silkscreen detail.
      * @param {object} bottom Bottom-side silkscreen detail.
-     * @param {{ yAxis?: 'up' | 'down' }} options Direction in which the rows count `y`.
+     * @param {{ yAxis?: 'up' | 'down', bottomTextsMirrorAngles?: boolean }} options How the rows count.
      * @returns {void}
      */
     static #appendTexts(texts, top, bottom, options) {
@@ -353,9 +353,15 @@ export class PcbScene3dCircuitJsonSilkscreenBuilder {
                 top,
                 bottom
             )
+            const primitive =
+                PcbScene3dCircuitJsonSilkscreenBuilder.#textPrimitive(text)
             target.texts.push({
-                ...PcbScene3dCircuitJsonSilkscreenBuilder.#textPrimitive(text),
-                ...PcbScene3dCircuitJsonRowConventions.textFields(options)
+                ...primitive,
+                ...PcbScene3dCircuitJsonRowConventions.textFields(
+                    options,
+                    primitive,
+                    PcbScene3dCircuitJsonLayer.side(text?.layer)
+                )
             })
         })
     }

@@ -19,7 +19,7 @@ export class PcbScene3dCircuitJsonCopperTextBuilder {
     /**
      * Builds visible and mask-covered copper text primitives.
      * @param {{ elementsByType: Map<string, object[]> }} index CircuitJSON index.
-     * @param {{ yAxis?: 'up' | 'down' }} [conventions] Direction in which the rows count `y`.
+     * @param {{ yAxis?: 'up' | 'down', bottomTextsMirrorAngles?: boolean }} [conventions] How the rows count.
      * @returns {object[]}
      */
     static build(index, conventions = {}) {
@@ -101,7 +101,7 @@ export class PcbScene3dCircuitJsonCopperTextBuilder {
      * Builds one copper text primitive.
      * @param {object} text CircuitJSON text element.
      * @param {Map<string, object[]>} maskIndex Indexed solder-mask geometry.
-     * @param {{ yAxis?: 'up' | 'down' }} conventions Direction in which the rows count `y`.
+     * @param {{ yAxis?: 'up' | 'down', bottomTextsMirrorAngles?: boolean }} conventions How the rows count.
      * @returns {object | null}
      */
     static #buildText(text, maskIndex, conventions) {
@@ -131,7 +131,11 @@ export class PcbScene3dCircuitJsonCopperTextBuilder {
             sourceId: PcbScene3dCircuitJsonCopperTextBuilder.#sourceId(text),
             sourceType: String(text?.source_type || text?.sourceType || ''),
             ...geometry,
-            ...PcbScene3dCircuitJsonRowConventions.textFields(conventions),
+            ...PcbScene3dCircuitJsonRowConventions.textFields(
+                conventions,
+                geometry,
+                side
+            ),
             layer: side === 'bottom' ? 'B.Cu' : 'F.Cu',
             side: side === 'bottom' ? 'back' : 'front',
             layerId: PcbScene3dCircuitJsonLayer.layerId(side),
