@@ -158,14 +158,18 @@ test('a partial model keeps the body of its own component only', () => {
             }
         ]
     }
-    const keeps = (componentKey) =>
-        PcbScene3dExternalCompanionFallback.shouldKeepFallback(scene, {
+    const kept = PcbScene3dExternalCompanionFallback.findKept({
+        ...scene,
+        components: ['logo_a', 'logo_b'].map((componentKey) => ({
             ...base,
             componentKey
-        })
+        }))
+    })
 
-    assert.equal(keeps('logo_a'), true)
-    assert.equal(keeps('logo_b'), false)
+    assert.deepEqual(
+        [...kept].map((component) => component.componentKey),
+        ['logo_a']
+    )
 })
 
 test('stitched exports build components with one designator on their own', async () => {

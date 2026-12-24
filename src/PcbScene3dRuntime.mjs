@@ -421,15 +421,14 @@ export class PcbScene3dRuntime {
         const staticBodiesGroup = new THREE.Group()
         const externalModelsGroup = new THREE.Group()
         const selectionMarkerGroup = new THREE.Group()
+        const companionBases = PcbScene3dExternalCompanionFallback.findKept(
+            this.#sceneDescription
+        )
         this.#sceneDescription.components.forEach((component) => {
             if (component?.renderFallbackBody === false) {
                 return
             }
-            const isCompanionBase =
-                PcbScene3dExternalCompanionFallback.shouldKeepFallback(
-                    this.#sceneDescription,
-                    component
-                )
+            const isCompanionBase = companionBases.has(component)
             const fallbackBody = PcbScene3dFallbackBodyFactory.build(
                 THREE,
                 component,

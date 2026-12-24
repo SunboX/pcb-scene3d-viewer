@@ -6,153 +6,145 @@ import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
  */
 export class PcbScene3dExternalCompanionFallback {
     /**
-     * Checks whether a component fallback body should remain visible as the
-     * package companion for a partial embedded external model.
-     * @param {{ externalPlacements?: object[], staticBodyPlacements?: object[] }} sceneDescription Scene data.
-     * @param {{ designator?: string, mountSide?: string, positionMil?: { x?: number, y?: number }, body?: { sizeMil?: { width?: number, depth?: number } } }} component Component scene entry.
-     * @returns {boolean}
+     * Finds the components whose fallback bodies should remain visible as the
+     * package companions for partial embedded external models. A board can
+     * have thousands of components and models, so the models are looked up by
+     * component, and authored bodies only matter to components with a partial
+     * model.
+     * @param {{ components?: object[], externalPlacements?: object[], staticBodyPlacements?: object[] }} sceneDescription Scene data.
+     * @returns {Set<object>} Components of the scene.
      */
-    static shouldKeepFallback(sceneDescription, component) {
-        const componentKey = PcbScene3dComponentKey.of(component)
-        if (!componentKey) {
-            return false
-        }
-
-        if (
-            PcbScene3dExternalCompanionFallback.#hasAuthoredCompanionBase(
-                sceneDescription,
-                component
+    static findKept(sceneDescription) {
+        const partialKeys = PcbScene3dExternalCompanionFallback.#partialKeys(
+            PcbScene3dExternalCompanionFallback.#list(
+                sceneDescription?.externalPlacements
             )
-        ) {
-            return false
-        }
+        )
+        const candidates = partialKeys.size
+            ? PcbScene3dExternalCompanionFallback.#list(
+                  sceneDescription?.components
+              ).filter((component) =>
+                  partialKeys.has(PcbScene3dComponentKey.of(component))
+              )
+            : []
+        if (!candidates.length) return new Set()
 
-        const externalPlacements =
-            PcbScene3dExternalCompanionFallback.#externalPlacements(
-                sceneDescription
+        const bases = PcbScene3dExternalCompanionFallback.#authoredBases(
+            PcbScene3dExternalCompanionFallback.#list(
+                sceneDescription?.staticBodyPlacements
             )
-
-        if (
-            PcbScene3dExternalCompanionFallback.#hasCompleteEmbeddedPlacement(
-                externalPlacements,
-                componentKey
+        )
+        return new Set(
+            candidates.filter(
+                (component) =>
+                    !PcbScene3dExternalCompanionFallback.#hasAuthoredBase(
+                        bases,
+                        component
+                    )
             )
-        ) {
-            return false
-        }
+        )
+    }
 
-        return externalPlacements.some(
-            (placement) =>
-                PcbScene3dComponentKey.of(placement) === componentKey &&
-                PcbScene3dExternalCompanionFallback.#isPartialEmbeddedPlacement(
+    /**
+     * Resolves one list of a scene description.
+     * @param {unknown} rows List of a scene.
+     * @returns {object[]}
+     */
+    static #list(rows) {
+        return Array.isArray(rows) ? rows : []
+    }
+
+    /**
+     * Finds the components that have a partial embedded model, but no
+     * complete one.
+     * @param {object[]} placements External model placements.
+     * @returns {Set<string>} Component keys.
+     */
+    static #partialKeys(placements) {
+        const partial = new Set()
+        const complete = new Set()
+        for (const placement of placements) {
+            const componentKey = PcbScene3dComponentKey.of(placement)
+            if (
+                !componentKey ||
+                String(placement?.externalModel?.origin || '').toLowerCase() !==
+                    'embedded'
+            ) {
+                continue
+            }
+            const bounds = placement?.projection?.boundsMil
+            if (PcbScene3dExternalCompanionFallback.#hasPositiveBounds(bounds))
+                complete.add(componentKey)
+            else if (
+                PcbScene3dExternalCompanionFallback.#isPartialPlacement(
                     placement
                 )
-        )
+            )
+                partial.add(componentKey)
+        }
+        complete.forEach((componentKey) => partial.delete(componentKey))
+        return partial
+    }
+
+    /**
+     * Collects the authored static bodies that can act as a package base.
+     * @param {object[]} placements Static body placements.
+     * @returns {{ side: string, x: number, y: number, reach: number }[]} Places, and how close a component has to be.
+     */
+    static #authoredBases(placements) {
+        const bases = []
+        for (const placement of placements) {
+            const geometry = placement?.geometry
+            if (
+                String(geometry?.kind || '').toLowerCase() !==
+                'extruded-polygon'
+            ) {
+                continue
+            }
+            const span =
+                PcbScene3dExternalCompanionFallback.#geometrySpan(geometry)
+            if (!(span.width > 0 && span.depth > 0)) continue
+            bases.push({
+                side: PcbScene3dExternalCompanionFallback.#side(placement),
+                x: Number(placement?.positionMil?.x || 0),
+                y: Number(placement?.positionMil?.y || 0),
+                reach: Math.max(30, span.width / 2, span.depth / 2)
+            })
+        }
+        return bases
     }
 
     /**
      * Checks whether an authored static body already provides the package base
      * for one partial embedded placement.
-     * @param {{ staticBodyPlacements?: object[] }} sceneDescription Scene data.
+     * @param {{ side: string, x: number, y: number, reach: number }[]} bases Authored bases.
      * @param {{ mountSide?: string, positionMil?: { x?: number, y?: number }, body?: { sizeMil?: { width?: number, depth?: number } } }} component Component scene entry.
      * @returns {boolean}
      */
-    static #hasAuthoredCompanionBase(sceneDescription, component) {
-        return PcbScene3dExternalCompanionFallback.#staticBodyPlacements(
-            sceneDescription
-        ).some(
-            (placement) =>
-                PcbScene3dExternalCompanionFallback.#isSameSide(
-                    placement,
-                    component
-                ) &&
-                PcbScene3dExternalCompanionFallback.#isRenderableBase(
-                    placement
-                ) &&
-                PcbScene3dExternalCompanionFallback.#isNearComponent(
-                    placement,
-                    component
-                )
+    static #hasAuthoredBase(bases, component) {
+        const side = PcbScene3dExternalCompanionFallback.#side(component)
+        const size = component?.body?.sizeMil || {}
+        const reach = Math.max(
+            Number(size.width || 0) / 2,
+            Number(size.depth || 0) / 2
+        )
+        const x = Number(component?.positionMil?.x || 0)
+        const y = Number(component?.positionMil?.y || 0)
+        return bases.some(
+            (base) =>
+                base.side === side &&
+                Math.hypot(base.x - x, base.y - y) <=
+                    Math.max(base.reach, reach)
         )
     }
 
     /**
-     * Resolves normalized external placements from one scene description.
-     * @param {{ externalPlacements?: object[] }} sceneDescription Scene data.
-     * @returns {object[]}
+     * Resolves the board side of a placement or component.
+     * @param {{ mountSide?: string } | null | undefined} entry Scene entry.
+     * @returns {string}
      */
-    static #externalPlacements(sceneDescription) {
-        return Array.isArray(sceneDescription?.externalPlacements)
-            ? sceneDescription.externalPlacements
-            : []
-    }
-
-    /**
-     * Resolves normalized static body placements from one scene description.
-     * @param {{ staticBodyPlacements?: object[] }} sceneDescription Scene data.
-     * @returns {object[]}
-     */
-    static #staticBodyPlacements(sceneDescription) {
-        return Array.isArray(sceneDescription?.staticBodyPlacements)
-            ? sceneDescription.staticBodyPlacements
-            : []
-    }
-
-    /**
-     * Checks whether a placement and component share a board side.
-     * @param {object} placement Static body placement.
-     * @param {object} component Scene component.
-     * @returns {boolean}
-     */
-    static #isSameSide(placement, component) {
-        return (
-            String(placement?.mountSide || 'top').toLowerCase() ===
-            String(component?.mountSide || 'top').toLowerCase()
-        )
-    }
-
-    /**
-     * Checks whether one static body can act as a package base.
-     * @param {object} placement Static body placement.
-     * @returns {boolean}
-     */
-    static #isRenderableBase(placement) {
-        const geometry = placement?.geometry || {}
-        return (
-            String(geometry?.kind || '').toLowerCase() === 'extruded-polygon' &&
-            PcbScene3dExternalCompanionFallback.#geometrySpan(geometry).width >
-                0 &&
-            PcbScene3dExternalCompanionFallback.#geometrySpan(geometry).depth >
-                0
-        )
-    }
-
-    /**
-     * Checks whether one authored base is close enough to own a component base.
-     * @param {object} placement Static body placement.
-     * @param {object} component Scene component.
-     * @returns {boolean}
-     */
-    static #isNearComponent(placement, component) {
-        const span = PcbScene3dExternalCompanionFallback.#geometrySpan(
-            placement?.geometry
-        )
-        const componentSize = component?.body?.sizeMil || {}
-        const threshold = Math.max(
-            30,
-            Number(span.width || 0) / 2,
-            Number(span.depth || 0) / 2,
-            Number(componentSize.width || 0) / 2,
-            Number(componentSize.depth || 0) / 2
-        )
-        const dx =
-            Number(placement?.positionMil?.x || 0) -
-            Number(component?.positionMil?.x || 0)
-        const dy =
-            Number(placement?.positionMil?.y || 0) -
-            Number(component?.positionMil?.y || 0)
-
-        return Math.hypot(dx, dy) <= threshold
+    static #side(entry) {
+        return String(entry?.mountSide || 'top').toLowerCase()
     }
 
     /**
@@ -180,16 +172,14 @@ export class PcbScene3dExternalCompanionFallback {
     /**
      * Checks for embedded external placements that represent a sub-body, not a
      * complete replacement for the procedural component body.
-     * @param {object} placement External model placement.
+     * @param {object} placement Embedded model placement.
      * @returns {boolean}
      */
-    static #isPartialEmbeddedPlacement(placement) {
+    static #isPartialPlacement(placement) {
         const projection = placement?.projection || {}
         const bounds = projection?.boundsMil || {}
 
         return (
-            String(placement?.externalModel?.origin || '').toLowerCase() ===
-                'embedded' &&
             String(projection?.source || '').toLowerCase() ===
                 'model-anchor-fallback' &&
             Math.max(
@@ -197,24 +187,6 @@ export class PcbScene3dExternalCompanionFallback {
                 Number(bounds.depth || 0),
                 Number(bounds.height || 0)
             ) <= 0
-        )
-    }
-
-    /**
-     * Checks whether the same component already has a complete embedded model.
-     * @param {object[]} placements External model placements.
-     * @param {string} componentKey Component key.
-     * @returns {boolean}
-     */
-    static #hasCompleteEmbeddedPlacement(placements, componentKey) {
-        return (Array.isArray(placements) ? placements : []).some(
-            (placement) =>
-                PcbScene3dComponentKey.of(placement) === componentKey &&
-                String(placement?.externalModel?.origin || '').toLowerCase() ===
-                    'embedded' &&
-                PcbScene3dExternalCompanionFallback.#hasPositiveBounds(
-                    placement?.projection?.boundsMil
-                )
         )
     }
 

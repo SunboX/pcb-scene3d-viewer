@@ -46,17 +46,9 @@ export class PcbScene3dCompanionBasePlacementAdjuster {
     static #companionBases(sceneDescription) {
         const frame = PcbAssemblySceneFrame.resolve(sceneDescription)
 
-        return (
-            Array.isArray(sceneDescription?.components)
-                ? sceneDescription.components
-                : []
-        )
-            .filter((component) =>
-                PcbScene3dExternalCompanionFallback.shouldKeepFallback(
-                    sceneDescription,
-                    component
-                )
-            )
+        return [
+            ...PcbScene3dExternalCompanionFallback.findKept(sceneDescription)
+        ]
             .map((component) =>
                 PcbScene3dCompanionBasePlacementAdjuster.#buildBase(
                     component,

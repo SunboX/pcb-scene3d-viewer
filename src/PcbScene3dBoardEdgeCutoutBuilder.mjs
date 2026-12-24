@@ -180,39 +180,44 @@ export class PcbScene3dBoardEdgeCutoutBuilder {
     }
 
     /**
-     * Resolves circle intersections along one contour.
+     * Resolves the first two different intersections of a circle along one
+     * contour. A round pad with a drill of its own size meets the circle at
+     * each of its segments, and only the first two count.
      * @param {{ x: number, y: number }[]} contour
      * @param {{ centerX: number, centerY: number, radius: number }} cutout
      * @returns {{ segmentIndex: number, t: number, point: { x: number, y: number } }[]}
      */
     static #resolveContourCircleIntersections(contour, cutout) {
-        const intersections = []
+        const seen = []
+        const different = []
 
-        for (let index = 0; index < contour.length; index += 1) {
+        for (
+            let index = 0;
+            index < contour.length && different.length < 2;
+            index += 1
+        ) {
             const start = contour[index]
             const end = contour[(index + 1) % contour.length]
-            PcbScene3dBoardEdgeCutoutBuilder.#resolveSegmentCircleIntersections(
+            for (const {
+                t,
+                point
+            } of PcbScene3dBoardEdgeCutoutBuilder.#resolveSegmentCircleIntersections(
                 start,
                 end,
                 cutout
-            ).forEach((intersection) => {
-                intersections.push({
-                    segmentIndex: index,
-                    t: intersection.t,
-                    point: intersection.point
-                })
-            })
+            )) {
+                const isRepeated = seen.some(
+                    (earlier) =>
+                        Math.hypot(earlier.x - point.x, earlier.y - point.y) <=
+                        PcbScene3dBoardEdgeCutoutBuilder.#GEOMETRY_EPSILON
+                )
+                seen.push(point)
+                if (!isRepeated)
+                    different.push({ segmentIndex: index, t, point })
+            }
         }
 
-        return PcbScene3dBoardEdgeCutoutBuilder.#dedupeIntersections(
-            intersections
-        )
-            .sort(
-                (first, second) =>
-                    first.segmentIndex - second.segmentIndex ||
-                    first.t - second.t
-            )
-            .slice(0, 2)
+        return different.slice(0, 2)
     }
 
     /**
@@ -253,24 +258,6 @@ export class PcbScene3dBoardEdgeCutoutBuilder {
                     y: start.y + dy * t
                 }
             }))
-    }
-
-    /**
-     * Removes duplicated circle intersections.
-     * @param {{ segmentIndex: number, t: number, point: { x: number, y: number } }[]} intersections
-     * @returns {{ segmentIndex: number, t: number, point: { x: number, y: number } }[]}
-     */
-    static #dedupeIntersections(intersections) {
-        return intersections.filter(
-            (intersection, index) =>
-                intersections.findIndex(
-                    (candidate) =>
-                        Math.hypot(
-                            candidate.point.x - intersection.point.x,
-                            candidate.point.y - intersection.point.y
-                        ) <= PcbScene3dBoardEdgeCutoutBuilder.#GEOMETRY_EPSILON
-                ) === index
-        )
     }
 
     /**
