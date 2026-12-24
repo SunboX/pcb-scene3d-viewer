@@ -79,6 +79,20 @@ export class PcbScene3dGeneratedGeometryBuilder {
     }
 
     /**
+     * Builds the board without its drills. They take most of the time, so a
+     * view can show this one until the exact board is there.
+     * @param {any} THREE Three.js namespace.
+     * @param {object} sceneDescription Normalized scene description.
+     * @returns {any}
+     */
+    static buildPlainBoard(THREE, sceneDescription) {
+        return PcbScene3dGeneratedGeometryBuilder.build(THREE, 'board', {
+            ...sceneDescription,
+            detail: {}
+        })
+    }
+
+    /**
      * Keeps component model payloads outside geometry-worker messages, and all
      * artwork except for the silkscreen fills, which hide the copper below.
      * @param {object} sceneDescription Normalized scene description.

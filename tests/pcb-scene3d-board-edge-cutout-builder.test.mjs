@@ -51,6 +51,25 @@ test('PcbScene3dBoardEdgeCutoutBuilder recognizes sampled circular holes without
     )
 })
 
+test('PcbScene3dBoardEdgeCutoutBuilder keeps its pace where a contour follows the circle of a drill', (t) => {
+    const measure = t.mock.method(Math, 'hypot')
+    const counts = [100, 400].map((count) => {
+        const contour = Array.from({ length: count }, (_value, index) => {
+            const angle = (index / count) * Math.PI * 2
+            return { x: Math.cos(angle) * 25, y: Math.sin(angle) * 25 }
+        })
+        const before = measure.mock.callCount()
+        const notched =
+            PcbScene3dBoardEdgeCutoutBuilder.applyCircularEdgeCutouts(contour, [
+                { centerX: 0, centerY: 0, radius: 25 }
+            ])
+        assert.ok(notched.every(({ x, y }) => Number.isFinite(x + y)))
+        return measure.mock.callCount() - before
+    })
+
+    assert.ok(counts[1] < counts[0] * 8, counts.join(' and '))
+})
+
 /**
  * Builds a rectangular contour with multiple sampled points per edge.
  * @param {number} width Rectangle width.

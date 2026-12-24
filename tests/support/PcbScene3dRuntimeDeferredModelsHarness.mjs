@@ -190,6 +190,11 @@ export class FakeGroup {
     add(...children) {
         this.children.push(...children)
     }
+
+    /** @returns {void} */
+    clear() {
+        this.children.length = 0
+    }
 }
 
 /**
@@ -411,9 +416,13 @@ class FakeWebGLRenderer {
     /** @type {number} */
     renderCount
 
+    /** @type {FakeScene | null} */
+    lastScene
+
     constructor() {
         this.domElement = new FakeDomNode()
         this.renderCount = 0
+        this.lastScene = null
         lastCreatedRenderer = this
     }
 
@@ -428,10 +437,12 @@ class FakeWebGLRenderer {
     setSize() {}
 
     /**
+     * @param {FakeScene} scene Drawn scene.
      * @returns {void}
      */
-    render() {
+    render(scene) {
         this.renderCount += 1
+        this.lastScene = scene
     }
 
     /**
@@ -643,6 +654,7 @@ export async function waitForCondition(predicate, description) {
  *     applyViewCompensation?: (group: FakeGroup | undefined, scale: { x?: number, y?: number, z?: number }) => void,
  *     requestAnimationFrame?: (callback: () => void) => number,
  *     onProgress?: (row: object) => void,
+ *     loadRuntimeModules?: () => Promise<object>,
  *     sceneDescription?: object
  * }} [options]
  * @returns {{ runtime: PcbScene3dRuntime, restore: () => void }}
@@ -699,7 +711,10 @@ export function createRuntimeHarness(options = {}) {
         new FakeViewportNode(),
         options.sceneDescription || createSceneDescription(),
         {
-            loadRuntimeModules: async () => createFakeRuntimeModules(),
+            loadRuntimeModules: async () => {
+                await options.loadRuntimeModules?.()
+                return createFakeRuntimeModules()
+            },
             setDiagnostics: options.onDiagnostics,
             onProgress: options.onProgress
         }

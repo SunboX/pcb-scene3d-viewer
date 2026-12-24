@@ -14,10 +14,12 @@ The worker receives the scene once and keeps it for the copper. The message
 contains the board, its copper and drills, but neither models nor fonts. Of the
 artwork it only contains the fills of the silkscreen, because they hide copper.
 
-The runtime renders and installs its controls before waiting for the board.
-It requests the copper as soon as the board is there, so the worker builds it
-while the artwork and the models load on the main thread. The worker ends when
-the copper has arrived. Without a worker the copper follows the artwork.
+The runtime requests the board and the copper before it sets up its view, so
+the worker computes in the meantime. The first picture shows the board without
+its drills and openings, and the controls work already. The exact board replaces
+it as soon as it is there. The copper joins the scene after the artwork, and the
+worker ends when it has arrived. Without a worker the page builds the exact
+board after the first picture, and the copper after the artwork.
 The existing readiness promise includes the completed board and copper stages.
 Disposing the runtime terminates the worker, cancels pending requests and
 releases generated geometry and materials, including a result that arrives

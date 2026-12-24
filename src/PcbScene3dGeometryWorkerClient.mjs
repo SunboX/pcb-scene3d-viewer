@@ -72,14 +72,13 @@ export class PcbScene3dGeometryWorkerClient {
 
     /**
      * Builds a stage away from the UI thread and restores received buffers.
-     * @param {any} THREE Runtime Three.js namespace.
+     * @param {any} THREE Runtime Three.js namespace, or a promise that settles with it when the materials of the stage may be created. A worker computes before that.
      * @param {'board' | 'copper'} kind Generated stage.
      * @param {object} sceneDescription Normalized scene description.
      * @param {((progress: object) => void) | undefined} [onProgress] Progress observer.
-     * @param {Promise<void>} [turn] Settles when the materials of the stage may be created. A worker computes before that.
      * @returns {Promise<any>}
      */
-    async build(THREE, kind, sceneDescription, onProgress, turn) {
+    async build(THREE, kind, sceneDescription, onProgress) {
         this.#assertActive()
         const worker = this.#ensureWorker()
         if (worker) {
@@ -90,20 +89,20 @@ export class PcbScene3dGeometryWorkerClient {
                     sceneDescription,
                     onProgress
                 )
-                await turn
+                const three = await THREE
                 this.#assertActive()
-                return PcbScene3dGeometryTransfer.deserialize(THREE, data)
+                return PcbScene3dGeometryTransfer.deserialize(three, data)
             } catch (error) {
                 this.#assertActive()
                 this.#fail(error)
             }
         }
         // A worker may be forbidden by the host CSP; retain exact geometry there.
-        await turn
+        const three = await THREE
         await PcbScene3dRuntimeHelpers.yieldToNextFrame(globalThis)
         this.#assertActive()
         return PcbScene3dGeneratedGeometryBuilder.build(
-            THREE,
+            three,
             kind,
             sceneDescription,
             onProgress

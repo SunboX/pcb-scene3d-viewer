@@ -263,6 +263,11 @@ class FakeGroup {
     add(...children) {
         this.children.push(...children)
     }
+
+    /** @returns {void} */
+    clear() {
+        this.children.length = 0
+    }
 }
 
 /**

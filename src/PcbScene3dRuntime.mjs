@@ -12,6 +12,8 @@ import { PcbScene3dCompanionBasePlacementAdjuster } from './PcbScene3dCompanionB
 import { PcbScene3dCopperOutlineTextFactory } from './PcbScene3dCopperOutlineTextFactory.mjs'
 import { PcbScene3dDetailCoordinateNormalizer } from './PcbScene3dDetailCoordinateNormalizer.mjs'
 import { PcbScene3dDeferredModelFinalizer } from './PcbScene3dDeferredModelFinalizer.mjs'
+import { PcbScene3dGeneratedGeometryBuilder } from './PcbScene3dGeneratedGeometryBuilder.mjs'
+import { PcbScene3dGeometryStages } from './PcbScene3dGeometryStages.mjs'
 import { PcbScene3dGeometryTransfer } from './PcbScene3dGeometryTransfer.mjs'
 import { PcbScene3dGeometryWorkerClient } from './PcbScene3dGeometryWorkerClient.mjs'
 import { PcbScene3dExternalCompanionFallback } from './PcbScene3dExternalCompanionFallback.mjs'
@@ -79,6 +81,8 @@ export class PcbScene3dRuntime {
     #renderScheduler
     #visibilityGraph
     #geometryWorker
+    /** @type {PcbScene3dGeometryStages | null} */
+    #stages = null
     /**
      * @param {HTMLElement} viewportNode
      * @param {any} sceneDescription Scene description or CircuitJSON model.
@@ -260,6 +264,7 @@ export class PcbScene3dRuntime {
     dispose() {
         this.#isDisposed = true
         this.#geometryWorker.dispose()
+        this.#stages = null
         ;['board', 'copper'].forEach((kind) =>
             PcbScene3dGeometryTransfer.dispose(this.#groups.get(kind))
         )
@@ -316,6 +321,12 @@ export class PcbScene3dRuntime {
         }
         try {
             this.#progress.start('board')
+            // A worker computes the geometry while the view is set up here.
+            this.#stages = new PcbScene3dGeometryStages(
+                this.#geometryWorker,
+                this.#sceneDescription,
+                this.#progress
+            )
             const { THREE, OrbitControls } =
                 (await this.#hooks.loadRuntimeModules?.()) ||
                 (await PcbScene3dRuntimeModules.load())
@@ -328,19 +339,16 @@ export class PcbScene3dRuntime {
             this.#bindSelectionInteraction()
             this.#applyToggleVisibility()
             this.#render()
+            this.#stages.allow('board', THREE)
             await this.#loadGeneratedGeometry('board')
             if (this.#isDisposed) return
-            // A worker builds the copper while everything else loads here.
-            let allowCopper = () => {}
-            const copper = this.#geometryWorker.isRunning
-                ? this.#loadGeneratedGeometry(
-                      'copper',
-                      new Promise((resolve) => (allowCopper = resolve))
-                  )
+            // Copper of a worker joins the scene by itself in its turn.
+            const copper = this.#stages.isStarted('copper')
+                ? this.#loadGeneratedGeometry('copper')
                 : null
             copper?.catch(() => {})
             this.#render()
-            const success = await this.#loadDeferredDetail(copper, allowCopper)
+            const success = await this.#loadDeferredDetail(copper)
             this.#settleReady()
             if (!this.#isDisposed)
                 this.#progress.start(success === false ? 'error' : 'complete')
@@ -403,7 +411,11 @@ export class PcbScene3dRuntime {
             .set(-0.9, -0.4, 0.8)
             .multiplyScalar(this.#initialRadius * 0.8)
         this.#scene.add(ambientLight, keyLight, fillLight)
-        const boardGroup = new THREE.Group()
+        // Shows a board at once, until the one with all drills is computed.
+        const boardGroup = PcbScene3dGeneratedGeometryBuilder.buildPlainBoard(
+            THREE,
+            this.#sceneDescription
+        )
         this.#groups.set('board', boardGroup)
         PcbScene3dRuntimeBoardMeshes.applyBoardFaceSide(
             this.#three,
@@ -535,10 +547,9 @@ export class PcbScene3dRuntime {
      * Loads silkscreen, copper, and external model detail after the initial
      * shell render and keeps readiness pending until settlement completes.
      * @param {Promise<void> | null} copper Copper that already loads.
-     * @param {() => void} allowCopper Lets that copper join the scene.
      * @returns {Promise<void>}
      */
-    async #loadDeferredDetail(copper, allowCopper) {
+    async #loadDeferredDetail(copper) {
         let externalModels = null
         let hasDeferredStageFailure = false
         try {
@@ -567,9 +578,10 @@ export class PcbScene3dRuntime {
                 }
             )
             this.#progress.start('artwork')
-            // Where depths are the same, materials that were created later are
-            // drawn later, so the copper always follows the artwork.
-            await this.#loadDeferredSurfaceArtwork().finally(allowCopper)
+            // The copper always follows the artwork.
+            await this.#loadDeferredSurfaceArtwork().finally(() =>
+                this.#stages?.allow('copper', this.#three)
+            )
             this.#render()
             await PcbScene3dRuntimeHelpers.yieldToNextFrame(globalThis)
             if (this.#isDisposed) return
@@ -620,21 +632,12 @@ export class PcbScene3dRuntime {
     /**
      * Attaches exact worker-built geometry only while its runtime is alive.
      * @param {'board' | 'copper'} kind Generated detail stage.
-     * @param {Promise<void>} [turn] Settles when the stage may join the scene.
      * @returns {Promise<void>}
      */
-    async #loadGeneratedGeometry(kind, turn) {
+    async #loadGeneratedGeometry(kind) {
         const group = this.#groups.get(kind)
-        if (!group || group.children.length || this.#isDisposed) {
-            return
-        }
-        const detailGroup = await this.#geometryWorker.build(
-            this.#three,
-            kind,
-            this.#sceneDescription,
-            this.#progress.observer(kind),
-            turn
-        )
+        if (!group || this.#isDisposed) return
+        const detailGroup = await this.#stages.get(kind)
         if (kind === 'copper' && !this.#isDisposed) {
             const texts = await PcbScene3dCopperOutlineTextFactory.load(
                 this.#three,
@@ -648,6 +651,8 @@ export class PcbScene3dRuntime {
         }
         if (detailGroup.children.length) {
             if (kind === 'board') {
+                PcbScene3dGeometryTransfer.dispose(group)
+                group.clear()
                 // Components are picked by rays that also look at the board.
                 PcbScene3dTriangleBlocks.attach(detailGroup)
                 group.add(...[...detailGroup.children])

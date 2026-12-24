@@ -9,6 +9,11 @@ import {
     waitForCondition
 } from './support/PcbScene3dRuntimeDeferredModelsHarness.mjs'
 
+/** @returns {boolean} Whether the view has drawn a picture. */
+function isPictureShown() {
+    return getLastCreatedRenderer()?.renderCount > 0
+}
+
 test('runtime renders before generated geometry and waits for complete board and copper attachment', async (t) => {
     const board = createDeferred()
     const copper = createDeferred()
@@ -28,11 +33,8 @@ test('runtime renders before generated geometry and waits for complete board and
     let ready = false
     harness.runtime.whenReady().then(() => (ready = true))
     try {
-        await waitForCondition(
-            () => stages.includes('board'),
-            'board worker start'
-        )
-        assert.ok(getLastCreatedRenderer().renderCount > 0)
+        await waitForCondition(isPictureShown, 'first picture')
+        assert.deepEqual(stages, ['board'])
         assert.equal(ready, false)
         board.resolve()
         await waitForCondition(
@@ -88,7 +90,10 @@ for (const pendingKind of ['board', 'copper']) {
             )
             const harness = createRuntimeHarness()
             try {
-                await waitForCondition(() => started, pendingKind + ' start')
+                await waitForCondition(
+                    () => started && isPictureShown(),
+                    pendingKind + ' start'
+                )
                 harness.runtime.dispose()
                 release.resolve()
                 await waitForCondition(
@@ -102,6 +107,77 @@ for (const pendingKind of ['board', 'copper']) {
         }
     )
 }
+
+/**
+ * Collects the meshes that a picture of a view shows.
+ * @returns {object[]}
+ */
+function shownMeshes() {
+    const meshes = []
+    const pending = [getLastCreatedRenderer().lastScene]
+    while (pending.length) {
+        const object = pending.pop()
+        if (object.geometry) meshes.push(object)
+        pending.push(...(object.children || []))
+    }
+    return meshes
+}
+
+test('the first picture shows a plain board until the exact one is there', async (t) => {
+    const board = createDeferred()
+    const exact = new FakeGroup()
+    exact.geometry = {}
+    t.mock.method(
+        PcbScene3dGeometryWorkerClient.prototype,
+        'build',
+        async (_THREE, kind) => {
+            const group = new FakeGroup()
+            if (kind === 'board') {
+                await board.promise
+                group.add(exact)
+            }
+            return group
+        }
+    )
+    const harness = createRuntimeHarness()
+    try {
+        await waitForCondition(isPictureShown, 'first picture')
+        const plain = shownMeshes()
+        assert.ok(plain.length > 0)
+        assert.ok(!plain.includes(exact))
+        const disposed = plain.map(
+            ({ geometry }) => (geometry.dispose = t.mock.fn())
+        )
+
+        board.resolve()
+        await harness.runtime.whenReady()
+        assert.deepEqual(shownMeshes(), [exact])
+        assert.ok(disposed.every((dispose) => dispose.mock.callCount() > 0))
+    } finally {
+        board.resolve()
+        harness.restore()
+    }
+})
+
+test('the geometry is computed while the modules of a view still load', async (t) => {
+    const client = mockGeometryClient(t, true)
+    const modules = createDeferred()
+    const harness = createRuntimeHarness({
+        loadRuntimeModules: () => modules.promise
+    })
+    try {
+        assert.deepEqual(client.stages, ['board', 'copper'])
+        assert.equal(getLastCreatedRenderer(), null)
+        modules.resolve()
+        client.copper.resolve()
+        await harness.runtime.whenReady()
+        assert.deepEqual(client.stages, ['board', 'copper'])
+    } finally {
+        modules.resolve()
+        client.copper.resolve()
+        harness.restore()
+    }
+})
 
 /**
  * Lets the geometry stages of all runtimes be built by hand.
@@ -121,7 +197,7 @@ function mockGeometryClient(t, isRunning) {
     t.mock.method(
         prototype,
         'build',
-        async (_THREE, kind, _scene, onProgress, turn) => {
+        async (turn, kind, _scene, onProgress) => {
             client.stages.push(kind)
             if (kind === 'copper') {
                 client.reportCopper = onProgress

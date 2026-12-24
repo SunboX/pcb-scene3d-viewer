@@ -242,7 +242,11 @@ test('a stage that is computed ahead creates its materials in its turn', async (
     const turn = new Promise((resolve) => (start = resolve))
     let isBuilt = false
     const copper = client
-        .build(THREE, 'copper', createScene(), undefined, turn)
+        .build(
+            turn.then(() => THREE),
+            'copper',
+            createScene()
+        )
         .finally(() => (isBuilt = true))
     const [worker] = FakeGeometryWorker.started
     assert.deepEqual(

@@ -172,6 +172,49 @@ test('a partial model keeps the body of its own component only', () => {
     )
 })
 
+test('companion bodies of a large board are found without comparing everything', () => {
+    const at = (index) => ({
+        designator: 'U' + index,
+        mountSide: 'top',
+        positionMil: { x: index * 1000, y: 0 }
+    })
+    const numbers = Array.from({ length: 400 }, (_value, index) => index)
+    let reads = 0
+    const scene = {
+        components: numbers.map(at),
+        externalPlacements: numbers.map((index) => ({
+            ...at(index),
+            externalModel: { origin: 'embedded' },
+            projection:
+                index % 100 === 0
+                    ? { source: 'model-anchor-fallback', boundsMil: {} }
+                    : { boundsMil: { width: 9, depth: 9, height: 9 } }
+        })),
+        staticBodyPlacements: numbers.map((index) => ({
+            ...at(index),
+            get geometry() {
+                reads += 1
+                return {
+                    kind: index === 100 ? 'extruded-polygon' : 'cylinder',
+                    verticesMil: [
+                        { x: 0, y: 0 },
+                        { x: 9, y: 0 },
+                        { x: 9, y: 9 }
+                    ]
+                }
+            }
+        }))
+    }
+
+    const kept = PcbScene3dExternalCompanionFallback.findKept(scene)
+
+    assert.deepEqual(
+        [...kept].map(({ designator }) => designator),
+        ['U0', 'U200', 'U300']
+    )
+    assert.equal(reads, numbers.length)
+})
+
 test('stitched exports build components with one designator on their own', async () => {
     const bodies = ['stack_a', 'stack_b'].map((componentKey, index) => ({
         designator: 'STACK',
