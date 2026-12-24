@@ -10,11 +10,12 @@ const PARTS = ['board', 'artwork', 'copper', 'models']
  * counts with the milliseconds that it takes on a typical computer. Records
  * alone say little: the last of 66 models can take longer than everything
  * before it, including thousands of lines and pads. The constants were
- * measured with twelve boards.
+ * measured with fourteen boards. They count only the time in which the view
+ * waits for a part, since workers build the parts at the same time.
  */
 export class PcbScene3dLoadEstimate {
-    static #FIXED_MS = { board: 100, artwork: 75, copper: 60 }
-    static #MS_PER_RECORD = { board: 0.1, artwork: 0.025, copper: 0.07 }
+    static #FIXED_MS = { board: 50, artwork: 35, copper: 10 }
+    static #MS_PER_RECORD = { board: 0.08, artwork: 0.0125, copper: 0.02 }
 
     /** @type {Record<string, number>} */
     #records
