@@ -87,16 +87,20 @@ export class PcbScene3dTriangleBuffer {
     /**
      * Appends a convex polygon as triangles around its first corner.
      * @param {ArrayLike<number>} polygon Coordinates, three per corner.
+     * @param {number} [start] First coordinate of the polygon.
+     * @param {number} [end] End of the polygon.
      * @returns {void}
      */
-    appendFan(polygon) {
-        const count = polygon.length / 3 - 2
+    appendFan(polygon, start = 0, end = polygon.length) {
+        const count = (end - start) / 3 - 2
         if (count < 1) return
 
         let offset = this.#reserve(count * 9)
         const values = this.#values
-        const [x, y, z] = polygon
-        for (let corner = 3; corner + 3 < polygon.length; corner += 3) {
+        const x = polygon[start]
+        const y = polygon[start + 1]
+        const z = polygon[start + 2]
+        for (let corner = start + 3; corner + 3 < end; corner += 3) {
             values[offset] = x
             values[offset + 1] = y
             values[offset + 2] = z

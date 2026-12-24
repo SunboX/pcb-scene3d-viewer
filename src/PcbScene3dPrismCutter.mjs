@@ -1,6 +1,10 @@
 import { PcbScene3dAabbIndex } from './PcbScene3dAabbIndex.mjs'
 import { PcbScene3dCopperOcclusionPlanes } from './PcbScene3dCopperOcclusionPlanes.mjs'
+import { PcbScene3dPolygonList } from './PcbScene3dPolygonList.mjs'
 import { PcbScene3dTriangleBuffer } from './PcbScene3dTriangleBuffer.mjs'
+
+/** Numbers per plane: normal, offset, and both ends of its edge. */
+const PLANE_LENGTH = PcbScene3dCopperOcclusionPlanes.PLANE_LENGTH
 
 /**
  * Cuts upright prisms, for example drills, out of triangles. The remaining
@@ -20,8 +24,21 @@ export class PcbScene3dPrismCutter {
     static #EDGE_TOLERANCE = 1e-6
     /** Keeps sharp corners from reaching far, as a multiple of the overlap. */
     static #MAX_CORNER_REACH = 4
-    /** Numbers per plane: normal, offset, and both ends of its edge. */
-    static #PLANE_LENGTH = 5
+
+    /**
+     * Buffers that all cutters use again and again, since only one of them
+     * cuts at a time: the pieces of a triangle before and after the next prism,
+     * the part of a piece that still lies in the prism before and after the
+     * next plane, the distances of its corners to that plane, and the
+     * directions and corners of a widened piece.
+     */
+    static #pieces = new PcbScene3dPolygonList()
+    static #nextPieces = new PcbScene3dPolygonList()
+    static #inside = new Float64Array(192)
+    static #nextInside = new Float64Array(192)
+    static #distances = new Float64Array(64)
+    static #outward = new Float64Array(192)
+    static #widened = new Float64Array(192)
 
     /** @type {{ x: number, y: number }[][]} */
     #cutouts
@@ -29,9 +46,6 @@ export class PcbScene3dPrismCutter {
     #overlap
     /** @type {PcbScene3dAabbIndex | null} */
     #index = null
-
-    /** Distances of the corners of a polygon to a plane, used again and again. */
-    #distances = new Float64Array(64)
 
     /**
      * Creates a cutter that prepares its cutouts once, on the first cut. The
@@ -93,11 +107,7 @@ export class PcbScene3dPrismCutter {
                 if (!pieces) continue
 
                 remaining.append(positions, copiedUntil, offset)
-                for (const piece of pieces) {
-                    remaining.appendFan(
-                        this.#overlap ? this.#widen(piece) : piece
-                    )
-                }
+                this.#appendPieces(pieces, remaining)
                 copiedUntil = offset + 9
                 isCut = true
             }
@@ -109,26 +119,33 @@ export class PcbScene3dPrismCutter {
     }
 
     /**
+     * Appends the pieces of a triangle, with the overlap that they need.
+     * @param {PcbScene3dPolygonList} pieces Convex polygons.
+     * @param {PcbScene3dTriangleBuffer} triangles List that gets them.
+     * @returns {void}
+     */
+    #appendPieces(pieces, triangles) {
+        let start = 0
+        for (let index = 0; index < pieces.count; index += 1) {
+            const end = pieces.endOf(index)
+            if (this.#overlap) {
+                const widened = this.#widen(pieces.values, start, end)
+                triangles.appendFan(widened, 0, end - start)
+            } else {
+                triangles.appendFan(pieces.values, start, end)
+            }
+            start = end
+        }
+    }
+
+    /**
      * Indexes the prisms of cutouts by their bounds.
      * @param {{ x: number, y: number }[][]} cutouts Outlines of the prisms.
      * @returns {PcbScene3dAabbIndex}
      */
     static #buildIndex(cutouts) {
         return new PcbScene3dAabbIndex(
-            PcbScene3dCopperOcclusionPlanes.prepare(cutouts).map(
-                ({ planes, bounds }) => ({
-                    bounds,
-                    planes: Float64Array.from(
-                        planes.flatMap(({ x, y, offset, from, to }) => [
-                            x,
-                            y,
-                            offset,
-                            from,
-                            to
-                        ])
-                    )
-                })
-            )
+            PcbScene3dCopperOcclusionPlanes.prepare(cutouts)
         )
     }
 
@@ -137,7 +154,7 @@ export class PcbScene3dPrismCutter {
      * @param {ArrayLike<number>} positions Coordinates.
      * @param {number} offset Start of the triangle.
      * @param {{ planes: Float64Array, bounds: object }[]} prisms Prisms nearby.
-     * @returns {number[][] | null} Remaining convex polygons, or null when no prism touches the triangle.
+     * @returns {PcbScene3dPolygonList | null} Remaining convex polygons until the next cut, or null when no prism touches the triangle.
      */
     #cutTriangle(positions, offset, prisms) {
         const ax = positions[offset]
@@ -150,7 +167,7 @@ export class PcbScene3dPrismCutter {
         const minY = Math.min(ay, by, cy)
         const maxX = Math.max(ax, bx, cx)
         const maxY = Math.max(ay, by, cy)
-        let polygons = null
+        let pieces = null
         let isCut = false
         for (const prism of prisms) {
             const { bounds, planes } = prism
@@ -162,7 +179,7 @@ export class PcbScene3dPrismCutter {
             ) {
                 continue
             }
-            if (!polygons) {
+            if (!pieces) {
                 if (
                     PcbScene3dPrismCutter.#isTriangleOutside(
                         ax,
@@ -176,29 +193,35 @@ export class PcbScene3dPrismCutter {
                 ) {
                     continue
                 }
-                polygons = [
-                    [
-                        ax,
-                        ay,
-                        positions[offset + 2],
-                        bx,
-                        by,
-                        positions[offset + 5],
-                        cx,
-                        cy,
-                        positions[offset + 8]
-                    ]
-                ]
+                pieces = PcbScene3dPrismCutter.#pieces
+                pieces.truncate()
+                pieces.add(positions, offset, offset + 9)
             }
 
-            const remaining = []
-            for (const polygon of polygons) {
-                if (this.#subtract(polygon, prism, remaining)) isCut = true
+            const remaining = PcbScene3dPrismCutter.#nextPieces
+            remaining.truncate()
+            let start = 0
+            for (let index = 0; index < pieces.count; index += 1) {
+                const end = pieces.endOf(index)
+                if (
+                    PcbScene3dPrismCutter.#subtract(
+                        pieces.values,
+                        start,
+                        end,
+                        prism,
+                        remaining
+                    )
+                ) {
+                    isCut = true
+                }
+                start = end
             }
-            polygons = remaining
-            if (!polygons.length) break
+            PcbScene3dPrismCutter.#nextPieces = pieces
+            PcbScene3dPrismCutter.#pieces = remaining
+            pieces = remaining
+            if (!pieces.count) break
         }
-        return isCut ? polygons : null
+        return isCut ? pieces : null
     }
 
     /**
@@ -214,11 +237,7 @@ export class PcbScene3dPrismCutter {
      * @returns {boolean}
      */
     static #isTriangleOutside(ax, ay, bx, by, cx, cy, planes) {
-        for (
-            let plane = 0;
-            plane < planes.length;
-            plane += PcbScene3dPrismCutter.#PLANE_LENGTH
-        ) {
+        for (let plane = 0; plane < planes.length; plane += PLANE_LENGTH) {
             const x = planes[plane]
             const y = planes[plane + 1]
             const offset = planes[plane + 2]
@@ -239,88 +258,108 @@ export class PcbScene3dPrismCutter {
 
     /**
      * Subtracts a prism from a convex polygon.
-     * @param {number[]} polygon Coordinates, three per corner.
+     * @param {ArrayLike<number>} polygon Coordinates, three per corner.
+     * @param {number} from First coordinate of the polygon.
+     * @param {number} to End of the polygon.
      * @param {{ planes: Float64Array, bounds: object }} prism Prism with planes that face inward.
-     * @param {number[][]} remaining List that gets the convex polygons outside of the prism.
+     * @param {PcbScene3dPolygonList} remaining List that gets the convex polygons outside of the prism.
      * @returns {boolean} Whether the prism takes something away.
      */
-    #subtract(polygon, prism, remaining) {
-        const { planes } = prism
-        const start = remaining.length
-        const keep = () => {
-            remaining.length = start
-            remaining.push(polygon)
-            return false
-        }
+    static #subtract(polygon, from, to, prism, remaining) {
+        const { planes, bounds } = prism
+        const count = remaining.count
         if (
-            PcbScene3dPrismCutter.#areApart(
-                PcbScene3dPrismCutter.#bounds(polygon, 0, polygon.length),
-                prism.bounds
-            ) ||
-            PcbScene3dPrismCutter.#isOutside(polygon, planes)
+            !PcbScene3dPrismCutter.#isApart(polygon, from, to, bounds) &&
+            !PcbScene3dPrismCutter.#isOutside(polygon, from, to, planes)
         ) {
-            return keep()
-        }
+            let inside = polygon
+            let start = from
+            let end = to
+            let isPlaneLeftOut = false
+            for (
+                let plane = 0;
+                plane < planes.length && end - start >= 9;
+                plane += PLANE_LENGTH
+            ) {
+                if (
+                    !PcbScene3dPrismCutter.#measure(
+                        inside,
+                        start,
+                        end,
+                        planes,
+                        plane
+                    )
+                ) {
+                    continue
+                }
+                if (
+                    !PcbScene3dPrismCutter.#meetsEdge(
+                        inside,
+                        start,
+                        end,
+                        planes,
+                        plane
+                    )
+                ) {
+                    isPlaneLeftOut = true
+                    continue
+                }
 
-        let inside = polygon
-        let isPlaneLeftOut = false
-        for (
-            let plane = 0;
-            plane < planes.length;
-            plane += PcbScene3dPrismCutter.#PLANE_LENGTH
-        ) {
-            if (!this.#measure(inside, planes, plane)) continue
-            if (!this.#meetsEdge(inside, planes, plane)) {
-                isPlaneLeftOut = true
-                continue
+                end = PcbScene3dPrismCutter.#split(
+                    inside,
+                    start,
+                    end,
+                    remaining
+                )
+                inside = PcbScene3dPrismCutter.#inside
+                start = 0
             }
-
-            const outside = []
-            inside = this.#split(inside, outside)
-            // No intersection means all tentative pieces together are the input.
-            if (inside.length < 9) return keep()
-            if (PcbScene3dPrismCutter.#hasArea(outside)) remaining.push(outside)
-        }
-        // What is left lies in the prism as a whole or not at all.
-        return (
-            (PcbScene3dPrismCutter.#hasArea(inside) &&
+            // What is left lies in the prism as a whole or not at all.
+            if (
+                PcbScene3dPrismCutter.#hasArea(inside, start, end) &&
                 !(
                     isPlaneLeftOut &&
-                    PcbScene3dPrismCutter.#isMiddleOutside(inside, planes)
-                )) ||
-            keep()
-        )
+                    PcbScene3dPrismCutter.#isMiddleOutside(
+                        inside,
+                        start,
+                        end,
+                        planes
+                    )
+                )
+            ) {
+                return true
+            }
+        }
+        // No intersection means all tentative pieces together are the input.
+        remaining.truncate(count)
+        remaining.add(polygon, from, to)
+        return false
     }
 
     /**
      * Tells whether one of the planes has the whole polygon on its outer side.
      * A wall that lies in the plane belongs to the prism.
-     * @param {number[]} polygon Coordinates, three per corner.
+     * @param {ArrayLike<number>} polygon Coordinates, three per corner.
+     * @param {number} start First coordinate of the polygon.
+     * @param {number} end End of the polygon.
      * @param {Float64Array} planes Planes that face inward.
      * @returns {boolean}
      */
-    static #isOutside(polygon, planes) {
-        for (
-            let plane = 0;
-            plane < planes.length;
-            plane += PcbScene3dPrismCutter.#PLANE_LENGTH
-        ) {
+    static #isOutside(polygon, start, end, planes) {
+        for (let plane = 0; plane < planes.length; plane += PLANE_LENGTH) {
             const x = planes[plane]
             const y = planes[plane + 1]
             const offset = planes[plane + 2]
             let sum = 0
-            let corner = 0
-            while (corner < polygon.length) {
+            let corner = start
+            while (corner < end) {
                 const distance =
                     x * polygon[corner] + y * polygon[corner + 1] - offset
                 if (distance > 0) break
                 sum += distance
                 corner += 3
             }
-            if (
-                corner >= polygon.length &&
-                sum < -PcbScene3dPrismCutter.#CLEAR_DISTANCE
-            ) {
+            if (corner >= end && sum < -PcbScene3dPrismCutter.#CLEAR_DISTANCE) {
                 return true
             }
         }
@@ -329,23 +368,21 @@ export class PcbScene3dPrismCutter {
 
     /**
      * Tells whether the middle of a polygon lies outside of a prism.
-     * @param {number[]} polygon Coordinates, three per corner.
+     * @param {ArrayLike<number>} polygon Coordinates, three per corner.
+     * @param {number} start First coordinate of the polygon.
+     * @param {number} end End of the polygon.
      * @param {Float64Array} planes Planes that face inward.
      * @returns {boolean}
      */
-    static #isMiddleOutside(polygon, planes) {
-        const count = polygon.length / 3
+    static #isMiddleOutside(polygon, start, end, planes) {
+        const count = (end - start) / 3
         let middleX = 0
         let middleY = 0
-        for (let corner = 0; corner < polygon.length; corner += 3) {
+        for (let corner = start; corner < end; corner += 3) {
             middleX += polygon[corner] / count
             middleY += polygon[corner + 1] / count
         }
-        for (
-            let plane = 0;
-            plane < planes.length;
-            plane += PcbScene3dPrismCutter.#PLANE_LENGTH
-        ) {
+        for (let plane = 0; plane < planes.length; plane += PLANE_LENGTH) {
             if (
                 planes[plane] * middleX +
                     planes[plane + 1] * middleY -
@@ -362,21 +399,25 @@ export class PcbScene3dPrismCutter {
      * Tells whether a polygon meets the edge of the prism that lies in the
      * plane its corners were measured to. Polygons that only meet the plane
      * beyond the ends of the edge need no split there.
-     * @param {number[]} polygon Coordinates, three per corner.
+     * @param {ArrayLike<number>} polygon Coordinates, three per corner.
+     * @param {number} start First coordinate of the polygon.
+     * @param {number} end End of the polygon.
      * @param {Float64Array} planes Planes that face inward.
      * @param {number} plane Start of the plane.
      * @returns {boolean}
      */
-    #meetsEdge(polygon, planes, plane) {
+    static #meetsEdge(polygon, start, end, planes, plane) {
+        const distances = PcbScene3dPrismCutter.#distances
         const x = planes[plane]
         const y = planes[plane + 1]
         let from = Infinity
         let to = -Infinity
-        const last = polygon.length - 3
-        let previousDistance = this.#distances[last / 3]
+        const last = end - 3
+        let previousDistance = distances[(last - start) / 3]
         let previousPlace = x * polygon[last + 1] - y * polygon[last]
-        for (let corner = 0; corner < polygon.length; corner += 3) {
-            const distance = this.#distances[corner / 3]
+        for (let corner = start, index = 0; corner < end; corner += 3) {
+            const distance = distances[index]
+            index += 1
             const place = x * polygon[corner + 1] - y * polygon[corner]
             if (
                 (distance > 0 && previousDistance < 0) ||
@@ -404,44 +445,62 @@ export class PcbScene3dPrismCutter {
 
     /**
      * Measures the distances of all corners to a plane.
-     * @param {number[]} polygon Coordinates, three per corner.
+     * @param {ArrayLike<number>} polygon Coordinates, three per corner.
+     * @param {number} start First coordinate of the polygon.
+     * @param {number} end End of the polygon.
      * @param {Float64Array} planes Planes that face inward.
      * @param {number} plane Start of the plane.
      * @returns {boolean} Whether any corner lies on the outer side.
      */
-    #measure(polygon, planes, plane) {
-        const count = polygon.length / 3
-        if (count > this.#distances.length) {
-            this.#distances = new Float64Array(count * 2)
+    static #measure(polygon, start, end, planes, plane) {
+        const count = (end - start) / 3
+        if (count > PcbScene3dPrismCutter.#distances.length) {
+            PcbScene3dPrismCutter.#distances = new Float64Array(count * 2)
         }
+        const distances = PcbScene3dPrismCutter.#distances
         const x = planes[plane]
         const y = planes[plane + 1]
         const offset = planes[plane + 2]
         let isAnyOutside = false
-        for (let corner = 0; corner < count; corner += 1) {
+        for (let corner = start, index = 0; corner < end; corner += 3) {
             const distance =
-                x * polygon[corner * 3] + y * polygon[corner * 3 + 1] - offset
-            this.#distances[corner] = distance
+                x * polygon[corner] + y * polygon[corner + 1] - offset
+            distances[index] = distance
+            index += 1
             if (distance < 0) isAnyOutside = true
         }
         return isAnyOutside
     }
 
     /**
-     * Splits a polygon at the plane that its corners were measured to.
-     * @param {number[]} polygon Coordinates, three per corner.
-     * @param {number[]} outside List that gets the part on the outer side.
-     * @returns {number[]} Part on the inner side.
+     * Splits a polygon at the plane that its corners were measured to. The part
+     * on the inner side replaces the one that lay in the prism before.
+     * @param {ArrayLike<number>} polygon Coordinates, three per corner.
+     * @param {number} start First coordinate of the polygon.
+     * @param {number} end End of the polygon.
+     * @param {PcbScene3dPolygonList} remaining List that gets the part on the outer side, unless that is only a line.
+     * @returns {number} Number of coordinates on the inner side.
      */
-    #split(polygon, outside) {
-        const inside = []
-        let previous = polygon.length - 3
-        let previousDistance = this.#distances[previous / 3]
-        for (let corner = 0; corner < polygon.length; corner += 3) {
+    static #split(polygon, start, end, remaining) {
+        // Every corner adds at most itself and one crossing to each side.
+        const room = (end - start) * 2
+        const inside =
+            PcbScene3dPrismCutter.#nextInside.length < room
+                ? new Float64Array(room)
+                : PcbScene3dPrismCutter.#nextInside
+        const distances = PcbScene3dPrismCutter.#distances
+        const outsideStart = remaining.open(room)
+        const outside = remaining.values
+        let insideEnd = 0
+        let outsideEnd = outsideStart
+        let previous = end - 3
+        let previousDistance = distances[(previous - start) / 3]
+        for (let corner = start, index = 0; corner < end; corner += 3) {
             const x = polygon[corner]
             const y = polygon[corner + 1]
             const z = polygon[corner + 2]
-            const distance = this.#distances[corner / 3]
+            const distance = distances[index]
+            index += 1
             if (
                 (distance > 0 && previousDistance < 0) ||
                 (distance < 0 && previousDistance > 0)
@@ -453,58 +512,89 @@ export class PcbScene3dPrismCutter {
                 const crossX = px + share * (x - px)
                 const crossY = py + share * (y - py)
                 const crossZ = pz + share * (z - pz)
-                inside.push(crossX, crossY, crossZ)
-                outside.push(crossX, crossY, crossZ)
+                inside[insideEnd] = crossX
+                inside[insideEnd + 1] = crossY
+                inside[insideEnd + 2] = crossZ
+                insideEnd += 3
+                outside[outsideEnd] = crossX
+                outside[outsideEnd + 1] = crossY
+                outside[outsideEnd + 2] = crossZ
+                outsideEnd += 3
             }
-            if (distance >= 0) inside.push(x, y, z)
-            if (distance <= 0) outside.push(x, y, z)
+            if (distance >= 0) {
+                inside[insideEnd] = x
+                inside[insideEnd + 1] = y
+                inside[insideEnd + 2] = z
+                insideEnd += 3
+            }
+            if (distance <= 0) {
+                outside[outsideEnd] = x
+                outside[outsideEnd + 1] = y
+                outside[outsideEnd + 2] = z
+                outsideEnd += 3
+            }
             previous = corner
             previousDistance = distance
         }
-        return inside
+        PcbScene3dPrismCutter.#nextInside = PcbScene3dPrismCutter.#inside
+        PcbScene3dPrismCutter.#inside = inside
+        if (PcbScene3dPrismCutter.#hasArea(outside, outsideStart, outsideEnd)) {
+            remaining.close(outsideEnd)
+        }
+        return insideEnd
     }
 
     /**
      * Moves the edges of a convex polygon outward within its plane.
-     * @param {number[]} polygon Coordinates, three per corner.
-     * @returns {number[]} Slightly larger polygon.
+     * @param {ArrayLike<number>} polygon Coordinates, three per corner.
+     * @param {number} start First coordinate of the polygon.
+     * @param {number} end End of the polygon.
+     * @returns {Float64Array} Slightly larger polygon until the next one, from the first coordinate on.
      */
-    #widen(polygon) {
-        const end = polygon.length
+    #widen(polygon, start, end) {
+        const length = end - start
+        if (PcbScene3dPrismCutter.#widened.length < length) {
+            PcbScene3dPrismCutter.#outward = new Float64Array(length * 2)
+            PcbScene3dPrismCutter.#widened = new Float64Array(length * 2)
+        }
+        const originX = polygon[start]
+        const originY = polygon[start + 1]
+        const originZ = polygon[start + 2]
         let normalX = 0
         let normalY = 0
         let normalZ = 0
-        for (let from = end - 3, to = 0; to < end; from = to, to += 3) {
-            const x = polygon[from] - polygon[0]
-            const y = polygon[from + 1] - polygon[1]
-            const z = polygon[from + 2] - polygon[2]
-            const nextX = polygon[to] - polygon[0]
-            const nextY = polygon[to + 1] - polygon[1]
-            const nextZ = polygon[to + 2] - polygon[2]
+        for (let from = end - 3, to = start; to < end; from = to, to += 3) {
+            const x = polygon[from] - originX
+            const y = polygon[from + 1] - originY
+            const z = polygon[from + 2] - originZ
+            const nextX = polygon[to] - originX
+            const nextY = polygon[to + 1] - originY
+            const nextZ = polygon[to + 2] - originZ
             normalX += y * nextZ - z * nextY
             normalY += z * nextX - x * nextZ
             normalZ += x * nextY - y * nextX
         }
 
         // Directions in which the edges move, by the corner they start from.
-        const outward = new Array(end)
-        for (let from = 0; from < end; from += 3) {
-            const to = (from + 3) % end
+        const outward = PcbScene3dPrismCutter.#outward
+        for (let edge = 0; edge < length; edge += 3) {
+            const from = start + edge
+            const to = start + ((edge + 3) % length)
             const x = polygon[to] - polygon[from]
             const y = polygon[to + 1] - polygon[from + 1]
             const z = polygon[to + 2] - polygon[from + 2]
             const outX = y * normalZ - z * normalY
             const outY = z * normalX - x * normalZ
             const outZ = x * normalY - y * normalX
-            const length = Math.sqrt(outX * outX + outY * outY + outZ * outZ)
-            const scale = length ? 1 / length : 0
-            outward[from] = outX * scale
-            outward[from + 1] = outY * scale
-            outward[from + 2] = outZ * scale
+            const size = Math.sqrt(outX * outX + outY * outY + outZ * outZ)
+            const scale = size ? 1 / size : 0
+            outward[edge] = outX * scale
+            outward[edge + 1] = outY * scale
+            outward[edge + 2] = outZ * scale
         }
 
-        const widened = new Array(end)
-        for (let before = end - 3, corner = 0; corner < end; corner += 3) {
+        const widened = PcbScene3dPrismCutter.#widened
+        for (let before = length - 3, corner = 0; corner < length; ) {
             const x = outward[before] + outward[corner]
             const y = outward[before + 1] + outward[corner + 1]
             const z = outward[before + 2] + outward[corner + 2]
@@ -518,22 +608,27 @@ export class PcbScene3dPrismCutter {
                           Math.sqrt(lengthSquared)
                   )
                 : 0
-            widened[corner] = polygon[corner] + x * reach
-            widened[corner + 1] = polygon[corner + 1] + y * reach
-            widened[corner + 2] = polygon[corner + 2] + z * reach
+            widened[corner] = polygon[start + corner] + x * reach
+            widened[corner + 1] = polygon[start + corner + 1] + y * reach
+            widened[corner + 2] = polygon[start + corner + 2] + z * reach
             before = corner
+            corner += 3
         }
         return widened
     }
 
     /**
      * Tells whether a polygon is more than a line. Upright polygons count too.
-     * @param {number[]} polygon Coordinates, three per corner.
+     * @param {ArrayLike<number>} polygon Coordinates, three per corner.
+     * @param {number} start First coordinate of the polygon.
+     * @param {number} end End of the polygon.
      * @returns {boolean}
      */
-    static #hasArea(polygon) {
-        const [ax, ay, az] = polygon
-        for (let corner = 3; corner + 3 < polygon.length; corner += 3) {
+    static #hasArea(polygon, start, end) {
+        const ax = polygon[start]
+        const ay = polygon[start + 1]
+        const az = polygon[start + 2]
+        for (let corner = start + 3; corner + 3 < end; corner += 3) {
             const ux = polygon[corner] - ax
             const uy = polygon[corner + 1] - ay
             const uz = polygon[corner + 2] - az
@@ -577,17 +672,31 @@ export class PcbScene3dPrismCutter {
     }
 
     /**
-     * Tells whether two bounds have no point in common.
-     * @param {object} first First bounds.
-     * @param {object} second Second bounds.
+     * Tells whether a polygon has no point within some bounds.
+     * @param {ArrayLike<number>} polygon Coordinates, three per corner.
+     * @param {number} start First coordinate of the polygon.
+     * @param {number} end End of the polygon.
+     * @param {{ minX: number, minY: number, maxX: number, maxY: number }} bounds Bounds.
      * @returns {boolean}
      */
-    static #areApart(first, second) {
+    static #isApart(polygon, start, end, bounds) {
+        let minX = Infinity
+        let minY = Infinity
+        let maxX = -Infinity
+        let maxY = -Infinity
+        for (let corner = start; corner < end; corner += 3) {
+            const x = polygon[corner]
+            const y = polygon[corner + 1]
+            minX = Math.min(minX, x)
+            minY = Math.min(minY, y)
+            maxX = Math.max(maxX, x)
+            maxY = Math.max(maxY, y)
+        }
         return (
-            first.minX > second.maxX ||
-            first.maxX < second.minX ||
-            first.minY > second.maxY ||
-            first.maxY < second.minY
+            minX > bounds.maxX ||
+            maxX < bounds.minX ||
+            minY > bounds.maxY ||
+            maxY < bounds.minY
         )
     }
 }

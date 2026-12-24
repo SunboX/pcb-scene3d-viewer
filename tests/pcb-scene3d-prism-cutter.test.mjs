@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
 import test from 'node:test'
 import * as THREE from 'three'
+import { PcbScene3dCopperOcclusionPlanes } from '../src/PcbScene3dCopperOcclusionPlanes.mjs'
 import { PcbScene3dPrismCutter } from '../src/PcbScene3dPrismCutter.mjs'
 import { PolygonFixtures } from './helpers/PolygonFixtures.mjs'
 
@@ -132,6 +133,42 @@ test('prism cutter takes prisms out exactly', () => {
     assert.equal(coverCount(remaining, 80.1, 79.7), 0)
     assert.equal(coverCount(remaining, 60.3, 45.1), 1)
     assert.deepEqual(extent(remaining, 2), [3, 3])
+})
+
+test('prism cutter cuts prisms with very many corners', () => {
+    const corners = 900
+    const cutter = new PcbScene3dPrismCutter([circle(50, 50, 30, corners)])
+    const remaining = cutter.cut(plate(0, 0, 100, 100))
+    const round = corners * 900 * Math.tan(Math.PI / corners)
+    assertClose(triangleArea(remaining), 10000 - round)
+    assert.equal(coverCount(remaining, 50.3, 78.9), 0)
+    assert.equal(coverCount(remaining, 50.3, 81.1), 1)
+})
+
+test('prism cutters that work in turn do not disturb each other', () => {
+    const positions = plate(0, 0, 100, 100)
+    const cutouts = [
+        [rectangle(20, 30, 50, 60), rectangle(40, 10, 60, 90)],
+        [circle(70, 60, 25, 40)]
+    ]
+    const options = [undefined, { overlap: 0.5 }]
+    const expected = cutouts.map((list, index) =>
+        Array.from(
+            new PcbScene3dPrismCutter(list, options[index]).cut(positions)
+        )
+    )
+    const cutters = cutouts.map(
+        (list, index) => new PcbScene3dPrismCutter(list, options[index])
+    )
+    const first = cutters.map((cutter) => cutter.cut(positions))
+    const second = cutters.map((cutter) => cutter.cut(positions))
+
+    for (const results of [first, second]) {
+        assert.deepEqual(
+            results.map((result) => Array.from(result)),
+            expected
+        )
+    }
 })
 
 test('prism cutter leaves nothing of a covered triangle', () => {
@@ -282,4 +319,34 @@ test('prism cutter stays fast with many triangles and prisms', () => {
     const elapsed = performance.now() - start
     assert.ok(remaining.length > positions.length)
     assert.ok(elapsed < 8000, 'took ' + Math.round(elapsed) + ' ms')
+})
+
+test('prisms know the planes of their edges as numbers', () => {
+    const { PLANE_LENGTH } = PcbScene3dCopperOcclusionPlanes
+    const [{ planes, bounds }, ...others] =
+        PcbScene3dCopperOcclusionPlanes.prepare([
+            rectangle(10, 20, 50, 80),
+            // Notched outlines fall into triangles, lines into nothing.
+            ring(0, 0, 9, 0, 9, 3, 3, 3, 3, 9, 0, 9),
+            ring(0, 0, 5, 0, 9, 0)
+        ])
+
+    assert.deepEqual(bounds, { minX: 10, minY: 20, maxX: 50, maxY: 80 })
+    assert.equal(planes.length, 4 * PLANE_LENGTH)
+    const edges = []
+    for (let plane = 0; plane < planes.length; plane += PLANE_LENGTH) {
+        const [x, y, offset, from, to] = planes.subarray(plane)
+        assert.equal(Math.hypot(x, y), 1)
+        edges.push([Math.abs(x * 30 + y * 50 - offset), to - from])
+    }
+    assert.deepEqual(edges, [
+        [30, 40],
+        [20, 60],
+        [30, 40],
+        [20, 60]
+    ])
+    assert.deepEqual(
+        others.map((prism) => prism.planes.length / PLANE_LENGTH),
+        [3, 3, 3, 3]
+    )
 })

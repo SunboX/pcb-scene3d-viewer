@@ -55,6 +55,10 @@ test('triangle buffer splits convex polygons around their first corner', () => {
     buffer.appendFan([a, b].flat())
     buffer.appendFan([])
     assert.equal(buffer.length, 18)
+
+    // One polygon among others in the same list.
+    buffer.appendFan([d, a, b, c, d].flat(), 3, 12)
+    assert.deepEqual([...buffer.values].slice(18), [a, b, c].flat())
 })
 
 test('triangle buffer grows without losing anything', () => {

@@ -60,6 +60,10 @@ splits a triangle only along the edges of an opening that the triangle meets. Co
 there. The pieces of the silkscreen overlap by 0.025 mil, because the board would otherwise shine
 through the seams between them as single pixels.
 
+A board can take millions of such cuts. The pieces therefore live in `PcbScene3dPolygonList`, two
+buffers that all cutters fill again and again. An array for every piece would keep the garbage
+collector busy.
+
 An opening counts as a circle only if its points lie all around the center. The corners of a pad
 or the ends of a track can be equally far from it, too, but long straight edges connect them.
 

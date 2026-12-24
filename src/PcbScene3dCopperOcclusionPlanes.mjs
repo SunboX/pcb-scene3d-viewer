@@ -7,10 +7,13 @@ import { PcbScene3dCutoutCircleDetector } from './PcbScene3dCutoutCircleDetector
  * direction that is a quarter turn to the left of the plane's normal.
  */
 export class PcbScene3dCopperOcclusionPlanes {
+    /** Numbers per plane: x and y of its normal, its offset, and the ends of its edge. */
+    static PLANE_LENGTH = 5
+
     /**
      * Decomposes simple concave contours while retaining convex contours whole.
      * @param {{ x: number, y: number }[][]} cutouts Occlusion contours.
-     * @returns {{ planes: { x: number, y: number, offset: number, from: number, to: number }[], bounds: object }[]} Convex prisms with bounds and inward half planes.
+     * @returns {{ planes: Float64Array, bounds: object }[]} Convex prisms with bounds and the numbers of their inward half planes.
      */
     static prepare(cutouts) {
         const result = []
@@ -55,7 +58,9 @@ export class PcbScene3dCopperOcclusionPlanes {
                 )
             }
         }
-        return result.filter((entry) => entry.planes.length >= 3)
+        return result.filter(
+            ({ planes }) => planes.length >= 3 * this.PLANE_LENGTH
+        )
     }
 
     /**
@@ -91,7 +96,8 @@ export class PcbScene3dCopperOcclusionPlanes {
                 (points[i].y - origin.y) * (points[i + 1].x - origin.x)
         }
         const direction = Math.sign(area)
-        const planes = []
+        const planes = new Float64Array(points.length * this.PLANE_LENGTH)
+        let end = 0
         const bounds = {
             minX: Infinity,
             minY: Infinity,
@@ -105,22 +111,21 @@ export class PcbScene3dCopperOcclusionPlanes {
             if (length && direction) {
                 const x = (direction * (a.y - b.y)) / length
                 const y = (direction * (b.x - a.x)) / length
-                const start = x * a.y - y * a.x
-                const end = x * b.y - y * b.x
-                planes.push({
-                    x,
-                    y,
-                    offset: x * a.x + y * a.y,
-                    from: Math.min(start, end),
-                    to: Math.max(start, end)
-                })
+                const first = x * a.y - y * a.x
+                const last = x * b.y - y * b.x
+                planes[end] = x
+                planes[end + 1] = y
+                planes[end + 2] = x * a.x + y * a.y
+                planes[end + 3] = Math.min(first, last)
+                planes[end + 4] = Math.max(first, last)
+                end += this.PLANE_LENGTH
             }
             bounds.minX = Math.min(bounds.minX, a.x)
             bounds.maxX = Math.max(bounds.maxX, a.x)
             bounds.minY = Math.min(bounds.minY, a.y)
             bounds.maxY = Math.max(bounds.maxY, a.y)
         }
-        return { planes, bounds }
+        return { planes: planes.subarray(0, end), bounds }
     }
 
     /**
@@ -133,19 +138,18 @@ export class PcbScene3dCopperOcclusionPlanes {
         const count = Math.max(32, pointCount)
         const { centerX, centerY, radius } = circle
         const halfEdge = radius * Math.tan(Math.PI / count)
-        const planes = []
+        const planes = new Float64Array(count * this.PLANE_LENGTH)
         for (let i = 0; i < count; i += 1) {
             const angle = (2 * Math.PI * i) / count
             const x = Math.cos(angle),
                 y = Math.sin(angle)
             const middle = y * centerX - x * centerY
-            planes.push({
-                x: -x,
-                y: -y,
-                offset: -x * centerX - y * centerY - radius,
-                from: middle - halfEdge,
-                to: middle + halfEdge
-            })
+            const plane = i * this.PLANE_LENGTH
+            planes[plane] = -x
+            planes[plane + 1] = -y
+            planes[plane + 2] = -x * centerX - y * centerY - radius
+            planes[plane + 3] = middle - halfEdge
+            planes[plane + 4] = middle + halfEdge
         }
         const extent = radius / Math.cos(Math.PI / count)
         return {
