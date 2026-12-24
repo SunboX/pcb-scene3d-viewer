@@ -38,6 +38,19 @@ export class PcbScene3dViewCompensation {
         const axisSources =
             group?.userData?.scene3dViewCompensationAxisSources || {}
         const sourceScale = group?.userData?.scene3dSourceFrameScale || {}
+        const geometries = group?.userData?.scene3dViewCompensationGeometries
+
+        if (geometries) {
+            group.geometry =
+                PcbScene3dViewCompensation.#resolveCompensationSign(
+                    viewScale,
+                    'y',
+                    axisSources?.y
+                ) < 0
+                    ? geometries.turned
+                    : geometries.upright
+            return
+        }
 
         group?.scale?.set?.(
             PcbScene3dViewCompensation.#resolveScaleMultiplier(sourceScale?.x) *

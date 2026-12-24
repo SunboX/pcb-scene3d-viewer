@@ -1,5 +1,6 @@
 import { PcbScene3dOutlineTextAlignment } from './PcbScene3dOutlineTextAlignment.mjs'
 import { PcbScene3dMaterialFinish } from './PcbScene3dMaterialFinish.mjs'
+import { PcbScene3dTextSheets } from './PcbScene3dTextSheets.mjs'
 
 const COVERED = '#ffffff'
 const UNCOVERED = '#000000'
@@ -94,7 +95,8 @@ export class PcbScene3dTrueTypeTextFactory {
     }
 
     /**
-     * Builds one group containing texture-backed text meshes.
+     * Builds one group containing texture-backed text meshes. Texts that can
+     * share a picture share a mesh as well.
      * @param {any} THREE
      * @param {object[]} texts
      * @param {number} z
@@ -105,81 +107,108 @@ export class PcbScene3dTrueTypeTextFactory {
     static buildGroup(THREE, texts, z, normalizeBoardPoint, options = {}) {
         const group = new THREE.Group()
         group.name = 'true-type-texts'
-        ;(Array.isArray(texts) ? texts : [])
-            .filter((text) =>
-                PcbScene3dTrueTypeTextFactory.isTrueTypeText(text)
-            )
-            .map((text) =>
-                PcbScene3dTrueTypeTextFactory.#buildTextMesh(
-                    THREE,
-                    text,
-                    z,
-                    normalizeBoardPoint,
-                    options
-                )
-            )
-            .filter(Boolean)
-            .forEach((mesh) => group.add(mesh))
-
-        return group
-    }
-
-    /**
-     * Builds one texture-backed text mesh.
-     * @param {any} THREE
-     * @param {object} text
-     * @param {number} z
-     * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
-     * @param {{ materialColor?: number, mirrorY?: boolean, materialProperties?: object }} options
-     * @returns {any | null}
-     */
-    static #buildTextMesh(THREE, text, z, normalizeBoardPoint, options) {
+        const written = (Array.isArray(texts) ? texts : []).filter((text) =>
+            PcbScene3dTrueTypeTextFactory.isTrueTypeText(text)
+        )
+        const context = written.length
+            ? PcbScene3dTrueTypeTextFactory.#createCanvas()?.getContext?.('2d')
+            : null
         if (
+            !context ||
             !THREE?.CanvasTexture ||
             !THREE?.Mesh ||
             (!THREE?.MeshStandardMaterial && !THREE?.MeshBasicMaterial) ||
             !THREE?.PlaneGeometry
         ) {
-            return null
+            return group
         }
 
-        const mirrorY = Boolean(options?.mirrorY)
-        const paint = PcbScene3dTrueTypeTextFactory.#resolveTextPaint(
-            text,
-            options
-        )
-        const textureInfo = PcbScene3dTrueTypeTextFactory.#buildTextureInfo(
-            THREE,
-            text,
-            paint.knockout
-        )
-
-        if (!textureInfo) {
-            return null
-        }
-
-        const geometry = PcbScene3dTrueTypeTextFactory.#buildPlaneGeometry(
-            THREE,
-            textureInfo.width,
-            textureInfo.height,
-            textureInfo.anchorX,
-            textureInfo.anchorY,
-            text
-        )
-        const mesh = new THREE.Mesh(
-            geometry,
-            PcbScene3dTrueTypeTextFactory.#buildMaterial(
+        const planes = written.map((text) =>
+            PcbScene3dTrueTypeTextFactory.#buildPlane(
                 THREE,
-                textureInfo,
-                paint.color,
-                options?.materialProperties
+                context,
+                text,
+                z,
+                normalizeBoardPoint,
+                Boolean(options?.mirrorY)
             )
         )
-        const position = PcbScene3dTrueTypeTextFactory.#normalizePoint(
-            normalizeBoardPoint,
-            Number(text?.x || 0),
-            Number(text?.y || 0),
-            mirrorY
+        for (const sheet of PcbScene3dTextSheets.layOut(planes)) {
+            group.add(
+                PcbScene3dTrueTypeTextFactory.#buildSheetMesh(
+                    THREE,
+                    sheet,
+                    options
+                )
+            )
+        }
+
+        return group
+    }
+
+    /**
+     * Builds the plane of one text, and what paints its picture.
+     * @param {any} THREE
+     * @param {CanvasRenderingContext2D} context Context that measures letters.
+     * @param {object} text
+     * @param {number} z
+     * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
+     * @param {boolean} mirrorY
+     * @returns {import('./PcbScene3dTextSheets.mjs').PcbScene3dTextPlane}
+     */
+    static #buildPlane(THREE, context, text, z, normalizeBoardPoint, mirrorY) {
+        const { layout, picture } = PcbScene3dTrueTypeTextFactory.#buildPicture(
+            context,
+            text
+        )
+
+        return {
+            geometry: PcbScene3dTrueTypeTextFactory.#buildPlaneGeometry(
+                THREE,
+                layout.width,
+                layout.height,
+                layout.anchorX,
+                layout.anchorY,
+                text
+            ),
+            position: {
+                ...PcbScene3dTrueTypeTextFactory.#normalizePoint(
+                    normalizeBoardPoint,
+                    Number(text?.x || 0),
+                    Number(text?.y || 0),
+                    mirrorY
+                ),
+                z
+            },
+            picture,
+            // The filled edge of an inverted text is the edge of its picture.
+            canShare: !text?.isInverted
+        }
+    }
+
+    /**
+     * Builds the mesh of all texts on a sheet.
+     * @param {any} THREE
+     * @param {import('./PcbScene3dTextSheets.mjs').PcbScene3dTextSheet} sheet
+     * @param {{ materialColor?: number, mirrorY?: boolean, materialProperties?: object }} options
+     * @returns {any}
+     */
+    static #buildSheetMesh(THREE, sheet, options) {
+        const mirrorY = Boolean(options?.mirrorY)
+        const [{ plane }] = sheet.places
+        const isShared = sheet.places.length > 1
+        const mesh = new THREE.Mesh(
+            isShared
+                ? PcbScene3dTextSheets.buildGeometry(THREE, sheet, 1)
+                : plane.geometry,
+            PcbScene3dTrueTypeTextFactory.#buildMaterial(
+                THREE,
+                PcbScene3dTrueTypeTextFactory.#buildTexture(THREE, sheet),
+                PcbScene3dTrueTypeTextFactory.#resolveMaterialColor(
+                    options?.materialColor
+                ),
+                options?.materialProperties
+            )
         )
 
         mesh.name = 'true-type-text'
@@ -195,7 +224,22 @@ export class PcbScene3dTrueTypeTextFactory {
                 y: 'board-mirror'
             }
         }
-        mesh.position.set(position.x, position.y, z)
+        if (!isShared) {
+            const { x, y, z } = plane.position
+            mesh.position.set(x, y, z)
+            return mesh
+        }
+        // Translucent objects are drawn from back to front, judged by a single
+        // point. Texts all over the board have none, but they lie below
+        // everything that is mounted on it.
+        mesh.renderOrder = -0.5
+        if (!mirrorY) {
+            // Each text turns over at its own place, not all of them together.
+            mesh.userData.scene3dViewCompensationGeometries = {
+                upright: mesh.geometry,
+                turned: PcbScene3dTextSheets.buildGeometry(THREE, sheet, -1)
+            }
+        }
 
         return mesh
     }
@@ -243,20 +287,15 @@ export class PcbScene3dTrueTypeTextFactory {
     }
 
     /**
-     * Builds the coverage texture of one text and its board-space dimensions.
-     * @param {any} THREE
+     * Resolves the board-space dimensions of one text, and the coverage
+     * picture that belongs to it.
+     * @param {CanvasRenderingContext2D} context Context that measures letters.
      * @param {object} text
-     * @param {boolean} knockout Whether the letters are cut out of a rectangle.
-     * @returns {{ texture: any, width: number, height: number, baselineX: number, baselineY: number, anchorX: number, anchorY: number } | null}
+     * @returns {{ layout: { width: number, height: number, baselineX: number, baselineY: number, anchorX: number, anchorY: number }, picture: { width: number, height: number, paint: (canvas: HTMLCanvasElement, x: number, y: number) => void } }}
      */
-    static #buildTextureInfo(THREE, text, knockout) {
-        const canvas = PcbScene3dTrueTypeTextFactory.#createCanvas()
-        const context = canvas?.getContext?.('2d')
-
-        if (!canvas || !context) {
-            return null
-        }
-
+    static #buildPicture(context, text) {
+        const knockout = Boolean(text?.isInverted)
+        const scale = PcbScene3dTrueTypeTextFactory.#CANVAS_SCALE
         const lines = PcbScene3dTrueTypeTextFactory.#textLines(text)
         const fontSize = PcbScene3dTrueTypeTextFactory.#textHeight(text)
         const font = PcbScene3dTrueTypeTextFactory.#buildCanvasFont(
@@ -281,36 +320,43 @@ export class PcbScene3dTrueTypeTextFactory {
             knockout
         )
 
-        PcbScene3dTrueTypeTextFactory.#sizeCanvas(
-            canvas,
-            layout.width,
-            layout.height
-        )
-        PcbScene3dTrueTypeTextFactory.#drawText(
-            canvas,
-            text,
-            lines,
-            font,
-            knockout,
-            metrics,
-            layout.baselineX,
-            layout.baselineY,
-            layout.width,
-            layout.height
-        )
+        return {
+            layout,
+            picture: {
+                width: Math.ceil(layout.width * scale),
+                height: Math.ceil(layout.height * scale),
+                paint: (canvas, x, y) =>
+                    PcbScene3dTrueTypeTextFactory.#drawText(
+                        canvas,
+                        text,
+                        lines,
+                        font,
+                        knockout,
+                        metrics,
+                        layout,
+                        x,
+                        y
+                    )
+            }
+        }
+    }
 
-        const texture = new THREE.CanvasTexture(canvas)
+    /**
+     * Builds the coverage texture of a sheet.
+     * @param {any} THREE
+     * @param {import('./PcbScene3dTextSheets.mjs').PcbScene3dTextSheet} sheet
+     * @returns {any}
+     */
+    static #buildTexture(THREE, sheet) {
+        const texture = new THREE.CanvasTexture(
+            PcbScene3dTextSheets.paint(
+                sheet,
+                PcbScene3dTrueTypeTextFactory.#createCanvas()
+            )
+        )
         texture.needsUpdate = true
 
-        return {
-            texture,
-            width: layout.width,
-            height: layout.height,
-            baselineX: layout.baselineX,
-            baselineY: layout.baselineY,
-            anchorX: layout.anchorX,
-            anchorY: layout.anchorY
-        }
+        return texture
     }
 
     /**
@@ -808,20 +854,6 @@ export class PcbScene3dTrueTypeTextFactory {
     }
 
     /**
-     * Resizes one canvas for high-DPI text rasterization.
-     * @param {HTMLCanvasElement} canvas
-     * @param {number} width
-     * @param {number} height
-     * @returns {void}
-     */
-    static #sizeCanvas(canvas, width, height) {
-        const scale = PcbScene3dTrueTypeTextFactory.#CANVAS_SCALE
-
-        canvas.width = Math.ceil(width * scale)
-        canvas.height = Math.ceil(height * scale)
-    }
-
-    /**
      * Draws the coverage of one text: white where its color is, black elsewhere.
      * The picture has neither the color nor transparent pixels, because those
      * are black and would darken the edges when the graphics card averages.
@@ -831,10 +863,9 @@ export class PcbScene3dTrueTypeTextFactory {
      * @param {string} font
      * @param {boolean} knockout Whether the letters are cut out of a rectangle.
      * @param {{ width: number, lineWidths: number[], lineHeight: number }} metrics
-     * @param {number} baselineX
-     * @param {number} baselineY
-     * @param {number} width
-     * @param {number} height
+     * @param {{ width: number, height: number, baselineX: number, baselineY: number }} layout
+     * @param {number} x First column of the picture on the canvas.
+     * @param {number} y First row of the picture on the canvas.
      * @returns {void}
      */
     static #drawText(
@@ -844,15 +875,20 @@ export class PcbScene3dTrueTypeTextFactory {
         font,
         knockout,
         metrics,
-        baselineX,
-        baselineY,
-        width,
-        height
+        layout,
+        x,
+        y
     ) {
         const context = canvas.getContext('2d')
         const scale = PcbScene3dTrueTypeTextFactory.#CANVAS_SCALE
+        const { width, height, baselineX, baselineY } = layout
 
-        context.scale?.(scale, scale)
+        // Letters that reach beyond their picture must not touch the next one.
+        context.setTransform?.(scale, 0, 0, scale, x, y)
+        context.save?.()
+        context.beginPath?.()
+        context.rect?.(0, 0, width, height)
+        context.clip?.()
         context.fillStyle = knockout ? COVERED : UNCOVERED
         context.fillRect?.(0, 0, width, height)
         context.font = font
@@ -872,23 +908,24 @@ export class PcbScene3dTrueTypeTextFactory {
                 baselineY + metrics.lineHeight * index
             )
         })
+        context.restore?.()
     }
 
     /**
      * Builds a transparent glossy material for one coverage texture.
      * @param {any} THREE
-     * @param {{ texture: any }} textureInfo
+     * @param {any} texture
      * @param {number} color Color of the text.
      * @param {{ roughness?: number, metalness?: number }} [finish] Finish of a lit surface.
      * @returns {any}
      */
-    static #buildMaterial(THREE, textureInfo, color, finish) {
+    static #buildMaterial(THREE, texture, color, finish) {
         const isLit = Boolean(finish && THREE.MeshStandardMaterial)
         const Material =
             (!isLit && THREE.MeshBasicMaterial) || THREE.MeshStandardMaterial
         const materialOptions = {
             color,
-            alphaMap: textureInfo.texture,
+            alphaMap: texture,
             transparent: true,
             opacity: 0.96,
             alphaTest: 0.02,
@@ -941,20 +978,5 @@ export class PcbScene3dTrueTypeTextFactory {
             numericColor <= 0xffffff
             ? numericColor
             : PcbScene3dTrueTypeTextFactory.#DEFAULT_MATERIAL_COLOR
-    }
-
-    /**
-     * Resolves how one TrueType text primitive should be painted.
-     * @param {object} text
-     * @param {{ materialColor?: number }} options
-     * @returns {{ color: number, knockout: boolean }}
-     */
-    static #resolveTextPaint(text, options) {
-        return {
-            color: PcbScene3dTrueTypeTextFactory.#resolveMaterialColor(
-                options?.materialColor
-            ),
-            knockout: Boolean(text?.isInverted)
-        }
     }
 }

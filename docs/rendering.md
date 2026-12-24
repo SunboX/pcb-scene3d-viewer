@@ -24,6 +24,21 @@ most 256 instances that lie close together, so parts of a board beside the view 
   Placements of the same model share the joined geometry.
 - Everything that looks at single bodies of a model, such as the repair of its place, comes before.
 
+## Texts in outline fonts
+
+A text in an outline font is a flat plane that shows a picture of its letters. Boards can have
+hundreds of them, and the graphics card needs a texture for every picture and a draw call for it in
+every frame. `PcbScene3dTrueTypeTextFactory` therefore writes the texts of a group side by side onto
+sheets of at most 2048 by 2048 pixels, and one mesh shows all texts of a sheet.
+`PcbScene3dTextSheets` gives every text its place:
+
+- The lower left corners lie on a grid of 16 pixels. For views from far away the graphics card makes
+  smaller versions of a picture, counted from there. So letters look the same in them as in a
+  picture of their own. At least 8 pixels lie between two texts.
+- Texts on the top turn over when the view is mirrored, each at its own place. Their sheets have
+  a second geometry for that, and `PcbScene3dViewCompensation` takes the one that fits.
+- Inverted texts and texts that are larger than a sheet keep their own picture.
+
 ## Picking
 
 A click and every move of the pointer send a ray through the view. `PcbScene3dTriangleBlocks`
@@ -50,9 +65,10 @@ or the ends of a track can be equally far from it, too, but long straight edges 
 
 ## Order of loading
 
-The view shows the board first. A [worker](generated-geometry-workers.md) then builds the copper,
-while the silkscreen, the solder paste, and the models load on the main thread. The artwork pauses
-for the next frame whenever it has worked for 10 milliseconds, so the view stays usable.
+The first picture shows the board without its drills. A [worker](generated-geometry-workers.md)
+builds the exact board and then the copper, while the silkscreen, the solder paste, and the models
+load on the main thread. The artwork pauses for the next frame whenever it has worked for 10
+milliseconds, so the view stays usable.
 
 Copper joins the scene after the artwork, even if the worker is done before. Where surfaces have
 the same depth, Three.js shows the one whose material was created last.
