@@ -38,20 +38,11 @@ export class PcbScene3dSilkscreenCopperCutoutBuilder {
                 bottom: bottomHasSilkscreen
             }
         )
-        const drillCutouts = {
-            top: topHasSilkscreen
-                ? PcbScene3dSilkscreenCopperCutoutBuilder.#buildDrillCutouts(
-                      detail,
-                      'top'
-                  )
-                : [],
-            bottom: bottomHasSilkscreen
-                ? PcbScene3dSilkscreenCopperCutoutBuilder.#buildDrillCutouts(
-                      detail,
-                      'bottom'
-                  )
-                : []
-        }
+        const drillCutouts =
+            PcbScene3dSilkscreenCopperCutoutBuilder.#buildDrillCutouts(detail, {
+                top: topHasSilkscreen,
+                bottom: bottomHasSilkscreen
+            })
 
         return {
             ...silkscreen,
@@ -315,19 +306,37 @@ export class PcbScene3dSilkscreenCopperCutoutBuilder {
     }
 
     /**
-     * Builds physical drill cutouts for the vias that reach one board face.
-     * Through-hole pad drills continue to apply to both faces.
+     * Builds physical drill cutouts for the vias that reach each board face.
+     * Through-hole pad drills continue to apply to both faces. Faces with the
+     * same drills share their cutouts, so a message between threads contains
+     * them once.
      * @param {{ pads?: object[], vias?: object[] }} detail Scene detail.
-     * @param {'top' | 'bottom'} side Board face.
-     * @returns {{ x: number, y: number }[][]}
+     * @param {{ top: boolean, bottom: boolean }} sides Faces that contain renderable silkscreen.
+     * @returns {{ top: { x: number, y: number }[][], bottom: { x: number, y: number }[][] }}
      */
-    static #buildDrillCutouts(detail, side) {
-        return PcbScene3dCopperDrillCutoutBuilder.resolve({
-            ...detail,
-            vias: (Array.isArray(detail?.vias) ? detail.vias : []).filter(
-                (via) => PcbScene3dViaLayerSpan.reachesSide(via, side)
-            )
-        })
+    static #buildDrillCutouts(detail, sides) {
+        const all = Array.isArray(detail?.vias) ? detail.vias : []
+        const topVias = all.filter((via) =>
+            PcbScene3dViaLayerSpan.reachesSide(via, 'top')
+        )
+        const bottomVias = all.filter((via) =>
+            PcbScene3dViaLayerSpan.reachesSide(via, 'bottom')
+        )
+        const resolve = (vias) =>
+            PcbScene3dCopperDrillCutoutBuilder.resolve({ ...detail, vias })
+        const top = sides.top ? resolve(topVias) : []
+        const hasSameDrills =
+            topVias.length === bottomVias.length &&
+            topVias.every((via, index) => via === bottomVias[index])
+
+        return {
+            top,
+            bottom: !sides.bottom
+                ? []
+                : sides.top && hasSameDrills
+                  ? top
+                  : resolve(bottomVias)
+        }
     }
 
     /**

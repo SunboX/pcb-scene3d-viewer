@@ -146,6 +146,30 @@ test('blind vias preserve their layer span and clip only the reached board face'
     assert.ok(centroid(scene.detail.silkscreen.bottom.copperCutouts[0]).x > 0)
 })
 
+test('drills through the whole board share their cutouts on both faces', () => {
+    const { top, bottom } = PcbScene3dCircuitJsonAdapter.build([
+        board(),
+        filledSilkscreen('top'),
+        filledSilkscreen('bottom'),
+        ...[-3, 0, 3].map((x) => ({
+            type: 'pcb_via',
+            pcb_via_id: `via_${x}`,
+            x,
+            y: 0,
+            outer_diameter: 1,
+            hole_diameter: 0.5,
+            layers: ['top', 'bottom']
+        }))
+    ]).detail.silkscreen
+
+    assert.equal(top.drillCutouts.length, 3)
+    assert.equal(bottom.drillCutouts.length, 3)
+    // A copy of the scene for another thread contains shared cutouts once.
+    top.drillCutouts.forEach((cutout, index) =>
+        assert.equal(cutout, bottom.drillCutouts[index])
+    )
+})
+
 test('route vias accept canonical layers arrays as their authored span', () => {
     const scene = PcbScene3dCircuitJsonAdapter.build([
         board(),
