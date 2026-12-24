@@ -13,11 +13,14 @@ The test suite covers:
 - triangles of shapes with many holes, against the buffers of Three.js, and boards with
   thousands of drills within a time limit;
 - drills and pads cut out of artwork and copper: every sampled point is covered exactly
-  where it should be, and pieces of the silkscreen overlap;
+  where it should be, pieces of the silkscreen overlap, and lists of pieces that are used
+  again keep nothing of the time before;
+- texts in outline fonts on shared pictures: a free place for every text, texts that keep a
+  picture of their own, and their order below translucent parts;
 - instances and joined meshes: the same places, colors, and drawing order as before, for
   made-up groups of all kinds, and the same hits of rays;
-- order of the loading stages, the worker that builds the copper beside the artwork, and
-  what is sent to it;
+- order of the loading stages, the first picture of the board without its drills, the worker
+  that builds board and copper beside the artwork, and what is sent to it;
 - runtime camera, preset, resizing, selection, and visibility behavior;
 - external STEP/STP, WRL/VRML, STL, OBJ, GLTF/GLB, and 3MF live loading;
 - loading of the installed STEP importer as module and as worker, face colors of its

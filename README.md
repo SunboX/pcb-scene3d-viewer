@@ -51,6 +51,10 @@ Version 2.1.0 reports the progress of a 3D view in step with the time it takes, 
 single large model is being read, and shows every component as soon as its model is loaded.
 See the [2.1.0 release notes](docs/release-notes-v2.1.0.md).
 
+Version 2.1.1 shows a board while its drills and its copper are still being computed, cuts copper
+with less memory, and draws many texts in outline fonts from a few textures. See the
+[2.1.1 release notes](docs/release-notes-v2.1.1.md).
+
 Version 2.0.8 needs less memory for the 3D view of very large boards. See the
 [2.0.8 release notes](docs/release-notes-v2.0.8.md).
 
