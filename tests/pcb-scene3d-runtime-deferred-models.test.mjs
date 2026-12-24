@@ -4,6 +4,7 @@ import {
     FakeGroup,
     createDeferred,
     createRuntimeHarness,
+    createSceneDescription,
     getLastCreatedRenderer,
     waitForCondition
 } from './support/PcbScene3dRuntimeDeferredModelsHarness.mjs'
@@ -43,6 +44,9 @@ test('PcbScene3dRuntime starts model import before deferred board detail complet
     const events = []
     const progress = []
     const harness = createRuntimeHarness({
+        sceneDescription: createSceneDescription([
+            { designator: 'U1', externalModel: { name: 'module.step' } }
+        ]),
         onProgress: (row) => progress.push(row),
         loadSurface: async () => {
             events.push('surface-start')
@@ -96,11 +100,9 @@ test('PcbScene3dRuntime starts model import before deferred board detail complet
             progress.filter((row) => !row.background).map((row) => row.stage),
             ['board', 'artwork', 'copper', 'models']
         )
-        assert.deepEqual(progress.at(-1), {
-            stage: 'models',
-            completed: 0,
-            total: 1
-        })
+        const { overall, ...row } = progress.at(-1)
+        assert.deepEqual(row, { stage: 'models', completed: 0, total: 1 })
+        assert.ok(overall > 0 && overall < 1, String(overall))
 
         modelRelease.resolve()
         await waitForCondition(
@@ -111,11 +113,18 @@ test('PcbScene3dRuntime starts model import before deferred board detail complet
             () => progress.at(-1)?.stage === 'complete',
             'final frame'
         )
-        assert.deepEqual(progress.at(-2), {
-            stage: 'models',
-            completed: 1,
-            total: 1
-        })
+        const lastModel = progress.at(-2)
+        assert.deepEqual(
+            [lastModel.stage, lastModel.completed, lastModel.total],
+            ['models', 1, 1]
+        )
+        const shares = progress.map((entry) => entry.overall)
+        assert.deepEqual(
+            shares,
+            shares.toSorted((left, right) => left - right)
+        )
+        assert.equal(shares[0], 0)
+        assert.equal(shares.at(-1), 1)
     } finally {
         surfaceRelease.resolve()
         modelRelease.resolve()
@@ -558,6 +567,59 @@ test('PcbScene3dRuntime ignores model diagnostics that settle after disposal', a
             ),
             false
         )
+    } finally {
+        modelRelease.resolve()
+        harness.restore()
+    }
+})
+
+test('PcbScene3dRuntime draws loaded components once per frame while other models still load', async () => {
+    const modelRelease = createDeferred()
+    const frames = []
+    let isQueued = false
+    let addComponents = () => {}
+    const harness = createRuntimeHarness({
+        requestAnimationFrame: (callback) => {
+            if (isQueued) frames.push(callback)
+            else callback()
+            return 1
+        },
+        loadModels: async (options) => {
+            addComponents = (...designators) =>
+                designators.forEach((designator) => {
+                    const group = new FakeGroup()
+                    options.externalModelsGroup.add(group)
+                    options.onPlacementGroup(
+                        { designator, sourceType: 'component' },
+                        group
+                    )
+                })
+            await modelRelease.promise
+            return []
+        }
+    })
+
+    try {
+        await harness.runtime.whenReady()
+        await new Promise((resolve) => setImmediate(resolve))
+        const renderer = getLastCreatedRenderer()
+        const renderCount = renderer.renderCount
+        isQueued = true
+
+        addComponents('R1', 'R2', 'R3')
+        assert.equal(frames.length, 1)
+        assert.equal(renderer.renderCount, renderCount)
+        frames.shift()()
+        assert.equal(renderer.renderCount, renderCount + 1)
+
+        addComponents('U1')
+        frames.shift()()
+        assert.equal(renderer.renderCount, renderCount + 2)
+
+        addComponents('U2')
+        harness.runtime.dispose()
+        frames.shift()()
+        assert.equal(renderer.renderCount, renderCount + 2)
     } finally {
         modelRelease.resolve()
         harness.restore()

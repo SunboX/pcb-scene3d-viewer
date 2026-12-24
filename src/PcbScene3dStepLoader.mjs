@@ -43,8 +43,11 @@ export class PcbScene3dStepLoader {
     /** @type {boolean} */
     #isDisposed
 
+    /** @type {((share: number) => void) | null} */
+    #onProgress
+
     /**
-     * @param {{ importerLoader?: () => Promise<{ ReadStepFile?: (content: Uint8Array, params: Record<string, any> | null) => any }>, stepWorkerFactory?: (() => Worker) | null }} [options]
+     * @param {{ onProgress?: ((share: number) => void) | null, importerLoader?: () => Promise<{ ReadStepFile?: (content: Uint8Array, params: Record<string, any> | null) => any }>, stepWorkerFactory?: (() => Worker) | null }} [options]
      */
     constructor(options = {}) {
         this.#importerLoader =
@@ -61,6 +64,7 @@ export class PcbScene3dStepLoader {
         this.#boundWorkerMessage = (event) => this.#handleWorkerMessage(event)
         this.#boundWorkerError = (event) => this.#handleWorkerError(event)
         this.#isDisposed = false
+        this.#onProgress = options.onProgress || null
     }
 
     /**
@@ -204,7 +208,8 @@ export class PcbScene3dStepLoader {
                 {
                     format: 'step',
                     buffer: content,
-                    params: { ...IMPORT_PARAMETERS }
+                    params: { ...IMPORT_PARAMETERS },
+                    reportProgress: this.#onProgress !== null
                 },
                 [content.buffer]
             )
@@ -237,11 +242,17 @@ export class PcbScene3dStepLoader {
     }
 
     /**
-     * Routes the active worker response back to the pending import promise.
-     * @param {{ data?: { result?: any } }} event
+     * Routes the active worker response back to the pending import promise. The
+     * worker tells the finished share of a longer import before it answers.
+     * @param {{ data?: { result?: any, progress?: number } }} event
      * @returns {void}
      */
     #handleWorkerMessage(event) {
+        if (!event?.data?.result && event?.data?.progress >= 0) {
+            this.#onProgress?.(event.data.progress)
+            return
+        }
+
         const activeRequest = this.#activeWorkerRequest
         this.#activeWorkerRequest = null
         activeRequest?.resolve(event?.data?.result || {})

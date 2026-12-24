@@ -47,6 +47,10 @@ second quarter-turn when the imported assembly envelope proves that its depth
 and height axes are already exchanged. See the
 [1.3.3 release notes](docs/release-notes-v1.3.3.md).
 
+Version 2.1.0 reports the progress of a 3D view in step with the time it takes, also while a
+single large model is being read, and shows every component as soon as its model is loaded.
+See the [2.1.0 release notes](docs/release-notes-v2.1.0.md).
+
 Version 2.0.8 needs less memory for the 3D view of very large boards. See the
 [2.0.8 release notes](docs/release-notes-v2.0.8.md).
 

@@ -11,6 +11,7 @@ import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlaceme
 import { PcbScene3dModelAlignment } from './PcbScene3dModelAlignment.mjs'
 import { PcbScene3dModelBounds } from './PcbScene3dModelBounds.mjs'
 import { PcbScene3dModelIdentity } from './PcbScene3dModelIdentity.mjs'
+import { PcbScene3dModelLoadProgress } from './PcbScene3dModelLoadProgress.mjs'
 import { PcbScene3dModelPlacements } from './PcbScene3dModelPlacements.mjs'
 import { PcbScene3dModelContent } from './PcbScene3dModelContent.mjs'
 import { PcbScene3dMountRig } from './PcbScene3dMountRig.mjs'
@@ -23,7 +24,7 @@ import { PcbScene3dViewCompensation } from './PcbScene3dViewCompensation.mjs'
 export class PcbScene3dExternalModels {
     /**
      * Loads all available external models into the supplied group.
-     * @param {{ three: any, sceneDescription: any, externalModelsGroup: any, modelViewScale?: { x?: number, y?: number, z?: number }, isDisposed?: () => boolean, onProgress?: (completed: number, total: number) => void, onPlacementGroup?: (placement: any, placementGroup: any) => void, stepLoader?: PcbScene3dStepLoader, modelLoaderOptions?: object }} options
+     * @param {{ three: any, sceneDescription: any, externalModelsGroup: any, modelViewScale?: { x?: number, y?: number, z?: number }, isDisposed?: () => boolean, onProgress?: (completed: number, total: number, details: { share: number, model?: string }) => void, onPlacementGroup?: (placement: any, placementGroup: any) => void, stepLoader?: PcbScene3dStepLoader, modelLoaderOptions?: object }} options
      * @returns {Promise<string[]>}
      */
     static async loadIntoScene(options) {
@@ -42,12 +43,21 @@ export class PcbScene3dExternalModels {
 
         /** @type {Map<string, string[]>} */
         const failures = new Map()
+        const progress = new PcbScene3dModelLoadProgress(
+            placements,
+            options.onProgress,
+            modelLoaderOptions
+        )
         const ownsStepLoader = !options?.stepLoader
-        const stepLoader = options?.stepLoader || new PcbScene3dStepLoader()
+        const stepLoader =
+            options?.stepLoader ||
+            new PcbScene3dStepLoader({
+                onProgress: options.onProgress
+                    ? (share) => progress.read(share)
+                    : null
+            })
         const cachedModelGroups = new Map()
         let processedPlacements = 0
-        let completed = 0
-        options.onProgress?.(0, placements.length)
 
         try {
             for (const placement of placements) {
@@ -55,6 +65,7 @@ export class PcbScene3dExternalModels {
                     break
                 }
 
+                progress.begin(placement)
                 try {
                     const loadedGroup =
                         await PcbScene3dExternalModels.#loadPlacementGroup(
@@ -105,8 +116,7 @@ export class PcbScene3dExternalModels {
                         error
                     )
                 } finally {
-                    if (!options.isDisposed?.())
-                        options.onProgress?.(++completed, placements.length)
+                    if (!options.isDisposed?.()) progress.finish()
                 }
             }
         } finally {

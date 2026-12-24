@@ -22,8 +22,11 @@ class FakeStepWorker {
     /** @type {boolean} */
     #failNextMessage
 
+    /** @type {number[]} */
+    #progress
+
     /**
-     * @param {{ failNextPost?: boolean, failNextMessage?: boolean }} [options]
+     * @param {{ failNextPost?: boolean, failNextMessage?: boolean, progress?: number[] }} [options]
      */
     constructor(options = {}) {
         this.#listeners = new Map()
@@ -31,6 +34,7 @@ class FakeStepWorker {
         this.terminateCalls = 0
         this.#failNextPost = options.failNextPost === true
         this.#failNextMessage = options.failNextMessage === true
+        this.#progress = options.progress || []
     }
 
     /**
@@ -79,6 +83,12 @@ class FakeStepWorker {
                 return
             }
 
+            if (workerMessage.reportProgress) {
+                this.#progress.forEach((progress) =>
+                    this.#emit({ id: undefined, stage: 'mesh', progress })
+                )
+            }
+
             const byteLength = Number(workerMessage?.buffer?.byteLength || 0)
             this.#emitResult({
                 success: true,
@@ -113,8 +123,16 @@ class FakeStepWorker {
      * @returns {void}
      */
     #emitResult(result) {
+        this.#emit({ id: undefined, result })
+    }
+
+    /**
+     * @param {object} data
+     * @returns {void}
+     */
+    #emit(data) {
         ;[...(this.#listeners.get('message') || [])].forEach((listener) =>
-            listener({ data: { id: undefined, result } })
+            listener({ data })
         )
     }
 
@@ -701,6 +719,32 @@ test('PcbScene3dStepLoader reuses one STEP worker across distinct model loads', 
     assert.equal(secondLoad.meshPayloads.length, 1)
 
     loader.dispose?.()
+})
+
+test('PcbScene3dStepLoader passes on how much of a STEP file has been read', async () => {
+    const shares = []
+    const worker = new FakeStepWorker({ progress: [0, 0.4, 0.9] })
+    const loader = new PcbScene3dStepLoader({
+        stepWorkerFactory: () => worker,
+        onProgress: (share) => shares.push(share)
+    })
+    const { meshPayloads } = await loader.loadModel({
+        name: 'relay.step',
+        payloadText: 'ISO-10303-21;RELAY'
+    })
+
+    assert.deepEqual(shares, [0, 0.4, 0.9])
+    // The numbers are not mistaken for the answer.
+    assert.equal(meshPayloads.length, 1)
+    assert.equal(worker.postedMessages[0].reportProgress, true)
+})
+
+test('PcbScene3dStepLoader asks for no progress when nobody listens', async () => {
+    const worker = new FakeStepWorker({ progress: [0.5] })
+    const loader = new PcbScene3dStepLoader({ stepWorkerFactory: () => worker })
+    await loader.loadModel({ name: 'relay.step', payloadText: 'ISO-10303-21;' })
+
+    assert.equal(worker.postedMessages[0].reportProgress, false)
 })
 
 test('PcbScene3dStepLoader preserves caller bytes across worker failure and retry', async () => {

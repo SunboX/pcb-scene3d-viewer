@@ -87,7 +87,28 @@ offset controls in the inspector. Edits are kept in memory for the mounted
 controller only and are forwarded to the runtime through
 `setComponentAdjustment()`.
 
-The optional `onProgress(row)` callback reports actual processed records during scene preparation, generated geometry, surface artwork and model placement. Measured operations provide `stage`, `completed` and `total`. Models load beside everything else, and a worker builds the copper while the artwork loads. Rows of a stage that the view does not wait for yet carry `background: true`: they count for the whole progress, but do not name the current step. The terminal `complete` event follows deferred work.
+The optional `onProgress(row)` callback reports how far the view has loaded.
+
+- `overall` is the finished share of the loading time, from 0 to 1. It never
+  decreases, so a host can show it directly in a progress bar. The viewer
+  estimates the time of each part from the lines, pads and drills of the board
+  and from the size and format of its models. The number of records alone says
+  little: one large model can take longer than all other parts together.
+- `stage` names the operation. Measured operations add `completed` and `total`,
+  the records that are done and all of them.
+- `model` is the file name of the STEP model that is being read. Only the
+  `models` stage has it, and only while a model takes a while.
+- `background: true` marks an operation that the view does not wait for yet.
+  Models load beside everything else, and a worker builds the copper while the
+  artwork loads. Such a row counts for `overall`, but does not name the current
+  step.
+
+The picture keeps up with these rows: every component appears as soon as its
+model is loaded. The view draws at most once per frame for that.
+
+The first rows, `bodies` and `placements`, belong to the preparation of the
+scene. They have no `overall`, because the parts of the view are not known yet.
+The `complete` row is the last one.
 
 ## CircuitJSON Input
 

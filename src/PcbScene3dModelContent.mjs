@@ -7,6 +7,16 @@ const CONTENT_UNAVAILABLE_ERROR = 'ERR_MODEL_CONTENT_UNAVAILABLE'
  * Reads external-model payloads through one explicit local/network policy.
  */
 export class PcbScene3dModelContent {
+    // The first field with content counts.
+    static #PAYLOAD_KEYS = [
+        'payloadText',
+        'text',
+        'payloadBytes',
+        'bytes',
+        'data',
+        'file'
+    ]
+
     /**
      * Creates or reuses one bounded model fetch scope.
      * @param {object} [options] Model loading options.
@@ -104,17 +114,42 @@ export class PcbScene3dModelContent {
      * @returns {boolean}
      */
     static hasLocal(model) {
-        return [
-            'payloadText',
-            'text',
-            'payloadBytes',
-            'bytes',
-            'data',
-            'file'
-        ].some((key) => {
+        return PcbScene3dModelContent.#PAYLOAD_KEYS.some((key) => {
             const value = PcbScene3dModelContent.#data(model, key)
             return value !== null && value !== undefined
         })
+    }
+
+    /**
+     * Returns whether the content of a model is there or may be fetched.
+     * @param {unknown} model External model metadata.
+     * @param {object} [options] Model loading policy.
+     * @returns {boolean}
+     */
+    static isAvailable(model, options = {}) {
+        return (
+            PcbScene3dModelContent.hasLocal(model) ||
+            (PcbScene3dModelContent.#url(model) !== '' &&
+                PcbScene3dModelFetchPolicy.canFetch(options))
+        )
+    }
+
+    /**
+     * Returns the size of local payload content. Text counts one byte for each
+     * character.
+     * @param {unknown} model External model metadata.
+     * @returns {number} Bytes, or 0 when the content must be fetched.
+     */
+    static localSize(model) {
+        for (const key of PcbScene3dModelContent.#PAYLOAD_KEYS) {
+            const value = PcbScene3dModelContent.#data(model, key)
+            const size =
+                typeof value === 'string'
+                    ? value.length
+                    : Number(value?.byteLength ?? value?.size)
+            if (size > 0) return size
+        }
+        return 0
     }
 
     /**
@@ -180,11 +215,7 @@ export class PcbScene3dModelContent {
      * @returns {Promise<Uint8Array>}
      */
     static async #fetchBytes(model, options, label) {
-        const url = String(
-            PcbScene3dModelContent.#data(model, 'resolvedUrl') ||
-                PcbScene3dModelContent.#data(model, 'sourceUrl') ||
-                ''
-        ).trim()
+        const url = PcbScene3dModelContent.#url(model)
         if (!url || !PcbScene3dModelFetchPolicy.canFetch(options)) {
             throw PcbScene3dModelContent.unavailableError(label)
         }
@@ -208,6 +239,19 @@ export class PcbScene3dModelContent {
             if (cache?.get(cacheKey) === pending) cache.delete(cacheKey)
             throw error
         }
+    }
+
+    /**
+     * Returns the address of a model.
+     * @param {unknown} model External model metadata.
+     * @returns {string} Empty when the model has none.
+     */
+    static #url(model) {
+        return String(
+            PcbScene3dModelContent.#data(model, 'resolvedUrl') ||
+                PcbScene3dModelContent.#data(model, 'sourceUrl') ||
+                ''
+        ).trim()
     }
 
     /**

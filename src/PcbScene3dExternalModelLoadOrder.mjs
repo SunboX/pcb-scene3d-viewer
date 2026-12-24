@@ -1,3 +1,6 @@
+import { PcbScene3dModelContent } from './PcbScene3dModelContent.mjs'
+import { PcbScene3dModelLoadCost } from './PcbScene3dModelLoadCost.mjs'
+
 /**
  * Orders external 3D model placements so visible progress starts quickly.
  */
@@ -31,24 +34,16 @@ export class PcbScene3dExternalModelLoadOrder {
     }
 
     /**
-     * Resolves one placement's import-cost estimate.
-     * @param {{ externalModel?: { payloadText?: string, file?: { size?: number } } }} placement External model placement.
+     * Resolves one placement's import-cost estimate. Models whose size is not
+     * known yet come last.
+     * @param {{ externalModel?: object }} placement External model placement.
      * @returns {number}
      */
     static #resolveWeight(placement) {
-        const model = placement?.externalModel || {}
-        const payloadLength =
-            typeof model.payloadText === 'string' ? model.payloadText.length : 0
-        const fileSize = Number(model.file?.size || 0)
+        const model = placement?.externalModel
 
-        if (payloadLength > 0) {
-            return payloadLength
-        }
-
-        if (Number.isFinite(fileSize) && fileSize > 0) {
-            return fileSize
-        }
-
-        return Number.POSITIVE_INFINITY
+        return PcbScene3dModelContent.localSize(model) > 0
+            ? PcbScene3dModelLoadCost.ofModel(model)
+            : Number.POSITIVE_INFINITY
     }
 }

@@ -1,5 +1,4 @@
 import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
-import { PcbScene3dWorkProgress } from './PcbScene3dWorkProgress.mjs'
 import { PcbScene3dCameraGlide } from './PcbScene3dCameraGlide.mjs'
 import { PcbScene3dCameraRig } from './PcbScene3dCameraRig.mjs'
 import { PcbScene3dCircuitJsonAdapter } from './PcbScene3dCircuitJsonAdapter.mjs'
@@ -83,7 +82,7 @@ export class PcbScene3dRuntime {
     /**
      * @param {HTMLElement} viewportNode
      * @param {any} sceneDescription Scene description or CircuitJSON model.
-     * @param {{ setDiagnostics?: (messages: string[]) => void, setSelection?: (selection: any | null) => void, loadRuntimeModules?: () => Promise<{ THREE: any, OrbitControls: any }>, translate?: ((key: string) => string) | null, onProgress?: (row: { stage: string, completed?: number, total?: number }) => void, modelLoaderOptions?: object, geometryWorkerOptions?: object }} [hooks]
+     * @param {{ setDiagnostics?: (messages: string[]) => void, setSelection?: (selection: any | null) => void, loadRuntimeModules?: () => Promise<{ THREE: any, OrbitControls: any }>, translate?: ((key: string) => string) | null, onProgress?: (row: { stage: string, completed?: number, total?: number, overall: number, model?: string, background?: boolean }) => void, modelLoaderOptions?: object, geometryWorkerOptions?: object }} [hooks]
      */
     constructor(viewportNode, sceneDescription, hooks = {}) {
         const renderModel =
@@ -127,7 +126,11 @@ export class PcbScene3dRuntime {
         this.#presetState = new PcbScene3dPresetState()
         this.#isDisposed = false
         this.#hasSettledReady = false
-        this.#progress = new PcbScene3dLoadProgress(hooks.onProgress)
+        this.#progress = new PcbScene3dLoadProgress(
+            hooks.onProgress,
+            renderModel,
+            hooks.modelLoaderOptions
+        )
         this.#renderScheduler = new PcbScene3dRenderScheduler(() => {
             if (!this.#isDisposed) {
                 this.#render()
@@ -312,9 +315,7 @@ export class PcbScene3dRuntime {
             return
         }
         try {
-            this.#progress.start('board', {
-                work: PcbScene3dWorkProgress.estimate(this.#sceneDescription)
-            })
+            this.#progress.start('board')
             const { THREE, OrbitControls } =
                 (await this.#hooks.loadRuntimeModules?.()) ||
                 (await PcbScene3dRuntimeModules.load())
@@ -677,9 +678,9 @@ export class PcbScene3dRuntime {
                 this.#sceneDescription
             ),
             isDisposed: () => this.#isDisposed,
-            onProgress: (completed, total) => {
+            onProgress: (completed, total, details) => {
                 if (!this.#isDisposed)
-                    this.#progress.countModels(completed, total)
+                    this.#progress.countModels(completed, total, details)
             },
             onPlacementGroup: (placement, placementGroup) => {
                 const componentKey = PcbScene3dComponentKey.of(placement)
@@ -717,6 +718,8 @@ export class PcbScene3dRuntime {
                     )
                 }
                 this.#applyToggleVisibility()
+                // Shows the component now, not only when all models are there.
+                this.#renderScheduler.schedule()
             }
         })
     }

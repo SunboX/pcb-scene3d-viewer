@@ -79,23 +79,27 @@ test('long work only waits for a frame after its share of the last one', async (
 
 test('rows of stages that nobody waits for are marked', () => {
     const rows = []
-    const progress = new PcbScene3dLoadProgress((row) => rows.push(row))
-    progress.start('artwork', { work: 7 })
+    const progress = new PcbScene3dLoadProgress(({ overall, ...row }) =>
+        rows.push(row)
+    )
+    progress.start('artwork')
     progress.observer('copper')({ stage: 'copper', completed: 1, total: 4 })
     progress.observer('artwork')({ stage: 'paste', completed: 2, total: 3 })
     progress.countModels(1, 5)
     progress.start('copper')
     progress.observer('copper')({ stage: 'copper', completed: 4, total: 4 })
     progress.waitForModels()
+    progress.countModels(1, 5, { share: 0.4, model: 'relay.step' })
     progress.countModels(2, 5)
     assert.deepEqual(rows, [
-        { stage: 'artwork', work: 7 },
+        { stage: 'artwork' },
         { stage: 'copper', completed: 1, total: 4, background: true },
         { stage: 'paste', completed: 2, total: 3 },
         { stage: 'models', completed: 1, total: 5, background: true },
         { stage: 'copper' },
         { stage: 'copper', completed: 4, total: 4 },
         { stage: 'models', completed: 1, total: 5 },
+        { stage: 'models', completed: 1, total: 5, model: 'relay.step' },
         { stage: 'models', completed: 2, total: 5 }
     ])
 })

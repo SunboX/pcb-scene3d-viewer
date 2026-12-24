@@ -579,10 +579,11 @@ function createFakeRuntimeModules() {
 }
 
 /**
- * Creates one empty scene description for runtime scheduling tests.
- * @returns {object}
+ * Creates a bare board with models.
+ * @param {object[]} [externalPlacements] Placements of component models.
+ * @returns {object} Normalized scene.
  */
-function createSceneDescription() {
+export function createSceneDescription(externalPlacements = []) {
     return {
         board: {
             widthMil: 1200,
@@ -600,7 +601,7 @@ function createSceneDescription() {
             pads: [],
             vias: []
         },
-        externalPlacements: []
+        externalPlacements
     }
 }
 

@@ -1,10 +1,14 @@
+import { PcbScene3dLoadEstimate } from './PcbScene3dLoadEstimate.mjs'
+
 /**
  * Reports how far a 3D view has loaded. One stage at a time is the one that
  * the view waits for. Rows of stages that run beside it are marked, so that
- * they count without replacing the current message.
+ * they count without replacing the current message. Every row carries the
+ * finished share of the whole view.
  */
 export class PcbScene3dLoadProgress {
     #report
+    #estimate
     #foreground = ''
     /** @type {object | null} */
     #modelRow = null
@@ -12,20 +16,25 @@ export class PcbScene3dLoadProgress {
     /**
      * Creates a reporter.
      * @param {((row: object) => void) | undefined} report Progress observer.
+     * @param {object | null} [sceneDescription] Normalized scene that loads.
+     * @param {object} [modelLoaderOptions] Model loading policy.
      */
-    constructor(report) {
+    constructor(report, sceneDescription = null, modelLoaderOptions = {}) {
         this.#report = report
+        this.#estimate =
+            report &&
+            new PcbScene3dLoadEstimate(sceneDescription, modelLoaderOptions)
     }
 
     /**
      * Starts the stage that the view waits for from now on.
      * @param {string} stage Stage.
-     * @param {object} [details] Further fields of its first row.
      * @returns {void}
      */
-    start(stage, details = {}) {
+    start(stage) {
         this.#foreground = stage
-        this.#report?.({ stage, ...details })
+        this.#estimate?.start(stage)
+        this.#send({ stage })
     }
 
     /**
@@ -34,17 +43,31 @@ export class PcbScene3dLoadProgress {
      * @returns {((row: object) => void) | undefined}
      */
     observer(stage) {
-        return this.#report && ((row) => this.#pass(stage, row))
+        return (
+            this.#report &&
+            ((row) => {
+                this.#estimate.countRecords(stage, row)
+                this.#pass(stage, row)
+            })
+        )
     }
 
     /**
      * Reports the number of loaded models.
      * @param {number} completed Loaded models.
      * @param {number} total All models.
+     * @param {{ share?: number, model?: string }} [details] Finished share of
+     * their loading time, and the file name of a model that is being read.
      * @returns {void}
      */
-    countModels(completed, total) {
-        this.#modelRow = { stage: 'models', completed, total }
+    countModels(completed, total, { share, model } = {}) {
+        this.#estimate?.countModels(share ?? completed / Math.max(1, total))
+        this.#modelRow = {
+            stage: 'models',
+            completed,
+            total,
+            ...(model && { model })
+        }
         this.#pass('models', this.#modelRow)
     }
 
@@ -54,7 +77,8 @@ export class PcbScene3dLoadProgress {
      */
     waitForModels() {
         this.#foreground = 'models'
-        if (this.#modelRow) this.#report?.(this.#modelRow)
+        this.#estimate?.start('models')
+        if (this.#modelRow) this.#send(this.#modelRow)
     }
 
     /**
@@ -64,8 +88,17 @@ export class PcbScene3dLoadProgress {
      * @returns {void}
      */
     #pass(stage, row) {
-        this.#report?.(
+        this.#send(
             stage === this.#foreground ? row : { ...row, background: true }
         )
+    }
+
+    /**
+     * Adds the finished share of the whole view to a row and reports it.
+     * @param {object} row Row.
+     * @returns {void}
+     */
+    #send(row) {
+        this.#report?.({ ...row, overall: this.#estimate.value })
     }
 }

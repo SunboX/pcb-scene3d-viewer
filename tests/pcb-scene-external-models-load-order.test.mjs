@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
+import { PcbScene3dExternalModelLoadOrder } from '../src/PcbScene3dExternalModelLoadOrder.mjs'
 import { PcbScene3dExternalModels } from '../src/PcbScene3dExternalModels.mjs'
 
 /**
@@ -73,6 +74,22 @@ test('PcbScene3dExternalModels loads small embedded STEP payloads before large p
     assert.deepEqual(diagnostics, [])
     assert.deepEqual(loadOrder, ['small-resistor.step', 'large-module.step'])
     assert.equal(externalModelsGroup.children.length, 2)
+})
+
+test('models of all formats load in the order of their estimated time', () => {
+    const models = [
+        { name: 'download.step', format: 'step' },
+        { name: 'chip.stp', format: 'stp', file: { size: 400000 } },
+        // Triangles only have to be copied.
+        { name: 'scan.stl', format: 'stl', bytes: new Uint8Array(2000000) },
+        { name: 'lamp.wrl', format: 'wrl', payloadText: '#VRML V2.0 utf8' }
+    ]
+    assert.deepEqual(
+        PcbScene3dExternalModelLoadOrder.sort(
+            models.map((externalModel) => ({ externalModel }))
+        ).map(({ externalModel }) => externalModel.name),
+        ['lamp.wrl', 'scan.stl', 'chip.stp', 'download.step']
+    )
 })
 
 test('model progress counts each settled placement including failed imports', async () => {

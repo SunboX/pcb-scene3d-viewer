@@ -184,12 +184,14 @@ test('a worker builds the copper while the artwork is still loading', async (t) 
         )
         assert.deepEqual(client.stages, ['board', 'copper'])
         client.reportCopper({ stage: 'copper', completed: 1, total: 2 })
-        assert.deepEqual(rows.at(-1), {
+        const { overall, ...row } = rows.at(-1)
+        assert.deepEqual(row, {
             stage: 'copper',
             completed: 1,
             total: 2,
             background: true
         })
+        assert.ok(overall > rows.at(-2).overall, String(overall))
         artwork.resolve()
         await waitForCondition(
             () => rows.at(-1).stage === 'copper' && !rows.at(-1).background,
