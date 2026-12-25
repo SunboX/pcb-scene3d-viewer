@@ -81,6 +81,10 @@ splits a triangle only along the edges of an opening that the triangle meets. Co
 there. The pieces of the silkscreen overlap by 0.025 mil, because the board would otherwise shine
 through the seams between them as single pixels.
 
+Areas of the silkscreen keep their own outline. Holes and pads that lie inside of it become holes of
+the shape. `PcbScene3dPrismCutter` cuts everything that crosses the outline or another hole out of
+the finished triangles, for pads of every shape.
+
 A board can take millions of such cuts. The pieces therefore live in `PcbScene3dPolygonList`, two
 buffers that all cutters fill again and again. An array for every piece would keep the garbage
 collector busy.

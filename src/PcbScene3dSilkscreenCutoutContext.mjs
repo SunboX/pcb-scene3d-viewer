@@ -1,6 +1,5 @@
 import { PcbScene3dAabbIndex } from './PcbScene3dAabbIndex.mjs'
 import { PcbScene3dBoardEdgeCutoutBuilder } from './PcbScene3dBoardEdgeCutoutBuilder.mjs'
-import { PcbScene3dDrillCutoutFilter } from './PcbScene3dDrillCutoutFilter.mjs'
 import { PcbScene3dOutlineBounds } from './PcbScene3dOutlineBounds.mjs'
 import { PcbScene3dPreparedPolygon } from './PcbScene3dPreparedPolygon.mjs'
 import { PcbScene3dPrismCutter } from './PcbScene3dPrismCutter.mjs'
@@ -74,9 +73,6 @@ export class PcbScene3dSilkscreenCutoutContext {
     /** @type {{ x: number, y: number }[][]} */
     #surfaceCutouts
 
-    /** @type {WeakMap<any[], object>} */
-    #preparedCutoutCache = new WeakMap()
-
     /** @type {PcbScene3dPrismCutter} */
     #cutter
 
@@ -90,7 +86,18 @@ export class PcbScene3dSilkscreenCutoutContext {
      */
     constructor(surfaceCutouts = []) {
         this.#surfaceCutouts = surfaceCutouts
-        this.#cutter = new PcbScene3dPrismCutter(surfaceCutouts, {
+        this.#cutter =
+            PcbScene3dSilkscreenCutoutContext.createCutter(surfaceCutouts)
+    }
+
+    /**
+     * Creates a cutter whose pieces overlap enough to hide the gaps between
+     * them.
+     * @param {{ x: number, y: number }[][]} cutouts Normalized cutouts.
+     * @returns {PcbScene3dPrismCutter}
+     */
+    static createCutter(cutouts) {
+        return new PcbScene3dPrismCutter(cutouts, {
             overlap: PcbScene3dSilkscreenCutoutContext.#PIECE_OVERLAP
         })
     }
@@ -131,18 +138,6 @@ export class PcbScene3dSilkscreenCutoutContext {
                 stable: true
             }
         )
-    }
-
-    /**
-     * Returns build-scoped caches for exact clipping consumers. Weak keys
-     * allow temporary fill-specific cutout lists to be released after use.
-     * @returns {{ preparedPolygonCache: Map, preparedCutoutCache: WeakMap }}
-     */
-    get geometryFilterOptions() {
-        return {
-            preparedPolygonCache: this.#preparedPolygonCache,
-            preparedCutoutCache: this.#preparedCutoutCache
-        }
     }
 
     /**
@@ -235,51 +230,6 @@ export class PcbScene3dSilkscreenCutoutContext {
     }
 
     /**
-     * Converts circular edge-crossing cutouts into one fill contour.
-     * @param {{ x: number, y: number }[]} contourPoints Fill contour.
-     * @param {{ x: number, y: number }[][]} cutouts Candidate cutouts.
-     * @returns {{ points: { x: number, y: number }[], appliedCutouts: { x: number, y: number }[][] }}
-     */
-    applyCircularEdgeCutouts(contourPoints, cutouts) {
-        let points = contourPoints
-        const appliedCutouts = []
-        const candidates = PcbScene3dDrillCutoutFilter.removeNestedCutouts(
-            (Array.isArray(cutouts) ? cutouts : []).filter(
-                (cutout) =>
-                    this.resolveCircle(cutout) &&
-                    !this.isHoleInsideContour(cutout, contourPoints)
-            ),
-            { preparedPolygonCache: this.#preparedPolygonCache }
-        )
-
-        for (const cutout of candidates) {
-            const circularCutout = this.resolveCircle(cutout)
-            if (!circularCutout || this.isHoleInsideContour(cutout, points)) {
-                continue
-            }
-
-            const nextPoints =
-                PcbScene3dBoardEdgeCutoutBuilder.applyCircularEdgeCutouts(
-                    points,
-                    [circularCutout]
-                )
-            if (
-                PcbScene3dSilkscreenCutoutContext.#samePointList(
-                    points,
-                    nextPoints
-                )
-            ) {
-                continue
-            }
-
-            points = nextPoints
-            appliedCutouts.push(cutout)
-        }
-
-        return { points, appliedCutouts }
-    }
-
-    /**
      * Returns true when a source is already a finite normalized polygon.
      * @param {unknown} cutout Candidate point collection.
      * @returns {cutout is { x: number, y: number }[]}
@@ -306,29 +256,5 @@ export class PcbScene3dSilkscreenCutoutContext {
         }
 
         return true
-    }
-
-    /**
-     * Returns true when two point lists share identical coordinates.
-     * @param {{ x: number, y: number }[]} first First point list.
-     * @param {{ x: number, y: number }[]} second Second point list.
-     * @returns {boolean}
-     */
-    static #samePointList(first, second) {
-        return (
-            Array.isArray(first) &&
-            Array.isArray(second) &&
-            first.length === second.length &&
-            first.every((point, index) => {
-                const otherPoint = second[index]
-
-                return (
-                    Math.abs(point.x - otherPoint.x) <=
-                        PcbScene3dSilkscreenCutoutContext.#GEOMETRY_EPSILON &&
-                    Math.abs(point.y - otherPoint.y) <=
-                        PcbScene3dSilkscreenCutoutContext.#GEOMETRY_EPSILON
-                )
-            })
-        )
     }
 }

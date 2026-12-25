@@ -121,7 +121,6 @@ test('PcbScene3dSilkscreenFactory keeps fallback circular cutouts round', () => 
     )
     const fillMesh = group.children[0].children[0]
 
-    assert.equal(fillMesh.geometry.type, 'ShapeGeometry')
     assert.equal(
         geometryContainsPointTriangle(fillMesh.geometry, {
             x: 12.258386744638546,
@@ -129,6 +128,23 @@ test('PcbScene3dSilkscreenFactory keeps fallback circular cutouts round', () => 
         }),
         false
     )
+    for (let degrees = 97; degrees < 264; degrees += 5) {
+        const angle = (degrees * Math.PI) / 180
+        const at = (radius) => ({
+            x: 16 + Math.cos(angle) * radius,
+            y: Math.sin(angle) * radius
+        })
+        assert.equal(
+            geometryContainsPointTriangle(fillMesh.geometry, at(4.9)),
+            false,
+            `open just inside of the edge at ${degrees} degrees`
+        )
+        assert.equal(
+            geometryContainsPointTriangle(fillMesh.geometry, at(5.1)),
+            true,
+            `printed just outside of the edge at ${degrees} degrees`
+        )
+    }
 })
 
 test('PcbScene3dSilkscreenFactory merges overlapping circular shape cutouts', () => {
