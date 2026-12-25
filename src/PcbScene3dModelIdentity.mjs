@@ -1,5 +1,7 @@
 /**
- * Resolves collision-safe identities for external model assets.
+ * Resolves the identities that tell the external models of one scene apart.
+ * Other boards use the same paths, streams, and ids for different models, so
+ * nothing that outlives a scene may be keyed by them.
  */
 export class PcbScene3dModelIdentity {
     /**

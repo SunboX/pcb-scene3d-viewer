@@ -1,4 +1,3 @@
-import { PcbScene3dModelIdentity } from './PcbScene3dModelIdentity.mjs'
 import { PcbScene3dModelFetchPolicy } from './PcbScene3dModelFetchPolicy.mjs'
 
 const CONTENT_UNAVAILABLE_ERROR = 'ERR_MODEL_CONTENT_UNAVAILABLE'
@@ -208,7 +207,8 @@ export class PcbScene3dModelContent {
     }
 
     /**
-     * Fetches and caches one model URL with rejection eviction.
+     * Fetches and caches one model URL with rejection eviction. The cache may
+     * outlive a board, so only the URL tells which model an entry holds.
      * @param {unknown} model External model metadata.
      * @param {object} options Model loading policy.
      * @param {string} label Human-readable format label.
@@ -222,8 +222,7 @@ export class PcbScene3dModelContent {
 
         const cache =
             options?.modelCache instanceof Map ? options.modelCache : null
-        const cacheKey = 'model:' + PcbScene3dModelIdentity.resolve(model)
-        const cached = cache?.get(cacheKey)
+        const cached = cache?.get(url)
         if (cached) return cached
 
         const pending = PcbScene3dModelContent.#fetchUncached(
@@ -232,11 +231,11 @@ export class PcbScene3dModelContent {
             label,
             String(PcbScene3dModelContent.#data(model, 'mainModelUrl') || url)
         )
-        cache?.set(cacheKey, pending)
+        cache?.set(url, pending)
         try {
             return await pending
         } catch (error) {
-            if (cache?.get(cacheKey) === pending) cache.delete(cacheKey)
+            if (cache?.get(url) === pending) cache.delete(url)
             throw error
         }
     }

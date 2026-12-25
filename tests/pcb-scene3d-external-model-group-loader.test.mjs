@@ -677,6 +677,49 @@ test('PcbScene3dExternalModelGroupLoader shares supplied URL caches across STEP,
     }
 })
 
+test('PcbScene3dExternalModelGroupLoader keeps downloads of several boards apart in one cache', async () => {
+    const modelCache = new Map()
+    const texts = []
+    const runtime = {
+        modelCache,
+        createModelLoader: () => ({
+            parse(text) {
+                texts.push(text)
+                return { type: 'wrl-group' }
+            }
+        }),
+        fetch: async (url) => ({
+            ok: true,
+            arrayBuffer: async () =>
+                new TextEncoder().encode('#VRML V2.0 utf8\n# ' + url).buffer
+        })
+    }
+    const urls = ['a', 'b', 'a'].map(
+        (board) => 'https://assets.invalid/' + board + '/models/body.wrl'
+    )
+
+    for (const resolvedUrl of urls) {
+        await PcbScene3dExternalModelGroupLoader.load(
+            THREE,
+            {
+                format: 'wrl',
+                name: 'body.wrl',
+                source: { projectRelativePath: 'models/body.wrl' },
+                resolvedUrl
+            },
+            null,
+            '',
+            runtime
+        )
+    }
+
+    assert.deepEqual(
+        texts.map((text) => text.split('# ')[1]),
+        urls
+    )
+    assert.deepEqual([...modelCache.keys()], urls.slice(0, 2))
+})
+
 test('PcbScene3dExternalModelGroupLoader evicts rejected STEP, WRL, and 3MF cache entries', async () => {
     for (const format of ['step', 'wrl', '3mf']) {
         const modelCache = new Map()

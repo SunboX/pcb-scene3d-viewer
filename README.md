@@ -55,6 +55,9 @@ Version 2.1.1 shows a board while its drills and its copper are still being comp
 with less memory, and draws many texts in outline fonts from a few textures. See the
 [2.1.1 release notes](docs/release-notes-v2.1.1.md).
 
+Version 2.1.2 keeps the models of several boards apart when one STEP loader or one `modelCache`
+serves them all. See the [2.1.2 release notes](docs/release-notes-v2.1.2.md).
+
 Version 2.0.8 needs less memory for the 3D view of very large boards. See the
 [2.0.8 release notes](docs/release-notes-v2.0.8.md).
 

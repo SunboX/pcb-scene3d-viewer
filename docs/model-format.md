@@ -220,10 +220,13 @@ resources, and 512 MiB aggregate across main models and sidecars. Configure
 `maxModelBytes`, `maxModelResources`, and `maxModelTotalBytes` to adjust those
 bounds.
 
-Model caches and ZIP deduplication use exact canonical project paths, retained
-source streams, or asset IDs before falling back to checksums and names. Two
-different directories may therefore contain the same basename without a cache
+Within one scene, model groups and ZIP deduplication use exact canonical project
+paths, retained source streams, or asset IDs before falling back to checksums and
+names. Two different directories may therefore contain the same basename without a
 collision, while repeated placements of one exact source reuse parsed geometry.
+Other boards use the same paths, streams, and IDs for different models. What may
+outlive a scene is therefore not keyed by them: a STEP loader reuses a model with the
+same content, whatever its name is, and `modelCache` a download from the same URL.
 Canonical/session asset aliases resolve exact case-sensitive paths first. A
 case-insensitive fallback is accepted only when unique, preventing collisions
 between files that differ only by case.

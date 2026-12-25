@@ -59,6 +59,8 @@ The test suite covers:
 - descriptor-safe asset alias and resolved-metadata handling.
 - lazy, context-cached canonical asset indexing and exact documentation samples.
 - path-exact model/cache/archive identities and same-basename collision cases.
+- several boards on one STEP loader or `modelCache`: models of one stream, path, id, or name stay
+  apart, equal contents are read once, and a broken model is named by its own part.
 - local-only companion attachment, WRL texture network blocking, explicit URL
   fetch/cache retries, and project-relative GLTF sidecars.
 - same-origin static authentication, explicit per-URL headers, and per-resource,

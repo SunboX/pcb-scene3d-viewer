@@ -1,4 +1,3 @@
-import { PcbScene3dModelIdentity } from './PcbScene3dModelIdentity.mjs'
 import { PcbScene3dModelContent } from './PcbScene3dModelContent.mjs'
 import { PcbScene3dStepImporterLoader } from './PcbScene3dStepImporterLoader.mjs'
 
@@ -22,8 +21,8 @@ export class PcbScene3dStepLoader {
     /** @type {(() => Worker) | null} */
     #stepWorkerFactory
 
-    /** @type {Map<string, Promise<{ meshPayloads: { name: string, color: number[] | null, positions: ArrayLike<number>, normals: ArrayLike<number>, indices: ArrayLike<number>, faceColors: { first: number, last: number, color: number[] | null }[] }[] }>>} */
-    #cache
+    /** @type {{ content: string | object, bytes: Uint8Array | null, isRecentered: boolean, result: Promise<{ meshPayloads: { name: string, color: number[] | null, positions: ArrayLike<number>, normals: ArrayLike<number>, indices: ArrayLike<number>, faceColors: { first: number, last: number, color: number[] | null }[] }[] }> }[]} */
+    #readings
 
     /** @type {Worker | null} */
     #stepWorker
@@ -57,7 +56,7 @@ export class PcbScene3dStepLoader {
             options.stepWorkerFactory === undefined
                 ? PcbScene3dStepLoader.#resolveDefaultStepWorkerFactory()
                 : options.stepWorkerFactory
-        this.#cache = new Map()
+        this.#readings = []
         this.#stepWorker = null
         this.#activeWorkerRequest = null
         this.#workerRequestChain = Promise.resolve()
@@ -68,7 +67,8 @@ export class PcbScene3dStepLoader {
     }
 
     /**
-     * Releases any persistent STEP worker owned by this loader.
+     * Releases any persistent STEP worker owned by this loader, and the models
+     * that it has read.
      * @returns {void}
      */
     dispose() {
@@ -77,6 +77,7 @@ export class PcbScene3dStepLoader {
         }
 
         this.#isDisposed = true
+        this.#readings = []
         this.#rejectActiveWorkerRequest(
             new Error('STEP importer worker terminated.')
         )
@@ -84,63 +85,21 @@ export class PcbScene3dStepLoader {
     }
 
     /**
-     * Loads one STEP model and normalizes it into triangle payloads.
-     * @param {{ origin?: string, name?: string, sourceStream?: string, relativePath?: string, payloadText?: string, text?: string, payloadBytes?: any, bytes?: any, data?: any, file?: Blob | File | Uint8Array | ArrayBuffer | null }} model
+     * Loads one STEP model and normalizes it into triangle payloads. Many parts
+     * share a model, so the loader reads every content only once. It does not
+     * go by the name, stream or path of a model, because other boards use the
+     * same ones for different models.
+     * @param {{ origin?: string, preserveSourceOrigin?: boolean, name?: string, sourceStream?: string, relativePath?: string, payloadText?: string, text?: string, payloadBytes?: any, bytes?: any, data?: any, file?: Blob | File | Uint8Array | ArrayBuffer | null }} model Model. Its content must not change as long as the loader is used.
      * @returns {Promise<{ meshPayloads: { name: string, color: number[] | null, positions: ArrayLike<number>, normals: ArrayLike<number>, indices: ArrayLike<number>, faceColors: { first: number, last: number, color: number[] | null }[] }[] }>}
      */
     async loadModel(model) {
-        const cacheKey = PcbScene3dStepLoader.#resolveCacheKey(model)
-        const cachedLoad = this.#cache.get(cacheKey)
-        if (cachedLoad) {
-            return await cachedLoad
-        }
-
-        const pendingLoad = this.#loadModelUncached(model)
-        this.#cache.set(cacheKey, pendingLoad)
-
         try {
-            return await pendingLoad
-        } catch (error) {
-            this.#cache.delete(cacheKey)
-            throw error
-        }
-    }
-
-    /**
-     * Loads one uncached STEP model.
-     * @param {{ origin?: string, name?: string, sourceStream?: string, relativePath?: string, payloadText?: string, text?: string, payloadBytes?: any, bytes?: any, data?: any, file?: Blob | File | Uint8Array | ArrayBuffer | null }} model
-     * @returns {Promise<{ meshPayloads: { name: string, color: number[] | null, positions: ArrayLike<number>, normals: ArrayLike<number>, indices: ArrayLike<number>, faceColors: { first: number, last: number, color: number[] | null }[] }[] }>}
-     */
-    async #loadModelUncached(model) {
-        const modelName = PcbScene3dStepLoader.#resolveModelName(model)
-
-        try {
-            const content = await PcbScene3dStepLoader.#readModelContent(model)
-            const result = await this.#readImporterResult(content)
-            if (result?.success === false && result.error) {
-                throw new Error(String(result.error))
-            }
-
-            const meshPayloads = Array.isArray(result?.meshes)
-                ? result.meshes
-                      .map((mesh) =>
-                          PcbScene3dStepLoader.#normalizeMeshPayload(mesh)
-                      )
-                      .filter(Boolean)
-                : []
-
-            if (!result?.success || !meshPayloads.length) {
-                throw new Error('Importer returned no mesh payloads.')
-            }
-
-            return {
-                meshPayloads: PcbScene3dStepLoader.#normalizeModelOrigin(
-                    meshPayloads,
-                    model
-                ).map((meshPayload) =>
-                    PcbScene3dStepLoader.#withDrawableBuffers(meshPayload)
-                )
-            }
+            const content = PcbScene3dStepLoader.#resolveContent(model)
+            if (!content) throw PcbScene3dModelContent.unavailableError('STEP')
+            return await this.#readOnce(
+                content,
+                PcbScene3dStepLoader.#shouldNormalizeModelOrigin(model)
+            )
         } catch (error) {
             // Keep missing-content failures typed so callers can still defer
             // them instead of reporting them as STEP import failures.
@@ -149,10 +108,83 @@ export class PcbScene3dStepLoader {
             }
             throw new Error(
                 'STEP import failed for ' +
-                    modelName +
+                    PcbScene3dStepLoader.#resolveModelName(model) +
                     ': ' +
                     String(error?.message || error || 'Unknown error.'),
                 { cause: error }
+            )
+        }
+    }
+
+    /**
+     * Returns the meshes of a content that was read before, or starts to read
+     * it. A failed attempt is forgotten, so the next request tries again.
+     * @param {string | object} content Text, bytes or file of a model.
+     * @param {boolean} isRecentered Whether a distant model moves to its origin.
+     * @returns {Promise<{ meshPayloads: object[] }>}
+     */
+    #readOnce(content, isRecentered) {
+        const bytes = PcbScene3dStepLoader.#byteView(content)
+        const readings = this.#readings.filter(
+            (reading) => reading.isRecentered === isRecentered
+        )
+        // The parts of a board bring the same text, bytes or file again. Only
+        // another copy of the board has bytes of its own that are equal.
+        const known =
+            readings.find((reading) => reading.content === content) ||
+            readings.find((reading) =>
+                PcbScene3dStepLoader.#hasSameBytes(reading.bytes, bytes)
+            )
+        if (known) {
+            Object.assign(known, { content, bytes })
+            return known.result
+        }
+
+        const reading = {
+            content,
+            bytes,
+            isRecentered,
+            result: this.#read(content, isRecentered)
+        }
+        this.#readings.push(reading)
+        reading.result.catch(() => {
+            this.#readings = this.#readings.filter((entry) => entry !== reading)
+        })
+        return reading.result
+    }
+
+    /**
+     * Reads the content of one STEP model.
+     * @param {string | object} content Text, bytes or file of a model.
+     * @param {boolean} isRecentered Whether a distant model moves to its origin.
+     * @returns {Promise<{ meshPayloads: { name: string, color: number[] | null, positions: Float32Array, normals: Float32Array, indices: Uint32Array, faceColors: { first: number, last: number, color: number[] | null }[] }[] }>}
+     */
+    async #read(content, isRecentered) {
+        const result = await this.#readImporterResult(
+            await PcbScene3dStepLoader.#contentBytes(content)
+        )
+        if (result?.success === false && result.error) {
+            throw new Error(String(result.error))
+        }
+
+        const meshPayloads = Array.isArray(result?.meshes)
+            ? result.meshes
+                  .map((mesh) =>
+                      PcbScene3dStepLoader.#normalizeMeshPayload(mesh)
+                  )
+                  .filter(Boolean)
+            : []
+
+        if (!result?.success || !meshPayloads.length) {
+            throw new Error('Importer returned no mesh payloads.')
+        }
+
+        return {
+            meshPayloads: (isRecentered
+                ? PcbScene3dStepLoader.#normalizeModelOrigin(meshPayloads)
+                : meshPayloads
+            ).map((meshPayload) =>
+                PcbScene3dStepLoader.#withDrawableBuffers(meshPayload)
             )
         }
     }
@@ -301,15 +333,6 @@ export class PcbScene3dStepLoader {
     }
 
     /**
-     * Resolves one model identity to a stable cache key.
-     * @param {{ origin?: string, name?: string, sourceStream?: string, relativePath?: string }} model
-     * @returns {string}
-     */
-    static #resolveCacheKey(model) {
-        return PcbScene3dModelIdentity.resolve(model)
-    }
-
-    /**
      * Resolves one human-readable model name.
      * @param {{ name?: string, relativePath?: string, sourceStream?: string }} model
      * @returns {string}
@@ -321,62 +344,66 @@ export class PcbScene3dStepLoader {
     }
 
     /**
-     * Reads one STEP model into bytes from embedded text, bytes, or a session file.
+     * Resolves the content of a STEP model: embedded text, bytes, or a session
+     * file.
      * @param {{ payloadText?: string, text?: string, payloadBytes?: any, bytes?: any, data?: any, file?: Blob | File | Uint8Array | ArrayBuffer | null }} model
-     * @returns {Promise<Uint8Array>}
+     * @returns {string | object | null} Content as the model holds it, or null without one.
      */
-    static async #readModelContent(model) {
-        const payloadText =
-            typeof model?.payloadText === 'string'
-                ? model.payloadText
-                : typeof model?.text === 'string'
-                  ? model.text
-                  : ''
-        if (payloadText) {
-            return new TextEncoder().encode(payloadText)
-        }
-
-        for (const value of [
-            model?.payloadBytes,
-            model?.bytes,
-            model?.data,
-            model?.file
-        ]) {
-            const bytes = await PcbScene3dStepLoader.#bytesFromValue(value)
-            if (bytes) {
-                return bytes
-            }
-        }
-
-        throw PcbScene3dModelContent.unavailableError('STEP')
+    static #resolveContent(model) {
+        const text = [model?.payloadText, model?.text].find(
+            (value) => typeof value === 'string'
+        )
+        return (
+            text ||
+            [model?.payloadBytes, model?.bytes, model?.data, model?.file].find(
+                (value) =>
+                    PcbScene3dStepLoader.#byteView(value) ||
+                    typeof value?.arrayBuffer === 'function'
+            ) ||
+            null
+        )
     }
 
     /**
-     * Converts one byte-like value into bytes.
-     * @param {any} value Candidate byte source.
-     * @returns {Promise<Uint8Array | null>}
+     * Copies the content of a model into bytes that a worker may take over.
+     * @param {string | object} content Text, bytes or file of a model.
+     * @returns {Promise<Uint8Array>}
      */
-    static async #bytesFromValue(value) {
-        if (!value) {
-            return null
+    static async #contentBytes(content) {
+        if (typeof content === 'string') {
+            return new TextEncoder().encode(content)
         }
-        if (value instanceof Uint8Array) {
-            return new Uint8Array(value)
+        return (
+            PcbScene3dStepLoader.#byteView(content) ||
+            new Uint8Array(await content.arrayBuffer())
+        ).slice()
+    }
+
+    /**
+     * Tells whether two models have the same bytes. A host may give the bytes
+     * of an earlier model away, which empties its view.
+     * @param {Uint8Array | null} left Bytes of a model, or null for a text or a file.
+     * @param {Uint8Array | null} right Bytes of another model, or null.
+     * @returns {boolean}
+     */
+    static #hasSameBytes(left, right) {
+        if (!left?.length || left.length !== right?.length) return false
+        for (let index = 0; index < left.length; index += 1) {
+            if (left[index] !== right[index]) return false
         }
-        if (value instanceof ArrayBuffer) {
-            return new Uint8Array(value.slice(0))
-        }
-        if (ArrayBuffer.isView(value) && !(value instanceof DataView)) {
-            return new Uint8Array(
-                value.buffer,
-                value.byteOffset,
-                value.byteLength
-            ).slice()
-        }
-        if (typeof value.arrayBuffer === 'function') {
-            return new Uint8Array(await value.arrayBuffer()).slice()
-        }
-        return null
+        return true
+    }
+
+    /**
+     * Views binary data as bytes.
+     * @param {any} value Candidate byte source.
+     * @returns {Uint8Array | null} Null for anything else, such as a file.
+     */
+    static #byteView(value) {
+        if (value instanceof ArrayBuffer) return new Uint8Array(value)
+        return PcbScene3dStepLoader.#isTypedNumberArray(value)
+            ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+            : null
     }
 
     /**
@@ -517,14 +544,9 @@ export class PcbScene3dStepLoader {
      * away from the local origin, which happens for some embedded Altium
      * models that retain absolute CAD world offsets.
      * @param {{ name: string, color: number[] | null, positions: ArrayLike<number>, normals: ArrayLike<number>, indices: ArrayLike<number>, faceColors: { first: number, last: number, color: number[] | null }[] }[]} meshPayloads
-     * @param {{ origin?: string }} model
      * @returns {{ name: string, color: number[] | null, positions: ArrayLike<number>, normals: ArrayLike<number>, indices: ArrayLike<number>, faceColors: { first: number, last: number, color: number[] | null }[] }[]}
      */
-    static #normalizeModelOrigin(meshPayloads, model) {
-        if (!PcbScene3dStepLoader.#shouldNormalizeModelOrigin(model)) {
-            return meshPayloads
-        }
-
+    static #normalizeModelOrigin(meshPayloads) {
         const bounds = PcbScene3dStepLoader.#measureModelBounds(meshPayloads)
         if (!bounds) {
             return meshPayloads
@@ -586,7 +608,7 @@ export class PcbScene3dStepLoader {
      * Checks whether imported STEP coordinates should be recentered.
      * Project-local KiCad models keep their authored origin because KiCad
      * applies model offsets and rotations against that raw model frame.
-     * @param {{ origin?: string }} model
+     * @param {{ origin?: string, preserveSourceOrigin?: boolean }} model
      * @returns {boolean}
      */
     static #shouldNormalizeModelOrigin(model) {

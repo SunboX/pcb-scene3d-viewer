@@ -503,7 +503,10 @@ timeout, and cache policy as the top-level model.
 
 Options:
 
-- `stepLoader`: custom STEP loader.
+- `stepLoader`: custom STEP loader. The default one reads every content once, so one
+  loader may serve several boards, also when their models share a name or path. The
+  content of a model must not change as long as its loader is used. `dispose()`
+  releases the worker and all models that were read.
 - `fetch`: host-provided fetch function for resolved model URLs.
 - `allowNetworkModelFetch`: use `globalThis.fetch` for `resolvedUrl` or
   `sourceUrl` models when no local payload is present.
@@ -511,7 +514,8 @@ Options:
 - `authHeadersForUrl(url, context)`: explicit per-URL headers. Static
   `authHeaders` are withheld when `context.sameOrigin` is false.
 - `fetchTimeoutMs`: abort timeout for network model requests.
-- `modelCache`: optional cache map keyed by resolved model URL.
+- `modelCache`: optional cache map keyed by resolved model URL. It may serve several
+  boards.
 - `maxModelBytes`: maximum bytes per fetched resource; defaults to 134217728.
 - `maxModelResources`: maximum fetched main/sidecar resources per scope;
   defaults to 256.
