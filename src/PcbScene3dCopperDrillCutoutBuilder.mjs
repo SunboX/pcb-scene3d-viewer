@@ -185,8 +185,7 @@ export class PcbScene3dCopperDrillCutoutBuilder {
             0,
             radius,
             Math.PI / 2,
-            (Math.PI * 3) / 2,
-            true
+            (Math.PI * 3) / 2
         )
 
         return points.map((point) =>
@@ -207,27 +206,14 @@ export class PcbScene3dCopperDrillCutoutBuilder {
      * @param {number} radius Arc radius.
      * @param {number} startAngle Start angle in radians.
      * @param {number} endAngle End angle in radians.
-     * @param {boolean} [skipFirst] Whether to skip the first sample.
      * @returns {void}
      */
-    static #appendArcPoints(
-        points,
-        cx,
-        cy,
-        radius,
-        startAngle,
-        endAngle,
-        skipFirst = false
-    ) {
+    static #appendArcPoints(points, cx, cy, radius, startAngle, endAngle) {
         for (
             let index = 0;
             index <= PcbScene3dCopperDrillCutoutBuilder.#SLOT_CAP_SEGMENTS;
             index += 1
         ) {
-            if (skipFirst && index === 0) {
-                continue
-            }
-
             const t =
                 index / PcbScene3dCopperDrillCutoutBuilder.#SLOT_CAP_SEGMENTS
             const angle = startAngle + (endAngle - startAngle) * t

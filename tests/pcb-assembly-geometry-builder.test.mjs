@@ -113,7 +113,8 @@ function createFallbackComponentScene() {
 }
 
 /**
- * Builds a centered rectangular board scene with one generated drill cutout.
+ * Builds a centered rectangular board scene with one drill, which also cuts the
+ * silkscreen.
  * @returns {object}
  */
 function createDrilledBoardScene() {
@@ -137,7 +138,7 @@ function createDrilledBoardScene() {
             fills: [],
             polygons: [],
             pads: [],
-            vias: [],
+            vias: [{ x: 100, y: 100, holeDiameter: 40 }],
             copperTexts: [],
             silkscreen: {
                 top: {
@@ -166,6 +167,7 @@ function createDrilledBoardScene() {
  */
 function createExplicitCutoutScene() {
     const scene = createDrilledBoardScene()
+    scene.detail.vias = []
     scene.detail.silkscreen.top.drillCutouts = []
     scene.detail.silkscreen.bottom.drillCutouts = []
     scene.board.cutouts = [
@@ -183,7 +185,6 @@ function createExplicitCutoutScene() {
  */
 function createPrimitiveDrillWithDenseCutoutScene() {
     const scene = createDrilledBoardScene()
-    scene.detail.vias = [{ x: 100, y: 100, holeDiameter: 40 }]
     scene.detail.silkscreen.top.drillCutouts = [circlePoints(100, 100, 20, 96)]
     scene.detail.silkscreen.bottom.drillCutouts = [
         circlePoints(100, 100, 20, 96)
@@ -849,6 +850,16 @@ test('PcbAssemblyGeometryBuilder prefers primitive drill loops over dense render
 
     assert.deepEqual(planarCentroidsInsideRadius(board, 19), [])
     assert.equal(board.vertices.length, 56)
+})
+
+test('PcbAssemblyGeometryBuilder keeps the board whole where silkscreen only makes room for a pad', async () => {
+    const scene = createDrilledBoardScene()
+    scene.detail.vias = []
+    scene.detail.pads = [{ x: 100, y: 100, sizeTopX: 40, sizeTopY: 40 }]
+    const { meshes } = await PcbAssemblyGeometryBuilder.build(scene)
+
+    assert.ok(findMesh(meshes, 'pad-top-1'))
+    assert.equal(findMesh(meshes, 'board').vertices.length, 8)
 })
 
 test('PcbAssemblyGeometryBuilder leaves drilled pad openings uncovered', async () => {

@@ -1,7 +1,9 @@
 import { PcbScene3dBoardMaterialPalette } from './PcbScene3dBoardMaterialPalette.mjs'
+import { PcbScene3dBoardShapeFactory } from './PcbScene3dBoardShapeFactory.mjs'
 import { PcbScene3dCopperDetailFilter } from './PcbScene3dCopperDetailFilter.mjs'
 import { PcbScene3dCopperDrillCutoutBuilder } from './PcbScene3dCopperDrillCutoutBuilder.mjs'
 import { PcbScene3dCopperFactory } from './PcbScene3dCopperFactory.mjs'
+import { PcbScene3dDrillPathFactory } from './PcbScene3dDrillPathFactory.mjs'
 import { PcbScene3dMaskCoveredCopperMaterial } from './PcbScene3dMaskCoveredCopperMaterial.mjs'
 import { PcbScene3dPadOutline } from './PcbScene3dPadOutline.mjs'
 import { PcbScene3dPadFactory } from './PcbScene3dPadFactory.mjs'
@@ -209,11 +211,42 @@ export class PcbScene3dCopperDetailGroupBuilder {
 
         return PcbScene3dViaFactory.buildGroup(
             THREE,
-            PcbScene3dCopperDetailFilter.resolveStandaloneVias(
-                sceneDescription
+            PcbScene3dCopperDetailGroupBuilder.#withoutOpenBarrels(
+                THREE,
+                PcbScene3dCopperDetailFilter.resolveStandaloneVias(
+                    sceneDescription
+                ),
+                sceneDescription,
+                normalizePoint
             ),
             sceneDescription?.board?.thicknessMil,
             normalizePoint
+        )
+    }
+
+    /**
+     * Leaves out the barrels of pads whose drill shares its opening with the
+     * board edge or with another hole. They would stand in the middle of it. The
+     * walls of the board are copper there.
+     * @param {any} THREE Three.js namespace.
+     * @param {any[]} vias Vias and barrels of pads.
+     * @param {object} sceneDescription Scene description.
+     * @param {(x: number, y: number) => { x: number, y: number }} normalizePoint
+     * @returns {any[]}
+     */
+    static #withoutOpenBarrels(THREE, vias, sceneDescription, normalizePoint) {
+        if (!vias.some(({ barrelOnly }) => barrelOnly)) return vias
+
+        const openDrillKeys = PcbScene3dBoardShapeFactory.openDrillKeys(
+            THREE,
+            sceneDescription?.board,
+            sceneDescription?.detail,
+            normalizePoint
+        )
+        return vias.filter(
+            (via) =>
+                !via.barrelOnly ||
+                !openDrillKeys.has(PcbScene3dDrillPathFactory.circleKey(via))
         )
     }
 

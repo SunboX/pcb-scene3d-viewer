@@ -12,6 +12,8 @@ The test suite covers:
   copper, and silkscreen;
 - triangles of shapes with many holes, against the buffers of Three.js, and boards with
   thousands of drills within a time limit;
+- holes that overlap each other or the edge of the board, among them milled curves and random
+  ways: board, solder mask, and export are open where the tool was, and nowhere else;
 - drills and pads cut out of artwork and copper: every sampled point is covered exactly
   where it should be, pieces of the silkscreen overlap, and lists of pieces that are used
   again keep nothing of the time before;

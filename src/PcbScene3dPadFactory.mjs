@@ -4,6 +4,7 @@ import { PcbScene3dDrillPathFactory } from './PcbScene3dDrillPathFactory.mjs'
 import { PcbScene3dBoardEdgeCutoutBuilder } from './PcbScene3dBoardEdgeCutoutBuilder.mjs'
 import { PcbScene3dCutoutGeometryFilter } from './PcbScene3dCutoutGeometryFilter.mjs'
 import { PcbScene3dGeometryFaceRefiner } from './PcbScene3dGeometryFaceRefiner.mjs'
+import { PcbScene3dHoleUnion } from './PcbScene3dHoleUnion.mjs'
 import { PcbScene3dPadSurfaceShape } from './PcbScene3dPadSurfaceShape.mjs'
 import { PcbScene3dPadSurfaceStack } from './PcbScene3dPadSurfaceStack.mjs'
 import { PcbScene3dPadOutline } from './PcbScene3dPadOutline.mjs'
@@ -290,11 +291,23 @@ export class PcbScene3dPadFactory {
         }
 
         let geometry
-        if (spec.kind === 'polygon') {
+        if (
+            spec.kind === 'polygon' ||
+            PcbScene3dPadFactory.#doDrillsOverlap(THREE, drillCutouts)
+        ) {
             geometry = PcbScene3dPadOutline.buildGeometry(
                 THREE,
                 PcbScene3dPadOutline.subtract(
-                    spec.regions,
+                    spec.regions || [
+                        [
+                            PcbScene3dBoardEdgeCutoutBuilder.resolveShapePoints(
+                                PcbScene3dPadFactory.#buildOuterShape(
+                                    THREE,
+                                    spec
+                                )
+                            ).map(({ x, y }) => [x, y])
+                        ]
+                    ],
                     drillCutouts.map((drillCutout) =>
                         PcbScene3dPadFactory.#resolveDrillCutoutPoints(
                             THREE,
@@ -363,6 +376,27 @@ export class PcbScene3dPadFactory {
 
         geometryCache.set(cacheKey, geometry)
         return geometry
+    }
+
+    /**
+     * Tells whether drills of a pad overlap each other. They cannot become
+     * separate holes of its shape then.
+     * @param {any} THREE
+     * @param {{ x: number, y: number, diameter: number, slotLength?: number | null, rotationDeg?: number | null }[]} drillCutouts
+     * @returns {boolean}
+     */
+    static #doDrillsOverlap(THREE, drillCutouts) {
+        if (drillCutouts.length < 2) return false
+
+        const holes = drillCutouts
+            .map((drillCutout) => ({
+                points: PcbScene3dPadFactory.#resolveDrillCutoutPoints(
+                    THREE,
+                    drillCutout
+                )
+            }))
+            .filter(({ points }) => points.length >= 3)
+        return PcbScene3dHoleUnion.groups(holes).length < holes.length
     }
 
     /**

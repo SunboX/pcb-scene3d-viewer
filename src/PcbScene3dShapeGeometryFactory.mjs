@@ -18,13 +18,107 @@ export class PcbScene3dShapeGeometryFactory {
     static #OVERLAP_TOLERANCE_SQUARED = 1e-10 * 1e-10
 
     /**
-     * Builds an extruded shape without bevels.
+     * Builds extruded shapes without bevels.
+     * @param {any} THREE Three.js namespace.
+     * @param {any} shapes Shape with holes, or a list of them.
+     * @param {{ depth: number, bevelEnabled: false, curveSegments: number }} options Options as for `ExtrudeGeometry`.
+     * @returns {any}
+     */
+    static extrude(THREE, shapes, options) {
+        return PcbScene3dShapeGeometryFactory.#join(
+            THREE,
+            [shapes]
+                .flat()
+                .map((shape) =>
+                    PcbScene3dShapeGeometryFactory.#extrudeShape(
+                        THREE,
+                        shape,
+                        options
+                    )
+                )
+        )
+    }
+
+    /**
+     * Builds flat shapes.
+     * @param {any} THREE Three.js namespace.
+     * @param {any} shapes Shape with holes, or a list of them.
+     * @param {number} [curveSegments] Number of segments per curve.
+     * @returns {any}
+     */
+    static flat(THREE, shapes, curveSegments = 12) {
+        return PcbScene3dShapeGeometryFactory.#join(
+            THREE,
+            [shapes]
+                .flat()
+                .map((shape) =>
+                    PcbScene3dShapeGeometryFactory.#flatShape(
+                        THREE,
+                        shape,
+                        curveSegments
+                    )
+                )
+        )
+    }
+
+    /**
+     * Joins the geometries of several shapes.
+     * @param {any} THREE Three.js namespace.
+     * @param {any[]} geometries Geometries of the same kind.
+     * @returns {any} A single geometry stays as it is.
+     */
+    static #join(THREE, geometries) {
+        const [first] = geometries
+        if (geometries.length === 1) return first
+
+        const geometry = new THREE.BufferGeometry()
+        geometry.type = first.type
+        geometry.parameters = {
+            ...first.parameters,
+            shapes: geometries.map(({ parameters }) => parameters.shapes)
+        }
+        for (const name of Object.keys(first.attributes)) {
+            geometry.setAttribute(
+                name,
+                new THREE.Float32BufferAttribute(
+                    geometries.flatMap(({ attributes }) => [
+                        ...attributes[name].array
+                    ]),
+                    first.attributes[name].itemSize
+                )
+            )
+        }
+
+        const indexes = []
+        let vertices = 0
+        let start = 0
+        for (const { attributes, groups, index } of geometries) {
+            const { count } = attributes.position
+            for (const position of index?.array || []) {
+                indexes.push(vertices + position)
+            }
+            for (const group of groups) {
+                geometry.addGroup(
+                    start + group.start,
+                    group.count,
+                    group.materialIndex
+                )
+            }
+            vertices += count
+            start += index ? index.count : count
+        }
+        if (first.index) geometry.setIndex(indexes)
+        return geometry
+    }
+
+    /**
+     * Builds one extruded shape.
      * @param {any} THREE Three.js namespace.
      * @param {any} shape Shape with holes.
      * @param {{ depth: number, bevelEnabled: false, curveSegments: number }} options Options as for `ExtrudeGeometry`.
      * @returns {any}
      */
-    static extrude(THREE, shape, options) {
+    static #extrudeShape(THREE, shape, options) {
         if (!PcbScene3dShapeGeometryFactory.#hasManyHoles(shape)) {
             return new THREE.ExtrudeGeometry(shape, options)
         }
@@ -77,13 +171,13 @@ export class PcbScene3dShapeGeometryFactory {
     }
 
     /**
-     * Builds a flat shape.
+     * Builds one flat shape.
      * @param {any} THREE Three.js namespace.
      * @param {any} shape Shape with holes.
-     * @param {number} [curveSegments] Number of segments per curve.
+     * @param {number} curveSegments Number of segments per curve.
      * @returns {any}
      */
-    static flat(THREE, shape, curveSegments = 12) {
+    static #flatShape(THREE, shape, curveSegments) {
         if (!PcbScene3dShapeGeometryFactory.#hasManyHoles(shape)) {
             return new THREE.ShapeGeometry(shape, curveSegments)
         }

@@ -1,4 +1,5 @@
 import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
+import { PcbScene3dBoardPieces } from './PcbScene3dBoardPieces.mjs'
 
 const MAX_HOLE_POINTS = 64
 const MIN_HOLE_POINTS = 8
@@ -14,7 +15,8 @@ const DRILL_QUALITY_POINTS = {
  */
 export class PcbAssemblyBoardSubstrateBuilder {
     /**
-     * Builds a board prism from an outer outline and available drill holes.
+     * Builds a board prism from an outer outline and available drill holes. Of
+     * a board that milled ways cut into pieces it is the largest one.
      * @param {string} name Mesh name.
      * @param {number[][]} outlinePoints Board outline points in mils.
      * @param {object} sceneDescription Prepared scene description.
@@ -23,46 +25,79 @@ export class PcbAssemblyBoardSubstrateBuilder {
      * @returns {object | null}
      */
     static build(name, outlinePoints, sceneDescription, thickness, color) {
-        const outer = PcbAssemblyMeshUtils.cleanLoop(outlinePoints)
-        if (outer.length < 3) {
-            return null
-        }
-
-        const holes = PcbAssemblyBoardSubstrateBuilder.#boardHoleLoops(
-            sceneDescription,
-            outer
-        )
-        return PcbAssemblyMeshUtils.prismWithHoles(
-            name,
-            outer,
-            holes,
-            0,
-            thickness,
-            color
+        return (
+            PcbAssemblyBoardSubstrateBuilder.buildPieces(
+                name,
+                outlinePoints,
+                sceneDescription,
+                thickness,
+                color
+            )[0] || null
         )
     }
 
     /**
-     * Resolves all usable board hole loops.
+     * Builds a prism for each piece that the holes leave of a board. Formats
+     * for solids expect a mesh of its own for each of them.
+     * @param {string} name Mesh name.
+     * @param {number[][]} outlinePoints Board outline points in mils.
      * @param {object} sceneDescription Prepared scene description.
-     * @param {number[][]} outer Board outline loop.
+     * @param {number} thickness Board thickness in mils.
+     * @param {number[]} color Board RGB color.
+     * @returns {object[]} Meshes, the largest one first.
+     */
+    static buildPieces(
+        name,
+        outlinePoints,
+        sceneDescription,
+        thickness,
+        color
+    ) {
+        const outer = PcbAssemblyMeshUtils.cleanLoop(outlinePoints)
+        if (outer.length < 3) {
+            return []
+        }
+
+        const [outline, ...holes] = [
+            outer,
+            ...PcbAssemblyBoardSubstrateBuilder.#boardHoleLoops(
+                sceneDescription
+            )
+        ].map((loop) => loop.map(([x, y]) => ({ x, y })))
+        return PcbScene3dBoardPieces.resolve(
+            outline,
+            holes.map((points) => ({ points }))
+        ).map((piece) => {
+            const [pieceOutline, ...pieceHoles] = [
+                piece.outline,
+                ...piece.holes.map(({ points }) => points)
+            ].map((ring) => ring.map(({ x, y }) => [x, y]))
+            return PcbAssemblyMeshUtils.prismWithHoles(
+                name,
+                pieceOutline,
+                pieceHoles,
+                0,
+                thickness,
+                color
+            )
+        })
+    }
+
+    /**
+     * Resolves all usable board hole loops. The cutouts of the silkscreen are
+     * none, because they also keep it away from pads.
+     * @param {object} sceneDescription Prepared scene description.
      * @returns {number[][][]}
      */
-    static #boardHoleLoops(sceneDescription, outer) {
-        const explicitLoops =
-            PcbAssemblyBoardSubstrateBuilder.#explicitCutoutLoops(
+    static #boardHoleLoops(sceneDescription) {
+        const rawLoops = [
+            ...PcbAssemblyBoardSubstrateBuilder.#explicitCutoutLoops(
+                sceneDescription
+            ),
+            ...PcbAssemblyBoardSubstrateBuilder.#primitiveHoleLoops(
                 sceneDescription
             )
-        const primitiveLoops =
-            PcbAssemblyBoardSubstrateBuilder.#primitiveHoleLoops(
-                sceneDescription
-            )
-        const fallbackLoops = primitiveLoops.length
-            ? primitiveLoops
-            : PcbAssemblyBoardSubstrateBuilder.#drillCutoutLoops(
-                  sceneDescription
-              )
-        const rawLoops = [...explicitLoops, ...fallbackLoops]
+        ]
         const seen = new Set()
         const holes = []
 
@@ -74,14 +109,6 @@ export class PcbAssemblyBoardSubstrateBuilder {
                 Math.abs(
                     PcbAssemblyBoardSubstrateBuilder.#signedArea(normalized)
                 ) <= GEOMETRY_EPSILON
-            ) {
-                continue
-            }
-
-            const center =
-                PcbAssemblyBoardSubstrateBuilder.#centroid(normalized)
-            if (
-                !PcbAssemblyBoardSubstrateBuilder.#pointInPolygon(center, outer)
             ) {
                 continue
             }
@@ -112,21 +139,7 @@ export class PcbAssemblyBoardSubstrateBuilder {
     }
 
     /**
-     * Reads existing drill cutout contours from scene silkscreen details.
-     * @param {object} sceneDescription Prepared scene description.
-     * @returns {Array<Array<object | number[]>>}
-     */
-    static #drillCutoutLoops(sceneDescription) {
-        const silkscreen = sceneDescription?.detail?.silkscreen || {}
-        return ['top', 'bottom'].flatMap((side) =>
-            Array.isArray(silkscreen?.[side]?.drillCutouts)
-                ? silkscreen[side].drillCutouts
-                : []
-        )
-    }
-
-    /**
-     * Builds fallback hole contours from pads and vias.
+     * Builds hole contours from pads and vias.
      * @param {object} sceneDescription Prepared scene description.
      * @returns {number[][][]}
      */
@@ -147,7 +160,7 @@ export class PcbAssemblyBoardSubstrateBuilder {
     }
 
     /**
-     * Builds a fallback pad drill loop.
+     * Builds a pad drill loop.
      * @param {object} pad Pad primitive.
      * @param {number} pointCount Circular drill point count.
      * @returns {number[][] | null}
@@ -239,7 +252,7 @@ export class PcbAssemblyBoardSubstrateBuilder {
     }
 
     /**
-     * Builds a fallback via drill loop.
+     * Builds a via drill loop.
      * @param {object} via Via primitive.
      * @param {number} pointCount Circular drill point count.
      * @returns {number[][] | null}
@@ -355,18 +368,6 @@ export class PcbAssemblyBoardSubstrateBuilder {
     }
 
     /**
-     * Computes a polygon centroid approximation.
-     * @param {number[][]} points Polygon points.
-     * @returns {number[]}
-     */
-    static #centroid(points) {
-        return [
-            points.reduce((sum, point) => sum + point[0], 0) / points.length,
-            points.reduce((sum, point) => sum + point[1], 0) / points.length
-        ]
-    }
-
-    /**
      * Computes signed polygon area.
      * @param {number[][]} points Polygon points.
      * @returns {number}
@@ -379,38 +380,6 @@ export class PcbAssemblyBoardSubstrateBuilder {
             area += current[0] * next[1] - next[0] * current[1]
         }
         return area / 2
-    }
-
-    /**
-     * Tests whether a point lies inside a polygon.
-     * @param {number[]} point Candidate point.
-     * @param {number[][]} polygon Polygon points.
-     * @returns {boolean}
-     */
-    static #pointInPolygon(point, polygon) {
-        let inside = false
-
-        for (
-            let index = 0, previous = polygon.length - 1;
-            index < polygon.length;
-            previous = index, index += 1
-        ) {
-            const currentPoint = polygon[index]
-            const previousPoint = polygon[previous]
-            const crosses =
-                currentPoint[1] > point[1] !== previousPoint[1] > point[1]
-            const xAtY =
-                ((previousPoint[0] - currentPoint[0]) *
-                    (point[1] - currentPoint[1])) /
-                    (previousPoint[1] - currentPoint[1]) +
-                currentPoint[0]
-
-            if (crosses && point[0] < xAtY) {
-                inside = !inside
-            }
-        }
-
-        return inside
     }
 
     /**

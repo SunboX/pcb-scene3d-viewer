@@ -164,32 +164,34 @@ export class PcbScene3dRuntimeBoardMeshes {
     }
 
     /**
-     * Builds a line outline around the board edge.
+     * Builds line outlines around the edges of all pieces of the board.
      * @param {any} THREE Three.js namespace.
      * @param {{ board?: any, detail?: any }} sceneDescription Scene metadata.
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeDetailPoint Detail coordinate normalizer.
      * @returns {any}
      */
     static buildBoardOutline(THREE, sceneDescription, normalizeDetailPoint) {
-        const contours = PcbScene3dRuntimeBoardMeshes.#boardContours(
+        const outlines = PcbScene3dRuntimeBoardMeshes.#boardContours(
             sceneDescription.board
-        )
-        if (contours.length === 1) {
-            return PcbScene3dRuntimeBoardMeshes.#buildBoardOutline(
+        ).flatMap((board) =>
+            PcbScene3dBoardShapeFactory.buildOutlineShapes(
                 THREE,
-                { ...sceneDescription, board: contours[0] },
+                board,
+                sceneDescription.detail,
                 normalizeDetailPoint
+            ).map((shape) =>
+                PcbScene3dRuntimeBoardMeshes.#buildOutlineLoop(
+                    THREE,
+                    shape,
+                    board
+                )
             )
-        }
+        )
+        if (outlines.length === 1) return outlines[0]
 
         const group = new THREE.Group()
         group.name = 'board-contour-outlines'
-        contours.forEach((board, index) => {
-            const outline = PcbScene3dRuntimeBoardMeshes.#buildBoardOutline(
-                THREE,
-                { ...sceneDescription, board },
-                normalizeDetailPoint
-            )
+        outlines.forEach((outline, index) => {
             outline.name = 'board-contour-outline-' + (index + 1)
             group.add(outline)
         })
@@ -197,22 +199,16 @@ export class PcbScene3dRuntimeBoardMeshes {
     }
 
     /**
-     * Builds one independently rendered board contour outline.
+     * Builds the line around one piece of the board.
      * @param {any} THREE Three.js namespace.
-     * @param {{ board?: any, detail?: any }} sceneDescription Scene metadata.
-     * @param {(x: number, y: number) => { x: number, y: number }} normalizeDetailPoint Detail coordinate normalizer.
+     * @param {any} shape Outline of the piece.
+     * @param {{ thicknessMil: number }} board Board metadata.
      * @returns {any}
      */
-    static #buildBoardOutline(THREE, sceneDescription, normalizeDetailPoint) {
-        const shape = PcbScene3dBoardShapeFactory.buildOutlineShape(
-            THREE,
-            sceneDescription.board,
-            sceneDescription.detail,
-            normalizeDetailPoint
-        )
+    static #buildOutlineLoop(THREE, shape, board) {
         const points = shape.getPoints(120)
         const positions = []
-        const topZ = sceneDescription.board.thicknessMil / 2 + 0.8
+        const topZ = board.thicknessMil / 2 + 0.8
 
         points.forEach((point) => {
             positions.push(point.x, point.y, topZ)

@@ -21,11 +21,7 @@ export class PcbScene3dPolygonOverlap {
 
         return validPolygons.filter((polygon, index) =>
             findNeighbors(index).some((otherIndex) =>
-                this.#polygonsOverlap(
-                    polygon,
-                    validPolygons[otherIndex],
-                    epsilon
-                )
+                this.overlap(polygon, validPolygons[otherIndex], epsilon)
             )
         )
     }
@@ -41,7 +37,7 @@ export class PcbScene3dPolygonOverlap {
     static createNeighborFinder(polygons, epsilon = this.#DEFAULT_EPSILON) {
         const entries = polygons.map((polygon, index) => ({
             index,
-            bounds: this.#polygonBounds(polygon)
+            bounds: this.bounds(polygon)
         }))
         const boundsIndex = new PcbScene3dAabbIndex(entries, {
             resolveBounds: ({ bounds }) => bounds
@@ -66,10 +62,10 @@ export class PcbScene3dPolygonOverlap {
      * are known to do so.
      * @param {{ x: number, y: number }[]} first
      * @param {{ x: number, y: number }[]} second
-     * @param {number} epsilon
+     * @param {number} [epsilon]
      * @returns {boolean}
      */
-    static #polygonsOverlap(first, second, epsilon) {
+    static overlap(first, second, epsilon = this.#DEFAULT_EPSILON) {
         return (
             first.some((point) =>
                 this.#isPointInsideOrOnPolygon(point, second, epsilon)
@@ -96,7 +92,7 @@ export class PcbScene3dPolygonOverlap {
      * @param {{ x: number, y: number }[]} polygon
      * @returns {{ minX: number, maxX: number, minY: number, maxY: number }}
      */
-    static #polygonBounds(polygon) {
+    static bounds(polygon) {
         return polygon.reduce(
             (bounds, point) => ({
                 minX: Math.min(bounds.minX, point.x),

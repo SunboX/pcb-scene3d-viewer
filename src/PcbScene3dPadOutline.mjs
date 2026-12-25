@@ -2,6 +2,7 @@ import earcut from 'earcut'
 import polygonClipping from 'polygon-clipping'
 import { CircuitJsonUnits } from 'circuitjson-toolkit'
 import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
+import { PcbScene3dHoleUnion } from './PcbScene3dHoleUnion.mjs'
 
 const MIN_REGION_AREA = 0.001
 const MIN_MITER = 0.25
@@ -123,7 +124,11 @@ export class PcbScene3dPadOutline {
                 polygonClipping.difference(regions, ...cutouts)
             )
         } catch {
-            return regions
+            const rest = PcbScene3dHoleUnion.combine('difference', [
+                regions,
+                ...cutouts.map((cutout) => [cutout])
+            ])
+            return rest ? PcbScene3dPadOutline.#cleaned(rest) : regions
         }
     }
 

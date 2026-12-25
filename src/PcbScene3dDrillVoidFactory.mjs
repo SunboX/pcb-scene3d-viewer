@@ -42,11 +42,13 @@ export class PcbScene3dDrillVoidFactory {
         const geometryCache = new Map()
         const depth = Math.max(Math.abs(Number(topZ) - Number(bottomZ)), 1)
         const centerZ = (Number(topZ || 0) + Number(bottomZ || 0)) / 2
-        const edgeDrillKeys = PcbScene3dDrillVoidFactory.#buildEdgeDrillKeySet(
+        // An interior would stand in the middle of an opening that a drill
+        // shares with the board edge or with another hole.
+        const openDrillKeys = PcbScene3dBoardShapeFactory.openDrillKeys(
             THREE,
+            options?.board,
             detail,
-            normalizeBoardPoint,
-            options
+            normalizeBoardPoint
         )
 
         const drills = PcbScene3dDrillPathFactory.resolveBoardDrillSpecs(detail)
@@ -56,9 +58,9 @@ export class PcbScene3dDrillVoidFactory {
             options.onProgress
         )) {
             if (
-                PcbScene3dDrillVoidFactory.#isNonCircularDrill(drillSpec) ||
-                edgeDrillKeys.has(
-                    PcbScene3dDrillVoidFactory.#drillKey(drillSpec)
+                !PcbScene3dDrillPathFactory.isCircular(drillSpec) ||
+                openDrillKeys.has(
+                    PcbScene3dDrillPathFactory.circleKey(drillSpec)
                 )
             ) {
                 continue
@@ -79,40 +81,6 @@ export class PcbScene3dDrillVoidFactory {
         }
 
         return group
-    }
-
-    /**
-     * Builds a lookup for circular drills already carved into the board edge.
-     * @param {any} THREE
-     * @param {{ pads?: any[], vias?: any[] }} detail
-     * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
-     * @param {{ board?: object }} options
-     * @returns {Set<string>}
-     */
-    static #buildEdgeDrillKeySet(THREE, detail, normalizeBoardPoint, options) {
-        return new Set(
-            PcbScene3dBoardShapeFactory.resolveCircularEdgeDrills(
-                THREE,
-                options?.board,
-                detail,
-                normalizeBoardPoint
-            ).map((drillSpec) =>
-                PcbScene3dDrillVoidFactory.#drillKey(drillSpec)
-            )
-        )
-    }
-
-    /**
-     * Builds a stable lookup key for one circular drill.
-     * @param {{ x?: number, y?: number, holeDiameter?: number, diameter?: number }} drill
-     * @returns {string}
-     */
-    static #drillKey(drill) {
-        return [
-            Number(drill?.x || 0).toFixed(4),
-            Number(drill?.y || 0).toFixed(4),
-            Number(drill?.holeDiameter || drill?.diameter || 0).toFixed(4)
-        ].join(':')
     }
 
     /**
@@ -153,19 +121,6 @@ export class PcbScene3dDrillVoidFactory {
         }
 
         return PcbScene3dDrillVoidFactory.#DEFAULT_INTERIOR_COLOR
-    }
-
-    /**
-     * Checks whether one drill needs its non-circular substrate wall directly.
-     * @param {{ diameter?: number, shape?: string, slotLength?: number | null }} drillSpec Drill spec.
-     * @returns {boolean}
-     */
-    static #isNonCircularDrill(drillSpec) {
-        return (
-            drillSpec?.shape === 'rect' ||
-            Number(drillSpec?.slotLength || 0) >
-                Number(drillSpec?.diameter || 0) + 0.001
-        )
     }
 
     /**

@@ -1,11 +1,11 @@
 import { PcbScene3dBoardMaterialPalette } from './PcbScene3dBoardMaterialPalette.mjs'
 import { PcbScene3dBoardCutoutPathFactory } from './PcbScene3dBoardCutoutPathFactory.mjs'
-import { PcbScene3dContourIndex } from './PcbScene3dContourIndex.mjs'
-import { PcbScene3dCutoutGeometryFilter } from './PcbScene3dCutoutGeometryFilter.mjs'
+import { PcbScene3dBoardPieces } from './PcbScene3dBoardPieces.mjs'
 import { PcbScene3dDrillPathFactory } from './PcbScene3dDrillPathFactory.mjs'
 import { PcbScene3dMaterialFinish } from './PcbScene3dMaterialFinish.mjs'
 import { PcbScene3dOutlineBuilder } from './PcbScene3dOutlineBuilder.mjs'
 import { PcbScene3dShapeGeometryFactory } from './PcbScene3dShapeGeometryFactory.mjs'
+import { PcbScene3dShapePathFactory } from './PcbScene3dShapePathFactory.mjs'
 
 /**
  * Builds separate solder-mask face sheets for board-assembly rendering.
@@ -16,8 +16,6 @@ export class PcbScene3dBoardSolderMaskFactory {
     static #DRILL_SAMPLE_POINTS = 72
     static #EDGE_CLEARANCE_MIL = 0
     static #FACE_Z_OFFSET_MIL = 0
-    static #EDGE_CLIP_MAX_DEPTH = 10
-    static #EDGE_CLIP_MAX_EDGE_LENGTH_MIL = 2
 
     /**
      * Builds top and bottom solder-mask face meshes for generated board bodies.
@@ -128,7 +126,7 @@ export class PcbScene3dBoardSolderMaskFactory {
     }
 
     /**
-     * Builds the solder-mask face geometry.
+     * Builds the solder-mask face geometry of all pieces of the board.
      * @param {any} THREE
      * @param {{ widthMil?: number, heightMil?: number, segments?: Array<Record<string, number | string>> }} board
      * @param {{ pads?: any[], vias?: any[] }} detail
@@ -136,73 +134,46 @@ export class PcbScene3dBoardSolderMaskFactory {
      * @returns {any}
      */
     static #buildMaskGeometry(THREE, board, detail, normalizeBoardPoint) {
-        const { shape, clippingHoles } =
-            PcbScene3dBoardSolderMaskFactory.#buildMaskShape(
+        const outerShape =
+            PcbScene3dBoardSolderMaskFactory.#buildInsetOuterShape(THREE, board)
+        const contourPoints =
+            PcbScene3dBoardSolderMaskFactory.#resolveShapePoints(outerShape)
+        const cutouts = [
+            ...PcbScene3dBoardCutoutPathFactory.resolve(
                 THREE,
                 board,
-                detail,
                 normalizeBoardPoint
-            )
-        const geometry = PcbScene3dShapeGeometryFactory.flat(
-            THREE,
-            shape,
-            PcbScene3dBoardSolderMaskFactory.#CURVE_SEGMENTS
-        )
-
-        return PcbScene3dCutoutGeometryFilter.filter(
-            THREE,
-            geometry,
-            clippingHoles,
-            {
-                maxDepth: PcbScene3dBoardSolderMaskFactory.#EDGE_CLIP_MAX_DEPTH,
-                maxEdgeLength:
-                    PcbScene3dBoardSolderMaskFactory
-                        .#EDGE_CLIP_MAX_EDGE_LENGTH_MIL
-            }
-        )
-    }
-
-    /**
-     * Builds the inset mask shape and drill cutouts requiring fallback clipping.
-     * @param {any} THREE
-     * @param {{ widthMil?: number, heightMil?: number, segments?: Array<Record<string, number | string>> }} board
-     * @param {{ pads?: any[], vias?: any[] }} detail
-     * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
-     * @returns {{ shape: any, clippingHoles: { x: number, y: number }[][] }}
-     */
-    static #buildMaskShape(THREE, board, detail, normalizeBoardPoint) {
-        const shape = PcbScene3dBoardSolderMaskFactory.#buildInsetOuterShape(
-            THREE,
-            board
-        )
-        const contourPoints =
-            PcbScene3dBoardSolderMaskFactory.#resolveShapePoints(shape)
-        const boardCutouts = PcbScene3dBoardCutoutPathFactory.resolve(
-            THREE,
-            board,
-            normalizeBoardPoint
-        )
-        const drillCutouts =
-            PcbScene3dBoardSolderMaskFactory.#resolveDrillCutouts(
+            ),
+            ...PcbScene3dBoardSolderMaskFactory.#resolveDrillCutouts(
                 THREE,
                 detail,
                 normalizeBoardPoint
             )
-        const { shapeHoles, clippingCutouts } =
-            PcbScene3dBoardSolderMaskFactory.#partitionCutouts(
-                [...boardCutouts, ...drillCutouts],
-                contourPoints
-            )
+        ]
+        const shapes = PcbScene3dBoardPieces.resolve(
+            contourPoints,
+            cutouts
+        ).map(({ outline, holes }) => {
+            const shape =
+                outline === contourPoints
+                    ? outerShape
+                    : PcbScene3dBoardSolderMaskFactory.#buildShapeFromPoints(
+                          THREE,
+                          outline
+                      )
+            for (const { path, points } of holes) {
+                shape.holes.push(
+                    path || PcbScene3dShapePathFactory.buildPath(THREE, points)
+                )
+            }
+            return shape
+        })
 
-        PcbScene3dBoardSolderMaskFactory.#appendShapeHoles(
+        return PcbScene3dShapeGeometryFactory.flat(
             THREE,
-            shape,
-            shapeHoles
+            shapes,
+            PcbScene3dBoardSolderMaskFactory.#CURVE_SEGMENTS
         )
-        return {
-            shape,
-            clippingHoles: clippingCutouts.map((cutout) => cutout.points)
-        }
     }
 
     /**
@@ -426,94 +397,6 @@ export class PcbScene3dBoardSolderMaskFactory {
             x: Number(point.x || 0),
             y: Number(point.y || 0)
         }))
-    }
-
-    /**
-     * Splits cutouts into safe shape holes and fallback clip polygons.
-     * @param {{ path: any, points: { x: number, y: number }[] }[]} cutouts
-     * @param {{ x: number, y: number }[]} contourPoints
-     * @returns {{ shapeHoles: { path: any, points: { x: number, y: number }[] }[], clippingCutouts: { path: any, points: { x: number, y: number }[] }[] }}
-     */
-    static #partitionCutouts(cutouts, contourPoints) {
-        const shapeHoles = []
-        const clippingCutouts = []
-
-        for (const cutout of Array.isArray(cutouts) ? cutouts : []) {
-            if (
-                PcbScene3dBoardSolderMaskFactory.#isHoleInsideContour(
-                    cutout.points,
-                    contourPoints
-                )
-            ) {
-                shapeHoles.push(cutout)
-                continue
-            }
-
-            clippingCutouts.push(cutout)
-        }
-
-        return { shapeHoles, clippingCutouts }
-    }
-
-    /**
-     * Appends normalized cutout paths to one shape fill.
-     * @param {any} THREE
-     * @param {{ holes: any[] }} shape
-     * @param {{ path: any, points: { x: number, y: number }[] }[]} holes
-     * @returns {void}
-     */
-    static #appendShapeHoles(THREE, shape, holes) {
-        for (const hole of Array.isArray(holes) ? holes : []) {
-            shape.holes.push(
-                hole.path ||
-                    PcbScene3dBoardSolderMaskFactory.#buildPathFromPoints(
-                        THREE,
-                        hole.points
-                    )
-            )
-        }
-    }
-
-    /**
-     * Builds one closed path from sampled points.
-     * @param {any} THREE
-     * @param {{ x: number, y: number }[]} points
-     * @returns {any}
-     */
-    static #buildPathFromPoints(THREE, points) {
-        const path = new THREE.Path()
-
-        if (!points.length) {
-            return path
-        }
-
-        path.moveTo(points[0].x, points[0].y)
-        for (let index = 1; index < points.length; index += 1) {
-            path.lineTo(points[index].x, points[index].y)
-        }
-
-        path.closePath()
-        return path
-    }
-
-    /**
-     * Returns true when a cutout can safely be added as a shape hole.
-     * @param {{ x: number, y: number }[]} hole
-     * @param {{ x: number, y: number }[]} contour
-     * @returns {boolean}
-     */
-    static #isHoleInsideContour(hole, contour) {
-        if (
-            !Array.isArray(hole) ||
-            !Array.isArray(contour) ||
-            hole.length < 3 ||
-            contour.length < 3
-        ) {
-            return false
-        }
-
-        const index = PcbScene3dContourIndex.of(contour)
-        return hole.every((point) => index.containsPoint(point.x, point.y))
     }
 
     /**

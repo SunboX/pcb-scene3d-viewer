@@ -338,6 +338,13 @@ copper size and pill width/height become `holeDiameter` and `holeSlotLength`.
 `holeOffsetX` and `holeOffsetY` lie in board axes and count for the board, the
 copper, the plated wall, and exported boards alike.
 
+The holes of a board are those of its pads and vias and `board.cutouts`. Cutouts of
+the silkscreen, such as `silkscreen.top.drillCutouts`, open nothing but the
+silkscreen. Holes and `board.cutouts` may overlap each other and reach over the edge
+of the board. A toolkit states a milled curve as a row of short slots, each of them a pad
+of its own. The viewer opens the exact area that they cover together. When they cut
+the board, all pieces stay in their place, also those inside of a closed way.
+
 Pads whose copper is neither a circle nor a rectangle carry `outlineRegions`: a
 list of regions, each a list of loops of `[x, y]` points in mils. The first loop
 of a region is its edge, the others are areas without copper. The points count
@@ -346,7 +353,8 @@ pad reaches; the copper sizes state the box around them.
 
 `board.contours` contains every independently extruded board or panel outline.
 The top-level board bounds center all detail, while runtime bodies, outlines,
-solder-mask faces, and exported substrate meshes iterate the contour list.
+solder-mask faces, and exported substrate meshes iterate the contour list. An export
+names a single body `board`, several ones `board-1`, `board-2`, and so on.
 
 Rounded SMT pads set `hasRoundedRect`, the side-specific
 `roundedRectShapeTop`/`roundedRectShapeBottom`, and

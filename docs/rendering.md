@@ -53,6 +53,12 @@ buffers itself. `PcbScene3dPolygonTriangulator` finds the connections between th
 outline with an index. Its triangles are those of Three.js, except where holes reach outside of
 the bounds of the outline.
 
+Triangles are only right if holes keep apart and stay inside of the outline. `PcbScene3dBoardPieces`
+therefore joins holes that overlap, such as the slots of a milled curve, and cuts the ones that
+reach the edge out of the outline. `PcbScene3dHoleUnion` does this on a grid of 1/1024 mil, because
+the round ends of many slots meet in points that are too close to each other for exact numbers.
+All other holes stay as they are.
+
 ## Drills in artwork and copper
 
 `PcbScene3dPrismCutter` takes drills, pads, and other openings out of tracks, texts, and fills. It

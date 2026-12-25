@@ -63,6 +63,35 @@ export class PcbScene3dDrillPathFactory {
     }
 
     /**
+     * Tells whether a drill is round.
+     * @param {{ diameter?: number, shape?: string, slotLength?: number | null }} drillSpec
+     * @returns {boolean}
+     */
+    static isCircular(drillSpec) {
+        const diameter = Number(drillSpec?.diameter || 0)
+        const slotLength = Number(drillSpec?.slotLength || 0)
+
+        return (
+            diameter > 0 &&
+            drillSpec?.shape !== 'rect' &&
+            slotLength <= diameter + 0.001
+        )
+    }
+
+    /**
+     * Builds a key that tells round drills apart.
+     * @param {{ x?: number, y?: number, holeDiameter?: number, diameter?: number }} drill Drill, or the pad or via that has it.
+     * @returns {string}
+     */
+    static circleKey(drill) {
+        return [
+            Number(drill?.x || 0).toFixed(4),
+            Number(drill?.y || 0).toFixed(4),
+            Number(drill?.holeDiameter || drill?.diameter || 0).toFixed(4)
+        ].join(':')
+    }
+
+    /**
      * Builds one local pad drill path centered on the pad origin.
      * @param {any} THREE
      * @param {{ holeDiameter?: number, holeWidth?: number, holeHeight?: number, holeShape?: number | null, holeSlotLength?: number | null, holeRotation?: number | null, rotation?: number | null }} pad
@@ -332,8 +361,7 @@ export class PcbScene3dDrillPathFactory {
             0,
             radius,
             Math.PI / 2,
-            (Math.PI * 3) / 2,
-            true
+            (Math.PI * 3) / 2
         )
 
         return sampledPoints.map((point) =>
@@ -354,27 +382,14 @@ export class PcbScene3dDrillPathFactory {
      * @param {number} radius
      * @param {number} startAngle
      * @param {number} endAngle
-     * @param {boolean} [skipFirst]
      * @returns {void}
      */
-    static #appendArcPoints(
-        points,
-        cx,
-        cy,
-        radius,
-        startAngle,
-        endAngle,
-        skipFirst = false
-    ) {
+    static #appendArcPoints(points, cx, cy, radius, startAngle, endAngle) {
         for (
             let index = 0;
             index <= PcbScene3dDrillPathFactory.#ARC_SEGMENTS;
             index += 1
         ) {
-            if (skipFirst && index === 0) {
-                continue
-            }
-
             const t = index / PcbScene3dDrillPathFactory.#ARC_SEGMENTS
             const angle = startAngle + (endAngle - startAngle) * t
             points.push({
