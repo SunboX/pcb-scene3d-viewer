@@ -315,6 +315,11 @@ at the size of their own, inverted ones as a rectangle with the letters cut out,
 their shapes are not available. `PcbAssemblyBoardArtwork.apply()` leaves the bodies of texts
 out on a side that gets a picture, since the picture shows them.
 
+Fills of the silkscreen state their outline in `points` and their openings in `holes`. In
+the view, an edge of 0.75 mil around every outline closes gaps between neighbors. A fill
+with `isStroke: true` is a piece of a line or an arc that the source has cut. It has no
+such edge, so it is as wide as its outline says.
+
 Tracks, arcs, fills, polygons, and copper texts state their layer as `layerId`, or as
 a name in `layer`, `layerName`, or `side`: 1 is the top, 32 the bottom. Copper on
 inner layers is drawn neither in the 3D view nor in exported boards, since the board

@@ -1,4 +1,3 @@
-import earcut from 'earcut'
 import { PcbAssemblyFillGeometryResolver } from './PcbAssemblyFillGeometryResolver.mjs'
 import { PcbScene3dCopperLayerFilter } from './PcbScene3dCopperLayerFilter.mjs'
 import { PcbScene3dCopperTextFactory } from './PcbScene3dCopperTextFactory.mjs'
@@ -8,6 +7,7 @@ import { PcbScene3dStrokeCutoutBuilder } from './PcbScene3dStrokeCutoutBuilder.m
 import { PcbScene3dViaLayerSpan } from './PcbScene3dViaLayerSpan.mjs'
 import { PcbScene3dPadOutline } from './PcbScene3dPadOutline.mjs'
 import { PcbScene3dPadCopperSide } from './PcbScene3dPadCopperSide.mjs'
+import { PcbScene3dPolygonTriangulator } from './PcbScene3dPolygonTriangulator.mjs'
 
 /**
  * Builds board-space surface keepouts used to clip silkscreen primitives.
@@ -262,7 +262,10 @@ export class PcbScene3dSilkscreenCopperCutoutBuilder {
             holeIndexes.push(vertexIndex)
             vertexIndex += hole.length
         }
-        const indexes = earcut(flatPoints, holeIndexes, 2)
+        const indexes = PcbScene3dPolygonTriangulator.triangulate(
+            flatPoints,
+            holeIndexes
+        )
         const triangles = []
         for (let index = 0; index < indexes.length; index += 3) {
             triangles.push(

@@ -1,9 +1,9 @@
-import earcut from 'earcut'
 import { PcbScene3dCopperFillAreaClipper } from './PcbScene3dCopperFillAreaClipper.mjs'
 import { PcbScene3dCopperFillCoverageContext } from './PcbScene3dCopperFillCoverageContext.mjs'
 import { PcbScene3dCopperFillLoopSetResolver } from './PcbScene3dCopperFillLoopSetResolver.mjs'
 import { PcbScene3dCopperFillPolygonBoolean } from './PcbScene3dCopperFillPolygonBoolean.mjs'
 import { PcbScene3dCopperOcclusionClipper } from './PcbScene3dCopperOcclusionClipper.mjs'
+import { PcbScene3dPolygonTriangulator } from './PcbScene3dPolygonTriangulator.mjs'
 import { PcbScene3dTriangleBuffer } from './PcbScene3dTriangleBuffer.mjs'
 
 /**
@@ -340,7 +340,10 @@ export class PcbScene3dCopperFillMeshBuilder {
         const holes = loops.holes || []
         const { points, flat, holeIndexes } =
             PcbScene3dCopperFillMeshBuilder.#flattenLoops(outer, holes)
-        const triangles = earcut(flat, holeIndexes, 2)
+        const triangles = PcbScene3dPolygonTriangulator.triangulate(
+            flat,
+            holeIndexes
+        )
         if (!triangles.length) {
             return
         }

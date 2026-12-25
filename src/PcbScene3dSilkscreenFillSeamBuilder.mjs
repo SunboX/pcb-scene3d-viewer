@@ -7,12 +7,13 @@ const SEAM_Z_OFFSET_MIL = 0.02
 
 /**
  * Builds tiny same-color edge covers for adjacent silkscreen fill polygons.
+ * Pieces of strokes get none, so they stay as wide as whole strokes.
  */
 export class PcbScene3dSilkscreenFillSeamBuilder {
     /**
      * Builds seam cover meshes for all filled silkscreen polygons.
      * @param {any} THREE
-     * @param {{ points?: { x: number, y: number }[], x1?: number, y1?: number, x2?: number, y2?: number }[]} fills
+     * @param {{ points?: { x: number, y: number }[], isStroke?: boolean, x1?: number, y1?: number, x2?: number, y2?: number }[]} fills
      * Fill records.
      * @param {number} z Fill plane Z.
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
@@ -39,6 +40,7 @@ export class PcbScene3dSilkscreenFillSeamBuilder {
         })
 
         for (const fill of Array.isArray(fills) ? fills : []) {
+            if (fill?.isStroke) continue
             const points =
                 PcbScene3dSilkscreenFillSeamBuilder.#normalizeFillPoints(
                     fill,

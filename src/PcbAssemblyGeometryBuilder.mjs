@@ -374,14 +374,15 @@ export class PcbAssemblyGeometryBuilder {
 
             const fills = PcbAssemblyGeometryBuilder.#array(silkscreen.fills)
             for (let index = 0; index < fills.length; index += 1) {
-                const mesh = PcbAssemblyMeshUtils.prism(
-                    'silkscreen-' + side + '-fill-' + (index + 1),
-                    PcbAssemblyGeometryBuilder.#points(fills[index]),
-                    z,
-                    SILKSCREEN_THICKNESS_MIL,
-                    SILKSCREEN_COLOR
+                meshes.push(
+                    ...PcbAssemblyGeometryBuilder.#fillMeshes(
+                        'silkscreen-' + side + '-fill-' + (index + 1),
+                        fills[index],
+                        z,
+                        SILKSCREEN_THICKNESS_MIL,
+                        SILKSCREEN_COLOR
+                    )
                 )
-                if (mesh) meshes.push(mesh)
                 await PcbAssemblyGeometryBuilder.#advanceItem(
                     progress,
                     'silkscreen-fills',

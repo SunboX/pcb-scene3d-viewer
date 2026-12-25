@@ -1,5 +1,5 @@
-import earcut from 'earcut'
 import { PcbScene3dModelBoardRotation } from './PcbScene3dModelBoardRotation.mjs'
+import { PcbScene3dPolygonTriangulator } from './PcbScene3dPolygonTriangulator.mjs'
 
 const FULL_CIRCLE_DEGREES = 360
 
@@ -189,7 +189,10 @@ export class PcbAssemblyMeshUtils {
             }
         }
 
-        const triangles = earcut(flat, holeIndexes, 2)
+        const triangles = PcbScene3dPolygonTriangulator.triangulate(
+            flat,
+            holeIndexes
+        )
         if (!triangles.length) {
             return PcbAssemblyMeshUtils.prism(name, outer, z, thickness, color)
         }

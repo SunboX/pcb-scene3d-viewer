@@ -323,12 +323,15 @@ export class PcbScene3dCopperDetailGroupBuilder {
     }
 
     /**
-     * Resolves fill contours on one silkscreen side.
+     * Resolves fill contours on one silkscreen side. Areas with holes hide
+     * nothing, because the copper shows through their holes. Pieces of strokes
+     * hide as little as whole strokes do.
      * @param {{ fills?: any[] } | undefined} side Side-specific silkscreen detail.
      * @returns {{ x: number, y: number }[][]}
      */
     static #resolveSideFillOcclusions(side) {
         return (Array.isArray(side?.fills) ? side.fills : [])
+            .filter((fill) => !fill?.holes?.length && !fill?.isStroke)
             .map((fill) =>
                 Array.isArray(fill?.points) && fill.points.length >= 3
                     ? fill.points

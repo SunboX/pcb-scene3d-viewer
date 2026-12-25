@@ -17,6 +17,8 @@ The test suite covers:
 - drills and pads cut out of artwork and copper: every sampled point is covered exactly
   where it should be, pieces of the silkscreen overlap, and lists of pieces that are used
   again keep nothing of the time before;
+- holes of silkscreen areas in the export and over copper, and the width of cut lines beside
+  whole ones;
 - texts in outline fonts on shared pictures: a free place for every text, texts that keep a
   picture of their own, and their order below translucent parts;
 - instances and joined meshes: the same places, colors, and drawing order as before, for
