@@ -31,6 +31,19 @@ export class PcbScene3dCopperDrillCutoutBuilder {
     }
 
     /**
+     * Resolves the cutout of one drill in board coordinates.
+     * @param {{ x: number, y: number, diameter: number, slotLength?: number | null, rotationDeg?: number | null }} drillSpec Drill spec.
+     * @returns {{ x: number, y: number }[]}
+     */
+    static cutout(drillSpec) {
+        return PcbScene3dCopperDrillCutoutBuilder.#resolveCutoutPoints(
+            drillSpec,
+            (x, y) => ({ x, y }),
+            false
+        )
+    }
+
+    /**
      * Resolves cutouts from explicit options or fallback drill detail.
      * @param {{ drillCutouts?: any[], drillDetail?: object } | undefined} options
      * @param {{ pads?: any[], vias?: any[] }} fallbackDetail Fallback detail.

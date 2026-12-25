@@ -38,6 +38,14 @@ export class PcbScene3dTriangleBuffer {
     }
 
     /**
+     * Removes all triangles and keeps the room for the next ones.
+     * @returns {void}
+     */
+    clear() {
+        this.#length = 0
+    }
+
+    /**
      * Appends one triangle.
      * @param {number} ax First corner.
      * @param {number} ay First corner.

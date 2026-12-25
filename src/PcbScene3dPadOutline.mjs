@@ -1,6 +1,5 @@
 import earcut from 'earcut'
 import polygonClipping from 'polygon-clipping'
-import { CircuitJsonUnits } from 'circuitjson-toolkit'
 import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
 import { PcbScene3dHoleUnion } from './PcbScene3dHoleUnion.mjs'
 
@@ -15,61 +14,75 @@ const MIN_MITER = 0.25
  */
 export class PcbScene3dPadOutline {
     /**
-     * Normalizes a board-space outline. Outlines state areas without copper and
-     * separate islands with lines that run back on themselves, so the loop is
-     * split into its real areas here. Outlines that fill their box are plain
+     * Resolves the shape of a pad outline. Outlines state areas without copper
+     * and separate islands with lines that run back on themselves, so the loop
+     * is split into its real areas here. Outlines that fill their box are plain
      * rectangles and need no regions.
-     * @param {unknown} points Outline points in board millimeters.
-     * @param {number} rotationDeg Turn of the pad on the board.
-     * @returns {{ center: { x: number, y: number }, size: { width: number, height: number }, fields: { outlineRegions?: number[][][][] } } | null}
+     * @param {number[][]} loop Outline of an upright pad.
+     * @returns {{ middle: number[], size: { width: number, height: number }, regions: number[][][][] | null } | null} The regions lie around the middle. Null for outlines without an area.
      */
-    static fromBoardPoints(points, rotationDeg) {
-        const loop = PcbAssemblyMeshUtils.cleanLoop(
-            (Array.isArray(points) ? points : [])
-                .map((point) => CircuitJsonUnits.optionalPoint(point))
-                .filter(Boolean)
-                .map((point) => {
-                    const mil = CircuitJsonUnits.pointMmToMil(point)
-                    return PcbScene3dPadOutline.#rotate(
-                        [mil.x, mil.y],
-                        -rotationDeg
-                    )
-                })
-        )
-        const regions =
-            loop.length < 3 ? [] : PcbScene3dPadOutline.#areas([[loop]])
+    static shape(loop) {
+        const regions = PcbScene3dPadOutline.#areas([[loop]])
         if (!regions.length) return null
 
-        const bounds = PcbScene3dPadOutline.#bounds(regions)
-        const middle = [
-            (bounds.minX + bounds.maxX) / 2,
-            (bounds.minY + bounds.maxY) / 2
-        ]
-        const [x, y] = PcbScene3dPadOutline.#rotate(middle, rotationDeg)
-
-        const width = bounds.maxX - bounds.minX
-        const height = bounds.maxY - bounds.minY
+        const { middle, size } = PcbScene3dPadOutline.box(regions)
         const isBox =
             regions.length === 1 &&
             regions[0].length === 1 &&
-            width * height - PcbScene3dPadOutline.#area(regions[0][0]) <
+            size.width * size.height -
+                PcbScene3dPadOutline.#area(regions[0][0]) <
                 MIN_REGION_AREA
 
         return {
-            center: { x, y },
-            size: { width, height },
-            fields: isBox
-                ? {}
-                : {
-                      outlineRegions: PcbScene3dPadOutline.#map(
-                          regions,
-                          (point) => [
-                              point[0] - middle[0],
-                              point[1] - middle[1]
-                          ]
-                      )
-                  }
+            middle,
+            size,
+            regions: isBox
+                ? null
+                : PcbScene3dPadOutline.#map(regions, (point) => [
+                      point[0] - middle[0],
+                      point[1] - middle[1]
+                  ])
         }
+    }
+
+    /**
+     * Resolves the box around regions.
+     * @param {number[][][][]} regions Outline regions.
+     * @returns {{ middle: number[], size: { width: number, height: number } }}
+     */
+    static box(regions) {
+        let [minX, minY, maxX, maxY] = [
+            Infinity,
+            Infinity,
+            -Infinity,
+            -Infinity
+        ]
+        for (const [outer] of regions) {
+            for (const [x, y] of outer) {
+                minX = Math.min(minX, x)
+                minY = Math.min(minY, y)
+                maxX = Math.max(maxX, x)
+                maxY = Math.max(maxY, y)
+            }
+        }
+        return {
+            middle: [(minX + maxX) / 2, (minY + maxY) / 2],
+            size: { width: maxX - minX, height: maxY - minY }
+        }
+    }
+
+    /**
+     * Turns one point around the origin.
+     * @param {number[]} point Point.
+     * @param {number} angleDeg Counter-clockwise angle in degrees.
+     * @returns {number[]}
+     */
+    static rotate([x, y], angleDeg) {
+        if (!angleDeg) return [x, y]
+        const angle = (angleDeg * Math.PI) / 180
+        const cosine = Math.cos(angle)
+        const sine = Math.sin(angle)
+        return [x * cosine - y * sine, x * sine + y * cosine]
     }
 
     /**
@@ -179,19 +192,38 @@ export class PcbScene3dPadOutline {
     }
 
     /**
-     * Places regions on the board as polygons without inner loops.
-     * @param {object} pad Normalized pad.
-     * @param {number[][][][]} [regions] Regions to place.
-     * @returns {{ x: number, y: number }[][]}
+     * Divides regions into polygons without inner loops.
+     * @param {number[][][][]} regions Outline regions.
+     * @returns {number[][][]}
      */
-    static boardPolygons(pad, regions = PcbScene3dPadOutline.regions(pad)) {
-        return PcbScene3dPadOutline.boardRegions(pad, regions)
-            .flatMap((loops) =>
-                loops.length > 1
-                    ? PcbScene3dPadOutline.#triangles(loops)
-                    : loops
-            )
-            .map((loop) => loop.map(([x, y]) => ({ x, y })))
+    static polygons(regions) {
+        return regions.flatMap((loops) =>
+            loops.length > 1 ? PcbScene3dPadOutline.#triangles(loops) : loops
+        )
+    }
+
+    /**
+     * Places a loop of a pad face on the board.
+     * @param {object} pad Normalized pad.
+     * @param {number[][]} loop Points around the middle of the face, in the axes of the unturned pad.
+     * @param {{ offsetX: number, offsetY: number }} offset Place of that middle beside the pad's `x` and `y`. It turns with the pad.
+     * @returns {{ x: number, y: number }[]}
+     */
+    static placeLoop(pad, loop, { offsetX, offsetY }) {
+        const centerX = Number(pad?.x || 0)
+        const centerY = Number(pad?.y || 0)
+        const angle = (Number(pad?.rotation || 0) * Math.PI) / 180
+        const cosine = Math.cos(angle)
+        const sine = Math.sin(angle)
+
+        return loop.map((point) => {
+            const x = point[0] + offsetX
+            const y = point[1] + offsetY
+            return {
+                x: centerX + x * cosine - y * sine,
+                y: centerY + x * sine + y * cosine
+            }
+        })
     }
 
     /**
@@ -202,7 +234,7 @@ export class PcbScene3dPadOutline {
      */
     static boardRegions(pad, regions = PcbScene3dPadOutline.regions(pad)) {
         return PcbScene3dPadOutline.#map(regions, (point) => {
-            const [x, y] = PcbScene3dPadOutline.#rotate(
+            const [x, y] = PcbScene3dPadOutline.rotate(
                 point,
                 Number(pad?.rotation || 0)
             )
@@ -339,30 +371,6 @@ export class PcbScene3dPadOutline {
     }
 
     /**
-     * Resolves the box around regions.
-     * @param {number[][][][]} regions Outline regions.
-     * @returns {{ minX: number, minY: number, maxX: number, maxY: number }}
-     */
-    static #bounds(regions) {
-        return regions
-            .flatMap(([outer]) => outer)
-            .reduce(
-                (bounds, [x, y]) => ({
-                    minX: Math.min(bounds.minX, x),
-                    minY: Math.min(bounds.minY, y),
-                    maxX: Math.max(bounds.maxX, x),
-                    maxY: Math.max(bounds.maxY, y)
-                }),
-                {
-                    minX: Infinity,
-                    minY: Infinity,
-                    maxX: -Infinity,
-                    maxY: -Infinity
-                }
-            )
-    }
-
-    /**
      * Applies one step to every point of regions.
      * @param {number[][][][]} regions Outline regions.
      * @param {(point: number[]) => number[]} step Point step.
@@ -372,20 +380,6 @@ export class PcbScene3dPadOutline {
         return regions.map((loops) =>
             loops.map((loop) => loop.map((point) => step(point)))
         )
-    }
-
-    /**
-     * Turns one point around the origin.
-     * @param {number[]} point Point.
-     * @param {number} angleDeg Counter-clockwise angle in degrees.
-     * @returns {number[]}
-     */
-    static #rotate([x, y], angleDeg) {
-        if (!angleDeg) return [x, y]
-        const angle = (angleDeg * Math.PI) / 180
-        const cosine = Math.cos(angle)
-        const sine = Math.sin(angle)
-        return [x * cosine - y * sine, x * sine + y * cosine]
     }
 }
 

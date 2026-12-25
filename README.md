@@ -64,6 +64,9 @@ boards. See the [2.1.3 release notes](docs/release-notes-v2.1.3.md).
 Version 2.1.4 keeps the holes of silkscreen areas open in exported boards and shows the copper
 below them. See the [2.1.4 release notes](docs/release-notes-v2.1.4.md).
 
+Version 2.1.5 opens boards with many pads up to three times faster and writes much smaller GLB
+files. See the [2.1.5 release notes](docs/release-notes-v2.1.5.md).
+
 Version 2.0.8 needs less memory for the 3D view of very large boards. See the
 [2.0.8 release notes](docs/release-notes-v2.0.8.md).
 

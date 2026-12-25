@@ -1,4 +1,5 @@
 import { PcbAssemblySceneFrame } from './PcbAssemblySceneFrame.mjs'
+import { PcbScene3dCircuitJsonLayer } from './PcbScene3dCircuitJsonLayer.mjs'
 import { PcbScene3dPadCorners } from './PcbScene3dPadCorners.mjs'
 
 const LARGEST_HEIGHT_MIL = 60
@@ -15,16 +16,20 @@ export class PcbScene3dMeasuredBodies {
     /**
      * Collects the pads and holes of every part.
      * @param {{ elementsByType: Map<string, object[]> }} index CircuitJSON index.
-     * @param {object[]} pads Pad details in the order of their rows: SMT pads, plated holes, other holes.
+     * @param {object[]} pads Pad details in the order of their rows: SMT pads, plated holes, other holes. SMT pads on inner layers have none.
      * @param {{ centerX: number, centerY: number, thicknessMil: number }} board Render board.
      * @param {{ yAxis: string, componentRotation: string }} conventions Row conventions.
      */
     constructor(index, pads, board, conventions) {
         this.#board = board
         this.#frame = PcbAssemblySceneFrame.resolve(conventions)
-        const rows = ['pcb_smtpad', 'pcb_plated_hole', 'pcb_hole'].flatMap(
-            (type) => index.elementsByType.get(type) || []
-        )
+        const rows = ['pcb_smtpad', 'pcb_plated_hole', 'pcb_hole']
+            .flatMap((type) => index.elementsByType.get(type) || [])
+            .filter(
+                ({ type, layer }) =>
+                    type !== 'pcb_smtpad' ||
+                    !PcbScene3dCircuitJsonLayer.isInner(layer)
+            )
         rows.forEach((row, rowIndex) => {
             const partId = String(row?.pcb_component_id || '')
             if (!partId) return

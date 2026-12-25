@@ -13,6 +13,8 @@ export class PcbScene3dStrokeBuilder {
     static #MIN_LENGTH = 0.001
     static #MIN_RADIUS = 0.8
     static #DEFAULT_WIDTH = 1
+    /** Coordinates that are cut at once. */
+    static #PORTION_LENGTH = 9 * 2400
 
     #strokes = []
     #triangles = new PcbScene3dTriangleBuffer()
@@ -21,6 +23,7 @@ export class PcbScene3dStrokeBuilder {
     #hasLowerSide
     #minWidth
     #joints
+    #cutter
 
     /**
      * Creates a builder without any strokes.
@@ -30,19 +33,22 @@ export class PcbScene3dStrokeBuilder {
      * @param {boolean} [options.hasLowerSide] Whether strokes with walls get a lower side as well.
      * @param {number} [options.minWidth] Smallest width.
      * @param {PcbScene3dStrokeJoints} [options.joints] Common joints of several builders. All of them get their strokes before the first one builds.
+     * @param {import('./PcbScene3dPrismCutter.mjs').PcbScene3dPrismCutter} [options.cutter] Cutter that the triangles go through afterwards. Round ends of tracks and arcs that it takes away as a whole, mostly in pads and drills, are not built.
      */
     constructor({
         topZ,
         bottomZ = null,
         hasLowerSide = true,
         minWidth = PcbScene3dStrokeBuilder.#DEFAULT_WIDTH,
-        joints = new PcbScene3dStrokeJoints()
+        joints = new PcbScene3dStrokeJoints(),
+        cutter = null
     }) {
         this.#topZ = topZ
         this.#bottomZ = bottomZ
         this.#hasLowerSide = hasLowerSide && bottomZ !== null
         this.#minWidth = minWidth
         this.#joints = joints
+        this.#cutter = cutter
     }
 
     /**
@@ -179,14 +185,53 @@ export class PcbScene3dStrokeBuilder {
      * @returns {Float32Array} Coordinates, nine per triangle.
      */
     build() {
-        for (const stroke of this.#strokes) {
-            if (stroke.path) this.#buildLine(stroke)
-            else if (stroke.ends) this.#buildArc(stroke)
-            else if (stroke.startJoint) this.#buildTrack(stroke)
-            else this.#buildDisc(stroke)
-        }
+        for (const stroke of this.#strokes) this.#buildStroke(stroke)
         this.#strokes = []
         return this.#triangles.values
+    }
+
+    /**
+     * Builds the triangles of all strokes and cuts them, a few at a time.
+     * Cutting takes most of the time, so whoever follows the strokes sees how
+     * much of the work is over.
+     * @param {(strokes: object[]) => Iterable<object>} [follow] Passes the strokes on one by one.
+     * @returns {Float32Array} Coordinates that remain, nine per triangle.
+     */
+    buildCut(follow = (strokes) => strokes) {
+        if (!this.#cutter) {
+            this.#strokes = follow(this.#strokes)
+            return this.build()
+        }
+
+        const remaining = new PcbScene3dTriangleBuffer()
+        const cut = () => {
+            remaining.append(this.#cutter.remaining(this.#triangles.values))
+            this.#triangles.clear()
+        }
+        for (const stroke of follow(this.#strokes)) {
+            this.#buildStroke(stroke)
+            if (
+                this.#triangles.length >=
+                PcbScene3dStrokeBuilder.#PORTION_LENGTH
+            ) {
+                cut()
+            }
+        }
+        cut()
+        this.#strokes = []
+        return remaining.values
+    }
+
+    /**
+     * Builds the triangles of one stroke.
+     * @param {object} stroke Stroke.
+     * @returns {void}
+     */
+    #buildStroke(stroke) {
+        if (stroke.path) this.#buildLine(stroke)
+        else if (stroke.ends) this.#buildArc(stroke)
+        else if (stroke.startJoint) this.#buildTrack(stroke)
+        else this.#buildDisc(stroke)
     }
 
     /**
@@ -214,7 +259,7 @@ export class PcbScene3dStrokeBuilder {
             radius,
             -x,
             -y,
-            this.#joints.opening(stroke.startJoint),
+            this.#opening(start, radius, stroke.startJoint),
             stroke.hasStartWall
         )
         this.#addCap(
@@ -222,7 +267,7 @@ export class PcbScene3dStrokeBuilder {
             radius,
             x,
             y,
-            this.#joints.opening(stroke.endJoint),
+            this.#opening(end, radius, stroke.endJoint),
             stroke.hasEndWall
         )
     }
@@ -240,9 +285,23 @@ export class PcbScene3dStrokeBuilder {
                 stroke.radius,
                 x,
                 y,
-                this.#joints.opening(joint)
+                this.#opening(point, stroke.radius, joint)
             )
         }
+    }
+
+    /**
+     * Resolves which part of a round end is needed.
+     * @param {{ x: number, y: number }} point End point.
+     * @param {number} radius Half of the width.
+     * @param {object} joint End as the joints know it.
+     * @returns {{ from: number, to: number } | null} Null when nothing of it can be seen.
+     */
+    #opening(point, radius, joint) {
+        const opening = this.#joints.opening(joint)
+        return opening && this.#cutter?.takesCircle(point.x, point.y, radius)
+            ? null
+            : opening
     }
 
     /**

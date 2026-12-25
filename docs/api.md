@@ -170,6 +170,11 @@ Methods:
   and courtyard artwork as silkscreen detail. `showPcbPaste: true` renders
   direct solder-paste artwork as a separate top/bottom overlay.
 
+- `sceneRows(model, options?)`: selects the rows of a serialized element array that `build` reads
+  with these options. Ports, nets, inner copper areas, and, without `showPcbNotes`, most notes are
+  left out. They are often the larger part of a model, so an app that builds scenes in a worker
+  sends less. The rows are not copied.
+
 For canonical document and prepared-context inputs, the returned scene's
 `sourceFormat` is the exact canonical `source.format`. Dense element arrays,
 which do not carry source metadata, retain the `circuitjson` fallback. Routed
@@ -440,6 +445,11 @@ Options:
 - `binary`: optional boolean equivalent to `format: 'glb'`.
 - `includeSceneMetadata`: when `true`, emits a default camera and punctual light
   for third-party GLTF viewers.
+
+Meshes of equal shape and look, such as the pads of a board, are written once. Every mesh has a
+node with its own name. The first one of a shape contains its place in the coordinates of its
+corners, the others refer to it with a `translation`. Corners may differ by 0.001 mil. A mesh with
+a board `texture` only shares its corners with one at the same place.
 
 Meshes count in mils. The files count in meters with `y` up, as glTF defines it.
 Returns a GLTF JSON object for `gltf` and a `Uint8Array` for `glb`. RGBA colors

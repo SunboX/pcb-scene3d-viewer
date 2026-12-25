@@ -47,15 +47,27 @@ export class PcbScene3dStaticMeshes {
     }
 
     /**
-     * Removes all groups below a node that contain nothing.
+     * Removes meshes that others replace, and all groups below a node that
+     * contain nothing.
      * @param {any} parent Node.
+     * @param {Set<any>} [replaced] Meshes to remove.
      * @returns {void}
      */
-    static removeEmptyGroups(parent) {
-        for (const node of [...parent.children]) {
-            PcbScene3dStaticMeshes.removeEmptyGroups(node)
-            if (node.isGroup && !node.children.length) parent.remove(node)
+    static removeEmptyGroups(parent, replaced = new Set()) {
+        // Removing thousands of children one by one would move all others
+        // every time.
+        const { children } = parent
+        let count = 0
+        for (const node of children) {
+            PcbScene3dStaticMeshes.removeEmptyGroups(node, replaced)
+            if (replaced.has(node) || (node.isGroup && !node.children.length)) {
+                node.parent = null
+                continue
+            }
+            children[count] = node
+            count += 1
         }
+        children.length = count
     }
 
     /**

@@ -17,6 +17,7 @@ import { PcbScene3dCircuitJsonLayer } from './PcbScene3dCircuitJsonLayer.mjs'
 import { PcbScene3dCircuitJsonInput } from './PcbScene3dCircuitJsonInput.mjs'
 import { PcbScene3dCircuitJsonRowAngles } from './PcbScene3dCircuitJsonRowAngles.mjs'
 import { PcbScene3dCircuitJsonRowConventions } from './PcbScene3dCircuitJsonRowConventions.mjs'
+import { PcbScene3dCircuitJsonSceneRows } from './PcbScene3dCircuitJsonSceneRows.mjs'
 import { PcbScene3dCircuitJsonTraceRouteBuilder } from './PcbScene3dCircuitJsonTraceRouteBuilder.mjs'
 import { PcbScene3dCircuitJsonThermalSpokeBuilder } from './PcbScene3dCircuitJsonThermalSpokeBuilder.mjs'
 import { PcbScene3dCircuitJsonModelUrlResolver } from './PcbScene3dCircuitJsonModelUrlResolver.mjs'
@@ -27,7 +28,7 @@ import { PcbScene3dCircuitJsonModelAsset } from './PcbScene3dCircuitJsonModelAss
 import { PcbScene3dCircuitJsonBodySize } from './PcbScene3dCircuitJsonBodySize.mjs'
 import { PcbScene3dCircuitJsonPadCorner } from './PcbScene3dCircuitJsonPadCorner.mjs'
 import { PcbScene3dMeasuredBodies } from './PcbScene3dMeasuredBodies.mjs'
-import { PcbScene3dPadOutline } from './PcbScene3dPadOutline.mjs'
+import { PcbScene3dPadOutlineResolver } from './PcbScene3dPadOutlineResolver.mjs'
 import { PcbScene3dModelBoardRotation } from './PcbScene3dModelBoardRotation.mjs'
 
 const RECTANGULAR_PAD_SHAPE = 2
@@ -165,6 +166,17 @@ export class PcbScene3dCircuitJsonAdapter {
             boardAssemblyModel: null,
             detail
         }
+    }
+
+    /**
+     * Selects the rows of a model that its scene is built from. An app that
+     * builds scenes in a worker only needs to copy these rows there.
+     * @param {object[]} model CircuitJSON model.
+     * @param {{ showPcbNotes?: boolean }} [options] Adapter options.
+     * @returns {object[]} The rows in their order.
+     */
+    static sceneRows(model, options = {}) {
+        return PcbScene3dCircuitJsonSceneRows.select(model, options)
     }
 
     /**
@@ -673,9 +685,10 @@ export class PcbScene3dCircuitJsonAdapter {
             index,
             options
         )
+        const outlines = new PcbScene3dPadOutlineResolver()
         const pads = [
-            ...PcbScene3dCircuitJsonAdapter.#buildSmtPads(index),
-            ...PcbScene3dCircuitJsonAdapter.#buildPlatedHoles(index),
+            ...PcbScene3dCircuitJsonAdapter.#buildSmtPads(index, outlines),
+            ...PcbScene3dCircuitJsonAdapter.#buildPlatedHoles(index, outlines),
             ...PcbScene3dCircuitJsonAdapter.#buildNonPlatedHoles(index)
         ]
         const vias = PcbScene3dCircuitJsonTraceRouteBuilder.buildVias(index)
@@ -714,9 +727,10 @@ export class PcbScene3dCircuitJsonAdapter {
     /**
      * Builds SMT pad detail primitives. Pads on inner layers have none.
      * @param {{ elementsByType: Map<string, object[]> }} index CircuitJSON index.
+     * @param {PcbScene3dPadOutlineResolver} outlines Outlines of the board.
      * @returns {object[]}
      */
-    static #buildSmtPads(index) {
+    static #buildSmtPads(index, outlines) {
         // The scene shows the outer faces of a board, as it does for tracks.
         const pads = (index.elementsByType.get('pcb_smtpad') || []).filter(
             (pad) => !PcbScene3dCircuitJsonLayer.isInner(pad?.layer)
@@ -724,7 +738,7 @@ export class PcbScene3dCircuitJsonAdapter {
         return pads.map((pad) => {
             const side = PcbScene3dCircuitJsonAdapter.#layerSide(pad?.layer)
             const rotation = Number(pad?.ccw_rotation || 0)
-            const outline = PcbScene3dPadOutline.fromBoardPoints(
+            const outline = outlines.resolve(
                 String(pad?.shape || '') === 'polygon' ? pad.points : [],
                 rotation
             )
@@ -765,9 +779,10 @@ export class PcbScene3dCircuitJsonAdapter {
     /**
      * Builds plated-through-hole pad detail primitives.
      * @param {{ elementsByType: Map<string, object[]> }} index CircuitJSON index.
+     * @param {PcbScene3dPadOutlineResolver} outlines Outlines of the board.
      * @returns {object[]}
      */
-    static #buildPlatedHoles(index) {
+    static #buildPlatedHoles(index, outlines) {
         return (index.elementsByType.get('pcb_plated_hole') || []).map(
             (hole) => {
                 const geometry = CircuitJsonPcbHolePrimitiveModel.build(hole, {
@@ -775,10 +790,7 @@ export class PcbScene3dCircuitJsonAdapter {
                     y: Number(hole?.y || 0)
                 })
                 const rotation = Number(geometry.rotation || 0)
-                const outline = PcbScene3dPadOutline.fromBoardPoints(
-                    geometry.points,
-                    rotation
-                )
+                const outline = outlines.resolve(geometry.points, rotation)
                 const size =
                     outline?.size ||
                     PcbScene3dCircuitJsonGeometry.platedHoleOuterSize(geometry)

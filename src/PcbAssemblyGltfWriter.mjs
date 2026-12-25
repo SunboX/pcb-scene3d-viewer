@@ -2,6 +2,7 @@ import { PcbAssemblyColor } from './PcbAssemblyColor.mjs'
 import { PcbAssemblyExportCoordinateFrame } from './PcbAssemblyExportCoordinateFrame.mjs'
 import { PcbAssemblyGltfImageDataUri } from './PcbAssemblyGltfImageDataUri.mjs'
 import { PcbAssemblyGltfSceneCamera } from './PcbAssemblyGltfSceneCamera.mjs'
+import { PcbAssemblyGltfSharedShapes } from './PcbAssemblyGltfSharedShapes.mjs'
 import { PcbAssemblyGltfTextureMapping } from './PcbAssemblyGltfTextureMapping.mjs'
 import { PcbAssemblyGltfTextures } from './PcbAssemblyGltfTextures.mjs'
 import { PcbAssemblyPolygonTriangulator } from './PcbAssemblyPolygonTriangulator.mjs'
@@ -128,7 +129,7 @@ export class PcbAssemblyGltfWriter {
             materials: [],
             materialIndexes: new Map(),
             textures: new PcbAssemblyGltfTextures(),
-            meshIndexes: new Map(),
+            shapes: new PcbAssemblyGltfSharedShapes(),
             meshes: [],
             nodes: [],
             cameras: [],
@@ -181,79 +182,61 @@ export class PcbAssemblyGltfWriter {
     }
 
     /**
-     * Appends one mesh node to the document state.
+     * Appends one mesh node to the document state. A mesh whose shape is known
+     * refers to the first one and only states how far it lies from there.
      * @param {object} state Writer state.
      * @param {object} mesh Source mesh.
      * @returns {void}
      */
     static #appendMesh(state, mesh) {
-        const name = PcbAssemblyGltfWriter.#safeName(mesh?.name || 'mesh')
-        const meshKey = PcbAssemblyGltfWriter.#meshReuseKey(mesh)
-        if (meshKey && state.meshIndexes.has(meshKey)) {
-            state.nodes.push({
-                name,
-                mesh: state.meshIndexes.get(meshKey)
-            })
+        if (!mesh?.vertices?.length || !mesh.faces?.length) {
             return
         }
 
-        const primitives = PcbAssemblyGltfWriter.#buildPrimitives(state, mesh)
-        if (!primitives.length) {
-            return
+        const name = PcbAssemblyGltfWriter.#safeName(mesh.name || 'mesh')
+        const { shape, offset } = state.shapes.place(
+            mesh,
+            PcbAssemblyGltfWriter.#look(mesh)
+        )
+        if (shape.index === null) {
+            const primitives = PcbAssemblyGltfWriter.#buildPrimitives(
+                state,
+                mesh
+            )
+            if (!primitives.length) {
+                return
+            }
+            shape.index = state.meshes.length
+            state.meshes.push({ name, primitives })
         }
 
-        const meshIndex = state.meshes.length
-        state.meshes.push({
-            name,
-            primitives
-        })
-        if (meshKey) {
-            state.meshIndexes.set(meshKey, meshIndex)
-        }
+        const translation = PcbAssemblyExportCoordinateFrame.vertexMilToMeters(
+            offset
+        ).map(PcbAssemblyGltfWriter.#roundedPlace)
         state.nodes.push({
             name,
-            mesh: meshIndex
+            mesh: shape.index,
+            ...(translation.some(Boolean) ? { translation } : {})
         })
     }
 
     /**
-     * Builds a stable key for meshes whose emitted geometry can be reused.
+     * Lists everything besides the shape that a file states for a mesh.
      * @param {object} mesh Source mesh.
-     * @returns {string}
+     * @returns {unknown[]}
      */
-    static #meshReuseKey(mesh) {
-        const vertices = Array.isArray(mesh?.vertices) ? mesh.vertices : []
-        const faces = Array.isArray(mesh?.faces) ? mesh.faces : []
-        if (!vertices.length || !faces.length) {
-            return ''
-        }
-
-        return JSON.stringify({
-            vertices: vertices.map((vertex) =>
-                [0, 1, 2].map((index) =>
-                    PcbAssemblyGltfWriter.#roundedKeyNumber(vertex?.[index])
-                )
-            ),
-            faces: faces.map((face) =>
-                (Array.isArray(face) ? face : []).map((index) =>
-                    Number(index || 0)
-                )
-            ),
-            color: PcbAssemblyGltfWriter.#color(
+    static #look(mesh) {
+        return [
+            PcbAssemblyGltfWriter.#color(
                 PcbAssemblyColor.baseColorOf(mesh),
-                mesh?.opacity
-            ).map((value) => PcbAssemblyGltfWriter.#roundedKeyNumber(value)),
-            texture: {
-                top: String(mesh?.texture?.top || ''),
-                bottom: String(mesh?.texture?.bottom || ''),
-                bounds: mesh?.texture?.bounds || null
-            },
-            picture: mesh?.picture || null,
-            material: mesh?.material || null,
-            vertexColors: Array.isArray(mesh?.vertexColors)
-                ? mesh.vertexColors
-                : []
-        })
+                mesh.opacity
+            ),
+            // The picture of a board shows another part at every other place.
+            mesh.texture ? [mesh.texture, mesh.vertices[0]] : null,
+            mesh.picture || null,
+            mesh.material || null,
+            mesh.vertexColors || null
+        ]
     }
 
     /**
@@ -812,13 +795,14 @@ export class PcbAssemblyGltfWriter {
     }
 
     /**
-     * Rounds numbers for stable mesh reuse keys.
-     * @param {unknown} value Candidate number.
+     * Rounds a place to a millionth of a millimeter, finer than the corners of
+     * a file.
+     * @param {number} meters Coordinate in meters.
      * @returns {number}
      */
-    static #roundedKeyNumber(value) {
-        const number = Number(value || 0)
-        return Number.isFinite(number) ? Math.round(number * 1e9) / 1e9 : 0
+    static #roundedPlace(meters) {
+        // Zero has no sign in a file.
+        return Math.round(meters * 1e9) / 1e9 || 0
     }
 
     /**

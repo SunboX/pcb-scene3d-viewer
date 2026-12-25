@@ -209,14 +209,8 @@ test('a cutout context finds the cutouts near a fill in their own order', () => 
 test('ink beside pads with small round corners and bare tracks stays', async () => {
     const line = (y) => ({ x1: 0, y1: y, x2: 600, y2: y, width: 6 })
     // Wide pads and a long track, with lines near their long sides.
-    const { top } = PcbScene3dSilkscreenCopperCutoutBuilder.apply(
-        {
-            top: {
-                tracks: [45, 155, 245, 355, 470, 530].map(line)
-            },
-            bottom: {}
-        },
-        {
+    const { top: copperCutouts } =
+        PcbScene3dSilkscreenCopperCutoutBuilder.build({
             pads: [
                 { sizeTopX: 200, sizeTopY: 80, cornerRadiusTop: 5 },
                 { sizeTopX: 80, sizeTopY: 80, cornerRadiusTop: 6 }
@@ -230,9 +224,12 @@ test('ink beside pads with small round corners and bare tracks stays', async () 
             tracks: [
                 { ...line(500), layerId: 1, width: 12, solderMaskOpening: true }
             ]
-        }
-    )
-    assert.equal(top.copperCutouts.length, 3)
+        })
+    assert.equal(copperCutouts.length, 3)
+    const top = {
+        tracks: [45, 155, 245, 355, 470, 530].map(line),
+        copperCutouts
+    }
     const samples = [45, 155, 245, 355, 470, 530, 100, 300, 500].flatMap((y) =>
         [181.3, 300.7, 417.9].map((x) => ({ x, y: y + 0.13 }))
     )

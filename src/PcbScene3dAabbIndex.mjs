@@ -6,36 +6,42 @@
  * @property {number} maxY
  */
 
-/**
- * @typedef {object} PcbScene3dAabbEntry
- * @property {*} item
- * @property {PcbScene3dAabbBounds} bounds
- * @property {number} sourceIndex
- */
-
-/**
- * @typedef {object} PcbScene3dAabbNode
- * @property {PcbScene3dAabbBounds} bounds
- * @property {number} start
- * @property {number} end
- * @property {PcbScene3dAabbNode | null} left
- * @property {PcbScene3dAabbNode | null} right
- */
+/** Numbers per bounds: both ends along X, then both ends along Y. */
+const BOUNDS_LENGTH = 4
 
 /**
  * Immutable broad-phase index for axis-aligned two-dimensional bounds.
+ *
+ * The tree lies in number lists, since large boards ask it many hundred
+ * thousand times. Every node stands before its children, and knows the node
+ * that follows when nothing below it can match.
  */
 export class PcbScene3dAabbIndex {
     static #DEFAULT_LEAF_SIZE = 12
 
-    /** @type {PcbScene3dAabbEntry[]} */
-    #entries
+    /** @type {*[]} Items with finite bounds, in the order of the tree. */
+    #items = []
 
-    /** @type {PcbScene3dAabbEntry[]} */
-    #overflow
+    /** @type {number[]} Source positions of these items. */
+    #sourceIndexes = []
 
-    /** @type {PcbScene3dAabbNode | null} */
-    #root
+    /** @type {Float64Array} Bounds of these items. */
+    #bounds = new Float64Array(0)
+
+    /** @type {{ item: *, bounds: PcbScene3dAabbBounds, sourceIndex: number }[]} */
+    #overflow = []
+
+    /** @type {number[]} Bounds of the nodes. */
+    #nodeBounds = []
+
+    /** @type {number[]} Node that follows on each node and all below it. */
+    #nextNodes = []
+
+    /** @type {number[]} First item of each node. */
+    #nodeStarts = []
+
+    /** @type {number[]} End of the items of each node, zero for nodes with children. */
+    #leafEnds = []
 
     /** @type {number} */
     #leafSize
@@ -54,37 +60,43 @@ export class PcbScene3dAabbIndex {
         const requestedLeafSize =
             options.leafSize ?? PcbScene3dAabbIndex.#DEFAULT_LEAF_SIZE
 
-        this.#entries = []
-        this.#overflow = []
         this.#leafSize =
             Number.isFinite(requestedLeafSize) && requestedLeafSize > 0
                 ? Math.max(1, Math.floor(requestedLeafSize))
                 : PcbScene3dAabbIndex.#DEFAULT_LEAF_SIZE
 
         const sourceItems = Array.from(items || [])
+        const finiteItems = []
+        const sourceIndexes = []
+        const bounds = new Float64Array(sourceItems.length * BOUNDS_LENGTH)
         for (let index = 0; index < sourceItems.length; index += 1) {
             const item = sourceItems[index]
             const resolvedBounds = resolveBounds(item, index)
-            const bounds = {
-                minX: resolvedBounds?.minX,
-                maxX: resolvedBounds?.maxX,
-                minY: resolvedBounds?.minY,
-                maxY: resolvedBounds?.maxY
-            }
-            const entry = {
-                item,
-                bounds,
-                sourceIndex: resolveSourceIndex(item, index)
+            const sourceIndex = resolveSourceIndex(item, index)
+            if (!PcbScene3dAabbIndex.#isFiniteBounds(resolvedBounds)) {
+                this.#overflow.push({
+                    item,
+                    bounds: {
+                        minX: resolvedBounds?.minX,
+                        maxX: resolvedBounds?.maxX,
+                        minY: resolvedBounds?.minY,
+                        maxY: resolvedBounds?.maxY
+                    },
+                    sourceIndex
+                })
+                continue
             }
 
-            if (PcbScene3dAabbIndex.#isFiniteBounds(bounds)) {
-                this.#entries.push(entry)
-            } else {
-                this.#overflow.push(entry)
-            }
+            const offset = finiteItems.length * BOUNDS_LENGTH
+            bounds[offset] = resolvedBounds.minX
+            bounds[offset + 1] = resolvedBounds.maxX
+            bounds[offset + 2] = resolvedBounds.minY
+            bounds[offset + 3] = resolvedBounds.maxY
+            finiteItems.push(item)
+            sourceIndexes.push(sourceIndex)
         }
 
-        this.#root = this.#buildTree(0, this.#entries.length)
+        this.#build(finiteItems, sourceIndexes, bounds)
     }
 
     /**
@@ -93,313 +105,260 @@ export class PcbScene3dAabbIndex {
      * @param {{ epsilon?: number, stable?: boolean }} [options]
      * @returns {*[]}
      */
-    query(bounds, options = {}) {
-        const result = []
-        return this.queryInto(bounds, result, options)
+    query(bounds, options) {
+        return this.queryInto(bounds, [], options)
     }
 
     /**
      * Appends items whose bounds overlap the requested bounds to a target.
      * @param {PcbScene3dAabbBounds} bounds
      * @param {*[]} target
-     * @param {{ epsilon?: number, stable?: boolean }} [options]
+     * @param {{ epsilon?: number, stable?: boolean, limit?: number }} [options] `limit` ends the search as soon as the target holds this many items. It has no effect on stable results.
      * @returns {*[]}
      */
-    queryInto(bounds, target, options = {}) {
-        const epsilon = options.epsilon ?? 0
-        const stable = options.stable === true
-        const includeAll = !PcbScene3dAabbIndex.#isFiniteBounds(bounds)
-        const matches = stable ? [] : target
+    queryInto(bounds, target, options) {
+        const epsilon = options?.epsilon ?? 0
+        const isStable = options?.stable === true
+        const limit = options?.limit ?? Infinity
+        const items = isStable ? null : target
+        const entries = isStable ? [] : null
 
-        this.#collectTreeMatches(
-            this.#root,
-            bounds,
-            epsilon,
-            includeAll,
-            stable,
-            matches
-        )
-        this.#collectOverflowMatches(
-            bounds,
-            epsilon,
-            includeAll,
-            stable,
-            matches
-        )
-
-        if (stable) {
-            matches.sort(PcbScene3dAabbIndex.#compareSourceIndexes)
-            for (let index = 0; index < matches.length; index += 1) {
-                target.push(matches[index].item)
+        if (PcbScene3dAabbIndex.#isFiniteBounds(bounds)) {
+            this.#collect(
+                bounds.minX - epsilon,
+                bounds.maxX + epsilon,
+                bounds.minY - epsilon,
+                bounds.maxY + epsilon,
+                items,
+                entries,
+                limit
+            )
+        } else {
+            for (let index = 0; index < this.#items.length; index += 1) {
+                if (items) items.push(this.#items[index])
+                else entries.push(this.#entry(index))
             }
+        }
+        this.#collectOverflow(bounds, epsilon, items, entries)
+
+        if (entries) {
+            entries.sort(PcbScene3dAabbIndex.#compareSourceIndexes)
+            for (const { item } of entries) target.push(item)
         }
 
         return target
     }
 
     /**
-     * Builds a median-split tree for an entry range.
-     * @param {number} start Inclusive entry offset.
-     * @param {number} end Exclusive entry offset.
-     * @returns {PcbScene3dAabbNode | null}
+     * Builds the tree over items with finite bounds.
+     * @param {*[]} items Items.
+     * @param {number[]} sourceIndexes Source positions of the items.
+     * @param {Float64Array} bounds Bounds of the items.
+     * @returns {void}
      */
-    #buildTree(start, end) {
-        if (start >= end) {
-            return null
+    #build(items, sourceIndexes, bounds) {
+        const count = items.length
+        const order = new Int32Array(count)
+        const centersX = new Float64Array(count)
+        const centersY = new Float64Array(count)
+        for (let index = 0; index < count; index += 1) {
+            const offset = index * BOUNDS_LENGTH
+            order[index] = index
+            // Halves cannot overflow, unlike the sum of both ends.
+            centersX[index] = bounds[offset] * 0.5 + bounds[offset + 1] * 0.5
+            centersY[index] =
+                bounds[offset + 2] * 0.5 + bounds[offset + 3] * 0.5
         }
+        if (count) this.#addNode(0, count, order, bounds, centersX, centersY)
 
-        const bounds = this.#resolveRangeBounds(start, end)
-        const node = {
-            bounds,
+        this.#bounds = new Float64Array(count * BOUNDS_LENGTH)
+        for (let index = 0; index < count; index += 1) {
+            const source = order[index]
+            this.#items.push(items[source])
+            this.#sourceIndexes.push(sourceIndexes[source])
+            for (let part = 0; part < BOUNDS_LENGTH; part += 1) {
+                this.#bounds[index * BOUNDS_LENGTH + part] =
+                    bounds[source * BOUNDS_LENGTH + part]
+            }
+        }
+    }
+
+    /**
+     * Adds the node of an item range and, split at the median, all below it.
+     * @param {number} start Inclusive item offset.
+     * @param {number} end Exclusive item offset.
+     * @param {Int32Array} order Items in the order of the tree so far.
+     * @param {Float64Array} bounds Bounds of the items.
+     * @param {Float64Array} centersX Middles of the items.
+     * @param {Float64Array} centersY Middles of the items.
+     * @returns {void}
+     */
+    #addNode(start, end, order, bounds, centersX, centersY) {
+        const node = this.#nextNodes.length
+        let minX = Infinity
+        let maxX = -Infinity
+        let minY = Infinity
+        let maxY = -Infinity
+        for (let index = start; index < end; index += 1) {
+            const offset = order[index] * BOUNDS_LENGTH
+            minX = Math.min(minX, bounds[offset])
+            maxX = Math.max(maxX, bounds[offset + 1])
+            minY = Math.min(minY, bounds[offset + 2])
+            maxY = Math.max(maxY, bounds[offset + 3])
+        }
+        this.#nodeBounds.push(minX, maxX, minY, maxY)
+        this.#nodeStarts.push(start)
+
+        const isLeaf = end - start <= this.#leafSize
+        this.#leafEnds.push(isLeaf ? end : 0)
+        this.#nextNodes.push(node + 1)
+        if (isLeaf) return
+
+        const middle = start + Math.floor((end - start) / 2)
+        PcbScene3dAabbIndex.#quickselect(
+            order,
             start,
-            end,
-            left: null,
-            right: null
-        }
-
-        if (end - start <= this.#leafSize) {
-            return node
-        }
-
-        const width = bounds.maxX - bounds.minX
-        const height = bounds.maxY - bounds.minY
-        const axis = width >= height ? 'x' : 'y'
-        const medianIndex = start + Math.floor((end - start) / 2)
-
-        this.#quickselect(start, end - 1, medianIndex, axis)
-        node.left = this.#buildTree(start, medianIndex)
-        node.right = this.#buildTree(medianIndex, end)
-        return node
-    }
-
-    /**
-     * Resolves aggregate bounds for a non-empty entry range.
-     * @param {number} start Inclusive entry offset.
-     * @param {number} end Exclusive entry offset.
-     * @returns {PcbScene3dAabbBounds}
-     */
-    #resolveRangeBounds(start, end) {
-        const first = this.#entries[start].bounds
-        const bounds = {
-            minX: first.minX,
-            maxX: first.maxX,
-            minY: first.minY,
-            maxY: first.maxY
-        }
-
-        for (let index = start + 1; index < end; index += 1) {
-            const entryBounds = this.#entries[index].bounds
-            bounds.minX = Math.min(bounds.minX, entryBounds.minX)
-            bounds.maxX = Math.max(bounds.maxX, entryBounds.maxX)
-            bounds.minY = Math.min(bounds.minY, entryBounds.minY)
-            bounds.maxY = Math.max(bounds.maxY, entryBounds.maxY)
-        }
-
-        return bounds
-    }
-
-    /**
-     * Places the requested entry at its sorted position along one axis.
-     * @param {number} left Inclusive lower entry offset.
-     * @param {number} right Inclusive upper entry offset.
-     * @param {number} targetIndex Desired sorted entry offset.
-     * @param {'x' | 'y'} axis Split axis.
-     * @returns {void}
-     */
-    #quickselect(left, right, targetIndex, axis) {
-        let lowerBound = left
-        let upperBound = right
-
-        while (lowerBound < upperBound) {
-            const pivot =
-                this.#entries[
-                    lowerBound + Math.floor((upperBound - lowerBound) / 2)
-                ]
-            const partition = this.#partition(
-                lowerBound,
-                upperBound,
-                pivot,
-                axis
-            )
-
-            if (targetIndex < partition.lower) {
-                upperBound = partition.lower - 1
-            } else if (targetIndex > partition.upper) {
-                lowerBound = partition.upper + 1
-            } else {
-                return
-            }
-        }
-    }
-
-    /**
-     * Partitions an entry range around one pivot coordinate in place.
-     * @param {number} left Inclusive lower entry offset.
-     * @param {number} right Inclusive upper entry offset.
-     * @param {PcbScene3dAabbEntry} pivot Pivot entry.
-     * @param {'x' | 'y'} axis Split axis.
-     * @returns {{ lower: number, upper: number }} Equal partition offsets.
-     */
-    #partition(left, right, pivot, axis) {
-        const pivotCoordinate = PcbScene3dAabbIndex.#entryCoordinate(
-            pivot,
-            axis
+            end - 1,
+            middle,
+            maxX - minX >= maxY - minY ? centersX : centersY
         )
-        let lower = left
-        let index = left
-        let upper = right
+        this.#addNode(start, middle, order, bounds, centersX, centersY)
+        this.#addNode(middle, end, order, bounds, centersX, centersY)
+        this.#nextNodes[node] = this.#nextNodes.length
+    }
 
-        while (index <= upper) {
-            const coordinate = PcbScene3dAabbIndex.#entryCoordinate(
-                this.#entries[index],
-                axis
-            )
-
-            if (coordinate < pivotCoordinate) {
-                this.#swapEntries(lower, index)
-                lower += 1
-                index += 1
-            } else if (coordinate > pivotCoordinate) {
-                this.#swapEntries(index, upper)
-                upper -= 1
-            } else {
-                index += 1
+    /**
+     * Moves the item that belongs to a position there, with all smaller ones
+     * before it and all larger ones behind it.
+     * @param {Int32Array} order Items.
+     * @param {number} left First position of the range.
+     * @param {number} right Last position of the range.
+     * @param {number} target Wanted position.
+     * @param {Float64Array} centers Middles of the items along the split axis.
+     * @returns {void}
+     */
+    static #quickselect(order, left, right, target, centers) {
+        let first = left
+        let last = right
+        while (first < last) {
+            const pivot = centers[order[first + Math.floor((last - first) / 2)]]
+            let lower = first
+            let upper = last
+            let index = first
+            while (index <= upper) {
+                const item = order[index]
+                const center = centers[item]
+                if (center < pivot) {
+                    order[index] = order[lower]
+                    order[lower] = item
+                    lower += 1
+                    index += 1
+                } else if (center > pivot) {
+                    order[index] = order[upper]
+                    order[upper] = item
+                    upper -= 1
+                } else {
+                    index += 1
+                }
             }
-        }
 
-        return { lower, upper }
+            if (target < lower) last = lower - 1
+            else if (target > upper) first = upper + 1
+            else return
+        }
     }
 
     /**
-     * Swaps two entries while building the tree.
-     * @param {number} firstIndex
-     * @param {number} secondIndex
+     * Collects the items of the tree that overlap finite bounds.
+     * @param {number} minX Lower end along X.
+     * @param {number} maxX Upper end along X.
+     * @param {number} minY Lower end along Y.
+     * @param {number} maxY Upper end along Y.
+     * @param {*[] | null} items List that gets the items.
+     * @param {object[] | null} entries List that gets the items with their source positions instead.
+     * @param {number} limit Length of the item list that ends the search.
      * @returns {void}
      */
-    #swapEntries(firstIndex, secondIndex) {
-        if (firstIndex === secondIndex) {
-            return
-        }
+    #collect(minX, maxX, minY, maxY, items, entries, limit) {
+        const nodeBounds = this.#nodeBounds
+        const bounds = this.#bounds
+        const nodeCount = this.#nextNodes.length
+        let node = 0
+        while (node < nodeCount) {
+            const place = node * BOUNDS_LENGTH
+            if (
+                nodeBounds[place + 1] < minX ||
+                nodeBounds[place] > maxX ||
+                nodeBounds[place + 3] < minY ||
+                nodeBounds[place + 2] > maxY
+            ) {
+                node = this.#nextNodes[node]
+                continue
+            }
 
-        const first = this.#entries[firstIndex]
-        this.#entries[firstIndex] = this.#entries[secondIndex]
-        this.#entries[secondIndex] = first
+            const end = this.#leafEnds[node]
+            for (let index = this.#nodeStarts[node]; index < end; index += 1) {
+                const offset = index * BOUNDS_LENGTH
+                if (
+                    bounds[offset + 1] < minX ||
+                    bounds[offset] > maxX ||
+                    bounds[offset + 3] < minY ||
+                    bounds[offset + 2] > maxY
+                ) {
+                    continue
+                }
+                if (items) {
+                    items.push(this.#items[index])
+                    if (items.length >= limit) return
+                } else {
+                    entries.push(this.#entry(index))
+                }
+            }
+            node += 1
+        }
     }
 
     /**
-     * Collects matching tree entries or items into a target.
-     * @param {PcbScene3dAabbNode | null} node
-     * @param {PcbScene3dAabbBounds} queryBounds
-     * @param {number} epsilon
-     * @param {boolean} includeAll
-     * @param {boolean} collectEntries
-     * @param {(PcbScene3dAabbEntry | *)[]} target
+     * Collects items without finite bounds that can overlap the query.
+     * @param {PcbScene3dAabbBounds} queryBounds Query.
+     * @param {number} epsilon Allowed distance.
+     * @param {*[] | null} items List that gets the items.
+     * @param {object[] | null} entries List that gets the items with their source positions instead.
      * @returns {void}
      */
-    #collectTreeMatches(
-        node,
-        queryBounds,
-        epsilon,
-        includeAll,
-        collectEntries,
-        target
-    ) {
-        if (
-            !node ||
-            (!includeAll &&
+    #collectOverflow(queryBounds, epsilon, items, entries) {
+        for (const entry of this.#overflow) {
+            if (
+                PcbScene3dAabbIndex.#isFiniteBounds(queryBounds) &&
                 !PcbScene3dAabbIndex.#overlaps(
-                    node.bounds,
-                    queryBounds,
-                    epsilon
-                ))
-        ) {
-            return
-        }
-
-        if (node.left || node.right) {
-            this.#collectTreeMatches(
-                node.left,
-                queryBounds,
-                epsilon,
-                includeAll,
-                collectEntries,
-                target
-            )
-            this.#collectTreeMatches(
-                node.right,
-                queryBounds,
-                epsilon,
-                includeAll,
-                collectEntries,
-                target
-            )
-            return
-        }
-
-        for (let index = node.start; index < node.end; index += 1) {
-            const entry = this.#entries[index]
-            if (
-                includeAll ||
-                PcbScene3dAabbIndex.#overlaps(
                     entry.bounds,
                     queryBounds,
                     epsilon
                 )
             ) {
-                target.push(collectEntries ? entry : entry.item)
+                continue
             }
+            if (items) items.push(entry.item)
+            else entries.push(entry)
         }
     }
 
     /**
-     * Collects matching overflow entries or items into a target.
-     * @param {PcbScene3dAabbBounds} queryBounds
-     * @param {number} epsilon
-     * @param {boolean} includeAll
-     * @param {boolean} collectEntries
-     * @param {(PcbScene3dAabbEntry | *)[]} target
-     * @returns {void}
+     * Returns an item of the tree with its source position.
+     * @param {number} index Place of the item in the tree.
+     * @returns {{ item: *, sourceIndex: number }}
      */
-    #collectOverflowMatches(
-        queryBounds,
-        epsilon,
-        includeAll,
-        collectEntries,
-        target
-    ) {
-        for (let index = 0; index < this.#overflow.length; index += 1) {
-            const entry = this.#overflow[index]
-            if (
-                includeAll ||
-                PcbScene3dAabbIndex.#overlaps(
-                    entry.bounds,
-                    queryBounds,
-                    epsilon
-                )
-            ) {
-                target.push(collectEntries ? entry : entry.item)
-            }
+    #entry(index) {
+        return {
+            item: this.#items[index],
+            sourceIndex: this.#sourceIndexes[index]
         }
-    }
-
-    /**
-     * Resolves an entry midpoint without overflowing finite coordinates.
-     * @param {PcbScene3dAabbEntry} entry
-     * @param {'x' | 'y'} axis
-     * @returns {number}
-     */
-    static #entryCoordinate(entry, axis) {
-        if (axis === 'x') {
-            return entry.bounds.minX * 0.5 + entry.bounds.maxX * 0.5
-        }
-
-        return entry.bounds.minY * 0.5 + entry.bounds.maxY * 0.5
     }
 
     /**
      * Compares entry source indexes for stable query results.
-     * @param {PcbScene3dAabbEntry} first
-     * @param {PcbScene3dAabbEntry} second
+     * @param {{ sourceIndex: number }} first
+     * @param {{ sourceIndex: number }} second
      * @returns {number}
      */
     static #compareSourceIndexes(first, second) {
@@ -428,7 +387,8 @@ export class PcbScene3dAabbIndex {
     }
 
     /**
-     * Returns true when two bounds touch or overlap within an epsilon.
+     * Returns true when two bounds touch or overlap within an epsilon. Unknown
+     * ends always do.
      * @param {PcbScene3dAabbBounds} first
      * @param {PcbScene3dAabbBounds} second
      * @param {number} epsilon

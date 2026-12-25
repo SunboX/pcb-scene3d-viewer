@@ -8,13 +8,23 @@ import { PcbScene3dViaLayerSpan } from './PcbScene3dViaLayerSpan.mjs'
 import { PcbScene3dPadOutline } from './PcbScene3dPadOutline.mjs'
 import { PcbScene3dPadCopperSide } from './PcbScene3dPadCopperSide.mjs'
 import { PcbScene3dPolygonTriangulator } from './PcbScene3dPolygonTriangulator.mjs'
+import { PcbScene3dDrillPathFactory } from './PcbScene3dDrillPathFactory.mjs'
+import { PcbScene3dOutlineBounds } from './PcbScene3dOutlineBounds.mjs'
+import { PcbScene3dSilkscreenReach } from './PcbScene3dSilkscreenReach.mjs'
+
+/** @typedef {{ x: number, y: number }[]} Cutout Outline in board coordinates. */
 
 /**
  * Builds board-space surface keepouts used to clip silkscreen primitives.
+ * Keepouts that no silkscreen comes near are left out. On boards with many pads
+ * and drills those are most of them, and a view would have to copy and prepare
+ * them all.
  */
 export class PcbScene3dSilkscreenCopperCutoutBuilder {
     static #CIRCLE_SEGMENTS = 48
     static #ROUNDED_CORNER_SEGMENTS = 12
+    /** Silkscreen that lies everywhere. */
+    static #EVERYWHERE = { touches: () => true, touchesCircle: () => true }
 
     /**
      * Adds generated copper and drill keepouts to renderable silkscreen faces.
@@ -23,40 +33,35 @@ export class PcbScene3dSilkscreenCopperCutoutBuilder {
      * @returns {{ top: object, bottom: object }}
      */
     static apply(silkscreen, detail) {
-        const topHasSilkscreen =
-            PcbScene3dSilkscreenCopperCutoutBuilder.#hasRenderableSilkscreen(
+        const reaches = {
+            top: PcbScene3dSilkscreenCopperCutoutBuilder.#reach(
                 silkscreen?.top
-            )
-        const bottomHasSilkscreen =
-            PcbScene3dSilkscreenCopperCutoutBuilder.#hasRenderableSilkscreen(
+            ),
+            bottom: PcbScene3dSilkscreenCopperCutoutBuilder.#reach(
                 silkscreen?.bottom
             )
+        }
         const copperCutouts = PcbScene3dSilkscreenCopperCutoutBuilder.build(
             detail,
-            {
-                top: topHasSilkscreen,
-                bottom: bottomHasSilkscreen
-            }
+            reaches
         )
         const drillCutouts =
-            PcbScene3dSilkscreenCopperCutoutBuilder.#buildDrillCutouts(detail, {
-                top: topHasSilkscreen,
-                bottom: bottomHasSilkscreen
-            })
+            PcbScene3dSilkscreenCopperCutoutBuilder.#buildDrillCutouts(
+                detail,
+                reaches
+            )
 
         return {
             ...silkscreen,
             top: PcbScene3dSilkscreenCopperCutoutBuilder.#composeSide(
                 silkscreen?.top,
                 copperCutouts.top,
-                drillCutouts.top,
-                topHasSilkscreen
+                drillCutouts.top
             ),
             bottom: PcbScene3dSilkscreenCopperCutoutBuilder.#composeSide(
                 silkscreen?.bottom,
                 copperCutouts.bottom,
-                drillCutouts.bottom,
-                bottomHasSilkscreen
+                drillCutouts.bottom
             )
         }
     }
@@ -64,8 +69,8 @@ export class PcbScene3dSilkscreenCopperCutoutBuilder {
     /**
      * Builds side-specific copper keepouts from normalized scene detail.
      * @param {{ pads?: object[], vias?: object[], tracks?: object[], fills?: object[], polygons?: object[], copperTexts?: object[] }} detail Scene detail.
-     * @param {{ top?: boolean, bottom?: boolean }} [sides] Faces that contain renderable silkscreen.
-     * @returns {{ top: { x: number, y: number }[][], bottom: { x: number, y: number }[][] }}
+     * @param {{ top?: PcbScene3dSilkscreenReach | boolean, bottom?: PcbScene3dSilkscreenReach | boolean }} [sides] Silkscreen of each face, or whether a face has any. All keepouts of a face are built when nobody says where its silkscreen lies.
+     * @returns {{ top: Cutout[], bottom: Cutout[] }}
      */
     static build(detail, sides = {}) {
         const pads = Array.isArray(detail?.pads) ? detail.pads : []
@@ -80,22 +85,32 @@ export class PcbScene3dSilkscreenCopperCutoutBuilder {
             : []
         const surfaceDetail = { pads, vias, tracks, fills, copperTexts }
 
-        return {
-            top:
-                sides.top === false
-                    ? []
-                    : PcbScene3dSilkscreenCopperCutoutBuilder.#buildSide(
-                          surfaceDetail,
-                          'top'
-                      ),
-            bottom:
-                sides.bottom === false
-                    ? []
-                    : PcbScene3dSilkscreenCopperCutoutBuilder.#buildSide(
-                          surfaceDetail,
-                          'bottom'
-                      )
+        const buildSide = (side) => {
+            const reach = sides[side] ?? true
+            return reach === false
+                ? []
+                : PcbScene3dSilkscreenCopperCutoutBuilder.#buildSide(
+                      surfaceDetail,
+                      side,
+                      reach === true
+                          ? PcbScene3dSilkscreenCopperCutoutBuilder.#EVERYWHERE
+                          : reach
+                  )
         }
+        return { top: buildSide('top'), bottom: buildSide('bottom') }
+    }
+
+    /**
+     * Measures the silkscreen of one face.
+     * @param {object | undefined} silkscreen Face-specific silkscreen detail.
+     * @returns {PcbScene3dSilkscreenReach | false} False for a face without any.
+     */
+    static #reach(silkscreen) {
+        return (
+            PcbScene3dSilkscreenCopperCutoutBuilder.#hasRenderableSilkscreen(
+                silkscreen
+            ) && new PcbScene3dSilkscreenReach(silkscreen)
+        )
     }
 
     /**
@@ -113,27 +128,18 @@ export class PcbScene3dSilkscreenCopperCutoutBuilder {
     /**
      * Merges generated keepouts with authored face detail.
      * @param {object | undefined} silkscreen Face-specific silkscreen detail.
-     * @param {{ x: number, y: number }[][]} copperCutouts Generated copper keepouts.
-     * @param {{ x: number, y: number }[][]} drillCutouts Generated drill keepouts.
-     * @param {boolean} hasSilkscreen Whether the face contains geometry to clip.
+     * @param {Cutout[]} copperCutouts Generated copper keepouts.
+     * @param {Cutout[]} drillCutouts Generated drill keepouts.
      * @returns {object}
      */
-    static #composeSide(
-        silkscreen,
-        copperCutouts,
-        drillCutouts,
-        hasSilkscreen
-    ) {
+    static #composeSide(silkscreen, copperCutouts, drillCutouts) {
         return {
             ...silkscreen,
             copperCutouts: [
                 ...(silkscreen?.copperCutouts || []),
-                ...(hasSilkscreen ? copperCutouts : [])
+                ...copperCutouts
             ],
-            drillCutouts: [
-                ...(silkscreen?.drillCutouts || []),
-                ...(hasSilkscreen ? drillCutouts : [])
-            ]
+            drillCutouts: [...(silkscreen?.drillCutouts || []), ...drillCutouts]
         }
     }
 
@@ -141,72 +147,119 @@ export class PcbScene3dSilkscreenCopperCutoutBuilder {
      * Builds copper keepouts for one board face.
      * @param {{ pads: object[], vias: object[], tracks: object[], fills: object[], copperTexts: object[] }} detail Normalized surface detail.
      * @param {'top' | 'bottom'} side Board face.
-     * @returns {{ x: number, y: number }[][]}
+     * @param {{ touches: (bounds: object) => boolean, touchesCircle: (x: number, y: number, radius: number) => boolean }} reach Silkscreen of the face.
+     * @returns {Cutout[]}
      */
-    static #buildSide(detail, side) {
-        return [
-            ...detail.pads
-                .filter((pad) =>
-                    PcbScene3dSilkscreenCopperCutoutBuilder.#hasVisiblePadSurface(
-                        pad,
-                        side
-                    )
-                )
-                .flatMap((pad) =>
-                    PcbScene3dPadOutline.regions(pad).length
-                        ? PcbScene3dPadOutline.boardPolygons(pad)
-                        : [
-                              PcbScene3dSilkscreenCopperCutoutBuilder.#buildPadCutout(
-                                  pad,
-                                  side
-                              )
-                          ]
-                ),
-            ...detail.vias
-                .filter((via) =>
-                    PcbScene3dSilkscreenCopperCutoutBuilder.#hasVisibleViaSurface(
-                        via,
-                        side
-                    )
-                )
-                .map((via) =>
-                    PcbScene3dSilkscreenCopperCutoutBuilder.#buildViaCutout(via)
-                ),
+    static #buildSide(detail, side, reach) {
+        const isOpen = (primitive) =>
+            PcbScene3dSilkscreenCopperCutoutBuilder.#isOpenOnSide(
+                primitive,
+                side
+            )
+        const openCopper = [
             ...detail.tracks
-                .filter((track) =>
-                    PcbScene3dSilkscreenCopperCutoutBuilder.#isOpenOnSide(
-                        track,
-                        side
-                    )
-                )
+                .filter(isOpen)
                 .map((track) =>
                     PcbScene3dSilkscreenCopperCutoutBuilder.#buildTrackCutout(
                         track
                     )
                 ),
             ...detail.fills
-                .filter((fill) =>
-                    PcbScene3dSilkscreenCopperCutoutBuilder.#isOpenOnSide(
-                        fill,
-                        side
-                    )
-                )
+                .filter(isOpen)
                 .flatMap((fill) =>
                     PcbScene3dSilkscreenCopperCutoutBuilder.#buildFillCutouts(
                         fill
                     )
                 ),
             ...detail.copperTexts
-                .filter((text) =>
-                    PcbScene3dSilkscreenCopperCutoutBuilder.#isOpenOnSide(
-                        text,
-                        side
-                    )
-                )
+                .filter(isOpen)
                 .flatMap((text) =>
                     PcbScene3dCopperTextFactory.strokeCutouts(text)
                 )
+        ]
+
+        return [
+            ...PcbScene3dSilkscreenCopperCutoutBuilder.#buildPadCutouts(
+                detail.pads,
+                side,
+                reach
+            ),
+            ...detail.vias
+                .filter(
+                    (via) =>
+                        PcbScene3dSilkscreenCopperCutoutBuilder.#hasVisibleViaSurface(
+                            via,
+                            side
+                        ) &&
+                        reach.touchesCircle(
+                            Number(via?.x || 0),
+                            Number(via?.y || 0),
+                            Number(via?.diameter || 0) / 2
+                        )
+                )
+                .map((via) =>
+                    PcbScene3dSilkscreenCopperCutoutBuilder.#buildViaCutout(via)
+                ),
+            ...openCopper.filter((points) =>
+                reach.touches(PcbScene3dOutlineBounds.resolve([points]))
+            )
         ].filter((points) => points.length >= 3)
+    }
+
+    /**
+     * Builds the keepouts of all pads on one board face.
+     * @param {object[]} pads Normalized pads.
+     * @param {'top' | 'bottom'} side Board face.
+     * @param {{ touchesCircle: (x: number, y: number, radius: number) => boolean }} reach Silkscreen of the face.
+     * @returns {Cutout[]}
+     */
+    static #buildPadCutouts(pads, side, reach) {
+        // Boards have thousands of pads but only few different ones.
+        const shapes = new Map()
+        const cutouts = []
+        for (const pad of pads) {
+            if (
+                !PcbScene3dSilkscreenCopperCutoutBuilder.#hasVisiblePadSurface(
+                    pad,
+                    side
+                )
+            ) {
+                continue
+            }
+
+            const spec = PcbScene3dPadFactory.resolvePadSurfaceSpec(pad, side)
+            const radius =
+                Math.hypot(spec.offsetX, spec.offsetY) +
+                Math.hypot(spec.width, spec.height) / 2
+            if (
+                !reach.touchesCircle(
+                    Number(pad?.x || 0),
+                    Number(pad?.y || 0),
+                    radius
+                )
+            ) {
+                continue
+            }
+
+            const key =
+                spec.regions ||
+                [spec.kind, spec.width, spec.height, spec.cornerRadius].join()
+            let loops = shapes.get(key)
+            if (!loops) {
+                loops = spec.regions
+                    ? PcbScene3dPadOutline.polygons(spec.regions)
+                    : [
+                          PcbScene3dSilkscreenCopperCutoutBuilder.#buildPadLoop(
+                              spec
+                          )
+                      ]
+                shapes.set(key, loops)
+            }
+            for (const loop of loops) {
+                cutouts.push(PcbScene3dPadOutline.placeLoop(pad, loop, spec))
+            }
+        }
+        return cutouts
     }
 
     /**
@@ -310,36 +363,42 @@ export class PcbScene3dSilkscreenCopperCutoutBuilder {
 
     /**
      * Builds physical drill cutouts for the vias that reach each board face.
-     * Through-hole pad drills continue to apply to both faces. Faces with the
-     * same drills share their cutouts, so a message between threads contains
-     * them once.
+     * Through-hole pad drills continue to apply to both faces. Both faces share
+     * the cutout of a drill, so a message between threads contains it once.
      * @param {{ pads?: object[], vias?: object[] }} detail Scene detail.
-     * @param {{ top: boolean, bottom: boolean }} sides Faces that contain renderable silkscreen.
-     * @returns {{ top: { x: number, y: number }[][], bottom: { x: number, y: number }[][] }}
+     * @param {{ top: PcbScene3dSilkscreenReach | false, bottom: PcbScene3dSilkscreenReach | false }} reaches Silkscreen of each face, or false for a face without any.
+     * @returns {{ top: Cutout[], bottom: Cutout[] }}
      */
-    static #buildDrillCutouts(detail, sides) {
-        const all = Array.isArray(detail?.vias) ? detail.vias : []
-        const topVias = all.filter((via) =>
-            PcbScene3dViaLayerSpan.reachesSide(via, 'top')
-        )
-        const bottomVias = all.filter((via) =>
-            PcbScene3dViaLayerSpan.reachesSide(via, 'bottom')
-        )
-        const resolve = (vias) =>
-            PcbScene3dCopperDrillCutoutBuilder.resolve({ ...detail, vias })
-        const top = sides.top ? resolve(topVias) : []
-        const hasSameDrills =
-            topVias.length === bottomVias.length &&
-            topVias.every((via, index) => via === bottomVias[index])
+    static #buildDrillCutouts(detail, reaches) {
+        const vias = Array.isArray(detail?.vias) ? detail.vias : []
+        const cutouts = new Map()
+        const buildSide = (side) => {
+            const reach = reaches[side]
+            if (!reach) return []
 
-        return {
-            top,
-            bottom: !sides.bottom
-                ? []
-                : sides.top && hasSameDrills
-                  ? top
-                  : resolve(bottomVias)
+            return PcbScene3dDrillPathFactory.resolveBoardDrillSpecs({
+                ...detail,
+                vias: vias.filter((via) =>
+                    PcbScene3dViaLayerSpan.reachesSide(via, side)
+                )
+            })
+                .filter((drill) =>
+                    reach.touchesCircle(
+                        drill.x,
+                        drill.y,
+                        Math.max(drill.diameter, drill.slotLength || 0)
+                    )
+                )
+                .map((drill) => {
+                    const key = PcbScene3dDrillPathFactory.drillKey(drill)
+                    const cutout =
+                        cutouts.get(key) ||
+                        PcbScene3dCopperDrillCutoutBuilder.cutout(drill)
+                    cutouts.set(key, cutout)
+                    return cutout
+                })
         }
+        return { top: buildSide('top'), bottom: buildSide('bottom') }
     }
 
     /**
@@ -385,32 +444,6 @@ export class PcbScene3dSilkscreenCopperCutoutBuilder {
     }
 
     /**
-     * Builds one transformed pad keepout in board coordinates.
-     * @param {object} pad Normalized pad.
-     * @param {'top' | 'bottom'} side Board face.
-     * @returns {{ x: number, y: number }[]}
-     */
-    static #buildPadCutout(pad, side) {
-        const spec = PcbScene3dPadFactory.resolvePadSurfaceSpec(pad, side)
-        const rotationRad = (Number(pad?.rotation || 0) * Math.PI) / 180
-        const cosine = Math.cos(rotationRad)
-        const sine = Math.sin(rotationRad)
-        const centerX = Number(pad?.x || 0)
-        const centerY = Number(pad?.y || 0)
-
-        return PcbScene3dSilkscreenCopperCutoutBuilder.#buildPadLocalPoints(
-            spec
-        ).map((point) => {
-            const x = point.x + spec.offsetX
-            const y = point.y + spec.offsetY
-            return {
-                x: centerX + x * cosine - y * sine,
-                y: centerY + x * sine + y * cosine
-            }
-        })
-    }
-
-    /**
      * Builds one circular via keepout in board coordinates.
      * @param {object} via Normalized via.
      * @returns {{ x: number, y: number }[]}
@@ -426,6 +459,17 @@ export class PcbScene3dSilkscreenCopperCutoutBuilder {
             x: centerX + point.x,
             y: centerY + point.y
         }))
+    }
+
+    /**
+     * Builds the outline of one pad surface around its middle.
+     * @param {{ width: number, height: number, kind: 'circle' | 'rect' | 'rounded-rect', cornerRadius: number }} spec Pad surface.
+     * @returns {number[][]}
+     */
+    static #buildPadLoop(spec) {
+        return PcbScene3dSilkscreenCopperCutoutBuilder.#buildPadLocalPoints(
+            spec
+        ).map(({ x, y }) => [x, y])
     }
 
     /**

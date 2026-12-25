@@ -73,8 +73,7 @@ export class PcbScene3dMeshMerger {
                 )
             )
         }
-        for (const mesh of joinedMeshes) mesh.removeFromParent()
-        PcbScene3dStaticMeshes.removeEmptyGroups(root)
+        PcbScene3dStaticMeshes.removeEmptyGroups(root, joinedMeshes)
         return root
     }
 

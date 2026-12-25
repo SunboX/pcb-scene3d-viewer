@@ -131,6 +131,19 @@ test('Parts without a stated size get a body that covers their pads', () => {
     })
 })
 
+test('Pads on inner layers do not move the bodies of other parts', () => {
+    const inner = pad('9', 0, 0, { layer: 'inner1', pcb_component_id: 'other' })
+    const rows = [pad('1', 5, 3), pad('2', 5, 9), MODEL_ROW]
+    const expected = drawnBox(buildScene(rows))
+    assert.deepEqual(drawnBox(buildScene([inner, ...rows])), expected)
+    assert.deepEqual(
+        drawnBox(
+            buildScene([{ ...inner, pcb_component_id: 'part_1' }, ...rows])
+        ),
+        expected
+    )
+})
+
 test('Bodies of large parts keep a common height', () => {
     const scene = buildScene([pad('1', 0, 0), pad('2', 10, 10), MODEL_ROW])
     const { min, max } = drawnBox(scene)

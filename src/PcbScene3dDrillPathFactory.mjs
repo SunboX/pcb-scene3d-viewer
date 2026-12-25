@@ -50,7 +50,7 @@ export class PcbScene3dDrillPathFactory {
         const output = []
 
         for (const drillSpec of drillSpecs) {
-            const key = PcbScene3dDrillPathFactory.#buildCacheKey(drillSpec)
+            const key = PcbScene3dDrillPathFactory.drillKey(drillSpec)
             if (seen.has(key)) {
                 continue
             }
@@ -84,11 +84,9 @@ export class PcbScene3dDrillPathFactory {
      * @returns {string}
      */
     static circleKey(drill) {
-        return [
-            Number(drill?.x || 0).toFixed(4),
-            Number(drill?.y || 0).toFixed(4),
-            Number(drill?.holeDiameter || drill?.diameter || 0).toFixed(4)
-        ].join(':')
+        return [drill?.x, drill?.y, drill?.holeDiameter || drill?.diameter]
+            .map(PcbScene3dDrillPathFactory.#steps)
+            .join(':')
     }
 
     /**
@@ -422,17 +420,34 @@ export class PcbScene3dDrillPathFactory {
      * @param {{ x: number, y: number, diameter: number, slotLength?: number | null, rotationDeg?: number | null }} drillSpec
      * @returns {string}
      */
-    static #buildCacheKey(drillSpec) {
-        return [
-            Number(drillSpec.x || 0).toFixed(4),
-            Number(drillSpec.y || 0).toFixed(4),
-            Number(drillSpec.diameter || 0).toFixed(4),
-            String(drillSpec.shape || 'circle'),
-            Number(drillSpec.width || drillSpec.diameter || 0).toFixed(4),
-            Number(drillSpec.height || drillSpec.diameter || 0).toFixed(4),
-            Number(drillSpec.slotLength || 0).toFixed(4),
-            Number(drillSpec.rotationDeg || 0).toFixed(4)
-        ].join(':')
+    static drillKey(drillSpec) {
+        const { x, y, diameter, width, height, slotLength, rotationDeg } =
+            drillSpec
+        return (
+            [
+                x,
+                y,
+                diameter,
+                width || diameter,
+                height || diameter,
+                slotLength,
+                rotationDeg
+            ]
+                .map(PcbScene3dDrillPathFactory.#steps)
+                .join(':') +
+            ':' +
+            (drillSpec.shape || 'circle')
+        )
+    }
+
+    /**
+     * Counts a length or an angle in steps of 0.0001. Keys of whole numbers are
+     * built many times faster than keys with four decimals.
+     * @param {number | null | undefined} value Length in mil, or angle in degrees.
+     * @returns {number}
+     */
+    static #steps(value) {
+        return Math.round(Number(value || 0) * 10000)
     }
 
     /**

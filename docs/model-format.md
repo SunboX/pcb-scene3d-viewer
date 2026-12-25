@@ -354,7 +354,8 @@ Pads whose copper is neither a circle nor a rectangle carry `outlineRegions`: a
 list of regions, each a list of loops of `[x, y]` points in mils. The first loop
 of a region is its edge, the others are areas without copper. The points count
 from the pad's `x` and `y`, before its `rotation`, and hold for every face the
-pad reaches; the copper sizes state the box around them.
+pad reaches; the copper sizes state the box around them. Equal pads can refer to the
+same list, which makes a scene smaller and faster to draw.
 
 `board.contours` contains every independently extruded board or panel outline.
 The top-level board bounds center all detail, while runtime bodies, outlines,

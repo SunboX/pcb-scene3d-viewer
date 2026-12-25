@@ -17,6 +17,9 @@ The test suite covers:
 - drills and pads cut out of artwork and copper: every sampled point is covered exactly
   where it should be, pieces of the silkscreen overlap, and lists of pieces that are used
   again keep nothing of the time before;
+- pads with equal outlines and their common shape, copper below turned pads, silkscreen that
+  is only cut near its own lines, and the rows of a model that its scene is built from;
+- equal meshes that share their corners in GLTF and GLB files, each at its exact place;
 - holes of silkscreen areas in the export and over copper, and the width of cut lines beside
   whole ones;
 - texts in outline fonts on shared pictures: a free place for every text, texts that keep a

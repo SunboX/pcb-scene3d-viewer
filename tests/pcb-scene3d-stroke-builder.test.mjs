@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
 import test from 'node:test'
+import { PcbScene3dPrismCutter } from '../src/PcbScene3dPrismCutter.mjs'
 import { PcbScene3dStrokeBuilder } from '../src/PcbScene3dStrokeBuilder.mjs'
 import { PcbScene3dStrokeGeometryBuilder } from '../src/PcbScene3dStrokeGeometryBuilder.mjs'
 import { PcbScene3dStrokeJoints } from '../src/PcbScene3dStrokeJoints.mjs'
@@ -407,6 +408,70 @@ test('strokes keep a smallest width and accept missing numbers', () => {
             Number.isFinite
         )
     )
+})
+
+test('strokes are cut a few at a time, so the work can be followed', () => {
+    const random = PolygonFixtures.random(5)
+    const between = (from, to) => from + random() * (to - from)
+    const count = 3000
+    const tracks = Array.from({ length: count }, () => {
+        const x = between(0, 1000)
+        const y = between(0, 1000)
+        return [at(x, y), at(x + between(-40, 40), y + between(-40, 40))]
+    })
+    const holes = Array.from({ length: 200 }, () => {
+        const [x, y, size] = [between(0, 1000), between(0, 1000), between(2, 9)]
+        return [
+            at(x - size, y - size),
+            at(x + size, y - size),
+            at(x + size, y + size),
+            at(x - size, y + size)
+        ]
+    })
+    const create = (cutter) => {
+        const strokes = new PcbScene3dStrokeBuilder({
+            topZ: 1,
+            bottomZ: 0,
+            cutter
+        })
+        for (const [start, end] of tracks) strokes.addTrack(start, end, 4)
+        return strokes
+    }
+    const expected = new PcbScene3dPrismCutter(holes).remaining(
+        create(new PcbScene3dPrismCutter(holes)).build()
+    )
+
+    const cutter = new PcbScene3dPrismCutter(holes)
+    let followed = 0
+    const cutAt = []
+    const { remaining } = cutter
+    cutter.remaining = (positions) => {
+        cutAt.push(followed)
+        return remaining.call(cutter, positions)
+    }
+    const positions = create(cutter).buildCut(function* (strokes) {
+        for (const stroke of strokes) {
+            yield stroke
+            followed += 1
+        }
+    })
+
+    assert.deepEqual(positions, expected)
+    assert.equal(followed, count)
+    assert.ok(cutAt.length > 5, `${cutAt.length} portions`)
+    const largest = Math.max(
+        ...cutAt.map((done, index) => done - (cutAt[index - 1] ?? 0))
+    )
+    assert.ok(largest < count / 5, `${largest} strokes at once`)
+
+    // Nothing has to be cut without a cutter.
+    let passed = 0
+    const whole = create(null).buildCut((strokes) => {
+        passed = strokes.length
+        return strokes
+    })
+    assert.equal(passed, count)
+    assert.deepEqual(whole, create(null).build())
 })
 
 test('public stroke geometry appends to plain lists with all its options', () => {

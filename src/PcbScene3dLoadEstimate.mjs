@@ -2,6 +2,9 @@ import { PcbScene3dCopperLayerFilter } from './PcbScene3dCopperLayerFilter.mjs'
 import { PcbScene3dModelLoadCost } from './PcbScene3dModelLoadCost.mjs'
 import { PcbScene3dModelPlacements } from './PcbScene3dModelPlacements.mjs'
 
+/** Batch of a part whose records take no time worth mentioning. */
+const PADS = 'pads'
+
 /** Parts of a 3D view in the order in which the view waits for them. */
 const PARTS = ['board', 'artwork', 'copper', 'models']
 
@@ -11,11 +14,13 @@ const PARTS = ['board', 'artwork', 'copper', 'models']
  * alone say little: the last of 66 models can take longer than everything
  * before it, including thousands of lines and pads. The constants were
  * measured with fourteen boards. They count only the time in which the view
- * waits for a part, since workers build the parts at the same time.
+ * waits for a part, since workers build the parts at the same time. Pads are
+ * no part of them: equal pads share one shape, so even thousands take hardly
+ * any time beside the lines and areas of the copper.
  */
 export class PcbScene3dLoadEstimate {
     static #FIXED_MS = { board: 50, artwork: 35, copper: 10 }
-    static #MS_PER_RECORD = { board: 0.08, artwork: 0.0125, copper: 0.02 }
+    static #MS_PER_RECORD = { board: 0.08, artwork: 0.0125, copper: 0.025 }
 
     /** @type {Record<string, number>} */
     #records
@@ -90,6 +95,8 @@ export class PcbScene3dLoadEstimate {
      * @returns {void}
      */
     countRecords(part, { stage, completed }) {
+        if (stage === PADS) return
+
         const batch = part + '/' + stage
         const previous = this.#batches.get(batch) || 0
         this.#batches.set(batch, completed)
@@ -131,9 +138,7 @@ export class PcbScene3dLoadEstimate {
         const counts = {
             board: count(
                 vias,
-                pads?.filter(
-                    (pad) => pad.holeSizeMil > 0 || pad.holeDiameterMil > 0
-                )
+                pads?.filter((pad) => pad.holeDiameter > 0)
             ),
             artwork: 0,
             copper: 0
@@ -149,13 +154,12 @@ export class PcbScene3dLoadEstimate {
                     drawn?.texts
                 )
             }
-            // Copper of inner layers is not visible. Pads are read for each face.
+            // Copper of inner layers is not visible.
             counts.copper += count(
                 PcbScene3dCopperLayerFilter.tracks(tracks, side),
                 PcbScene3dCopperLayerFilter.arcs(arcs, side),
                 PcbScene3dCopperLayerFilter.fills(fills, side),
-                PcbScene3dCopperLayerFilter.fills(polygons, side),
-                pads
+                PcbScene3dCopperLayerFilter.fills(polygons, side)
             )
         }
         return counts

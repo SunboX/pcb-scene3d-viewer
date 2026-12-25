@@ -10,17 +10,18 @@ import { MeshFixtures } from './helpers/MeshFixtures.mjs'
 const TRACK = { x1: 0, y1: 0, x2: 50, y2: 0, width: 5 }
 
 /**
- * Creates a clock that is set by hand and counts the frames it was asked for.
- * @returns {{ time: number, frames: number, performance: object, requestAnimationFrame: (callback: () => void) => void }}
+ * Creates a clock that is set by hand and counts how often other tasks got
+ * their turn.
+ * @returns {{ time: number, turns: number, performance: object, setTimeout: (callback: () => void) => void }}
  */
 function createClock() {
     const clock = {
         time: 0,
-        frames: 0,
+        turns: 0,
         performance: { now: () => clock.time },
-        requestAnimationFrame(callback) {
-            clock.frames += 1
-            clock.time += 16
+        setTimeout(callback) {
+            clock.turns += 1
+            clock.time += 5
             callback()
         }
     }
@@ -60,21 +61,40 @@ function heights(group) {
     return [box.min.z, box.max.z].map((value) => Number(value.toFixed(2)))
 }
 
-test('long work only waits for a frame after its share of the last one', async () => {
+test('long work lets other tasks run only after its share of a frame', async () => {
     const clock = createClock()
     const budget = new PcbScene3dFrameBudget(clock)
     const pauseAfter = async (milliseconds) => {
         clock.time += milliseconds
         await budget.pause()
-        return clock.frames
+        return clock.turns
     }
     assert.equal(await pauseAfter(0), 0)
     assert.equal(await pauseAfter(6), 0)
     assert.equal(await pauseAfter(3), 0)
     assert.equal(await pauseAfter(1), 1)
-    // The next share starts with the new frame.
+    // The next share starts after the other tasks.
     assert.equal(await pauseAfter(9), 1)
     assert.equal(await pauseAfter(40), 2)
+})
+
+test('timers run between the shares of long work', async () => {
+    const budget = new PcbScene3dFrameBudget()
+    let isDue = false
+    setTimeout(() => (isDue = true), 0)
+    const end = performance.now() + 5000
+    while (!isDue && performance.now() < end) await budget.pause()
+    assert.ok(isDue)
+})
+
+test('artwork gets ready while the browser shows no frames', async (t) => {
+    globalThis.requestAnimationFrame = () => 0
+    t.after(() => delete globalThis.requestAnimationFrame)
+    let time = 0
+    t.mock.method(performance, 'now', () => (time += 20))
+    const tracks = Array.from({ length: 200 }, () => TRACK)
+    const { groups } = await loadArtwork({ silkscreen: { top: { tracks } } })
+    assert.equal(MeshFixtures.meshes(groups.get('silkscreen')).length, 1)
 })
 
 test('rows of stages that nobody waits for are marked', () => {

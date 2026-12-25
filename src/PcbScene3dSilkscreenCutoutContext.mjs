@@ -1,6 +1,7 @@
 import { PcbScene3dAabbIndex } from './PcbScene3dAabbIndex.mjs'
 import { PcbScene3dBoardEdgeCutoutBuilder } from './PcbScene3dBoardEdgeCutoutBuilder.mjs'
 import { PcbScene3dDrillCutoutFilter } from './PcbScene3dDrillCutoutFilter.mjs'
+import { PcbScene3dOutlineBounds } from './PcbScene3dOutlineBounds.mjs'
 import { PcbScene3dPreparedPolygon } from './PcbScene3dPreparedPolygon.mjs'
 import { PcbScene3dPrismCutter } from './PcbScene3dPrismCutter.mjs'
 
@@ -121,11 +122,10 @@ export class PcbScene3dSilkscreenCutoutContext {
         if (!this.#surfaceCutouts.length) return this.#surfaceCutouts
 
         this.#cutoutIndex ??= new PcbScene3dAabbIndex(this.#surfaceCutouts, {
-            resolveBounds: (cutout) =>
-                PcbScene3dSilkscreenCutoutContext.#bounds([cutout])
+            resolveBounds: (cutout) => PcbScene3dOutlineBounds.resolve([cutout])
         })
         return this.#cutoutIndex.query(
-            PcbScene3dSilkscreenCutoutContext.#bounds(outlines),
+            PcbScene3dOutlineBounds.resolve(outlines),
             {
                 epsilon: PcbScene3dSilkscreenCutoutContext.#GEOMETRY_EPSILON,
                 stable: true
@@ -277,40 +277,6 @@ export class PcbScene3dSilkscreenCutoutContext {
         }
 
         return { points, appliedCutouts }
-    }
-
-    /**
-     * Resolves the common bounds of outlines. An arc between two points can
-     * bulge out of them, so its whole circle counts.
-     * @param {{ x: number, y: number, isArc?: boolean, centerX?: number, centerY?: number, radius?: number }[][]} outlines Outlines.
-     * @returns {{ minX: number, maxX: number, minY: number, maxY: number }}
-     */
-    static #bounds(outlines) {
-        const bounds = {
-            minX: Infinity,
-            maxX: -Infinity,
-            minY: Infinity,
-            maxY: -Infinity
-        }
-        const include = (x, y, reach) => {
-            bounds.minX = Math.min(bounds.minX, x - reach)
-            bounds.maxX = Math.max(bounds.maxX, x + reach)
-            bounds.minY = Math.min(bounds.minY, y - reach)
-            bounds.maxY = Math.max(bounds.maxY, y + reach)
-        }
-        for (const outline of outlines) {
-            for (const point of outline) {
-                include(point.x, point.y, 0)
-                if (point.isArc && Number(point.radius) > 0) {
-                    include(
-                        Number(point.centerX) || 0,
-                        Number(point.centerY) || 0,
-                        Number(point.radius)
-                    )
-                }
-            }
-        }
-        return bounds
     }
 
     /**

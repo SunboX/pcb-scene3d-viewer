@@ -10,6 +10,18 @@ runtime therefore builds few meshes, without changing the picture.
 instances of one mesh. The factories return the same geometry for equal shapes. A mesh holds at
 most 256 instances that lie close together, so parts of a board beside the view are still skipped.
 
+A board has thousands of pads but only few different ones. `PcbScene3dPadOutlineResolver` turns the
+outline of every pad back and compares it with the ones it knows. Points may differ by 0.001 mil,
+because places on a board are rounded. Equal pads refer to the same `outlineRegions`, so messages
+between threads contain a shape once, and everything that is worked out for it is worked out once.
+
+`PcbScene3dCurveSegments` divides round corners and holes of pads and vias into as many pieces as
+the round ends of tracks need. More would not be visible.
+
+A via of CircuitJSON can have a row of its own and be a point on the route of a trace. Both state
+the same copper, so only the row is built. The point on the route does not know whether the solder
+mask is open there.
+
 ## Joined meshes
 
 `PcbScene3dMeshMerger` joins the batches of the silkscreen and of the solder paste, and
@@ -73,6 +85,12 @@ A board can take millions of such cuts. The pieces therefore live in `PcbScene3d
 buffers that all cutters fill again and again. An array for every piece would keep the garbage
 collector busy.
 
+Most pads and drills are never near anything that they could be cut out of.
+`PcbScene3dSilkscreenReach` therefore leaves out openings without silkscreen, and
+`PcbScene3dPrismIndex` only works out the planes of an opening when a triangle comes near it.
+Tracks and arcs are built and cut a few thousand triangles at a time, so the progress follows the
+work and no list ever holds the whole copper before it is cut.
+
 An opening counts as a circle only if its points lie all around the center. The corners of a pad
 or the ends of a track can be equally far from it, too, but long straight edges connect them.
 
@@ -80,8 +98,9 @@ or the ends of a track can be equally far from it, too, but long straight edges 
 
 The first picture shows the board without its drills. A [worker](generated-geometry-workers.md)
 builds the exact board and then the copper, while the silkscreen, the solder paste, and the models
-load on the main thread. The artwork pauses for the next frame whenever it has worked for 10
-milliseconds, so the view stays usable.
+load on the main thread. The artwork lets other tasks run whenever it has worked for 10
+milliseconds, so the view stays usable. It does not wait for the next frame: a busy browser shows
+only some of them and a hidden page none, and 0.6 seconds of work on a silkscreen took 2.2 seconds.
 
 Copper joins the scene after the artwork, even if the worker is done before. Where surfaces have
 the same depth, Three.js shows the one whose material was created last.

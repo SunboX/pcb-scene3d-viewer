@@ -9,6 +9,8 @@ import { PcbScene3dCutoutCircleDetector } from './PcbScene3dCutoutCircleDetector
 export class PcbScene3dCopperOcclusionPlanes {
     /** Numbers per plane: x and y of its normal, its offset, and the ends of its edge. */
     static PLANE_LENGTH = 5
+    /** Deepest dent in mil that an outline loses, about one micrometer. */
+    static #MAX_DENT = 0.05
 
     /**
      * Decomposes simple concave contours while retaining convex contours whole.
@@ -43,8 +45,11 @@ export class PcbScene3dCopperOcclusionPlanes {
                 result.push(this.#circle(circle, points.length))
                 continue
             }
-            if (this.#isConvex(points)) {
-                result.push(this.#polygon(points))
+            const convex = this.#isConvex(points)
+                ? points
+                : this.#withoutDents(points)
+            if (convex) {
+                result.push(this.#polygon(convex))
                 continue
             }
             const indices = earcut(points.flatMap(({ x, y }) => [x, y]))
@@ -83,11 +88,80 @@ export class PcbScene3dCopperOcclusionPlanes {
     }
 
     /**
-     * Builds normalized inward half planes for either contour winding.
-     * @param {object[]} points Convex contour vertices.
-     * @returns {object} Prepared prism.
+     * Straightens an outline that is convex apart from tiny dents. Files round
+     * their coordinates, and where an edge meets a round corner that bends the
+     * outline inward by less than anybody can see. It would fall into many thin
+     * triangles otherwise.
+     * @param {object[]} points Contour vertices.
+     * @returns {object[] | null} Convex contour, or null for real notches.
      */
-    static #polygon(points) {
+    static #withoutDents(points) {
+        const direction = this.#direction(points)
+        if (!direction) return null
+
+        // The leftmost corner surely belongs to the convex outline.
+        let first = 0
+        for (let i = 1; i < points.length; i += 1) {
+            if (points[i].x < points[first].x) first = i
+        }
+        const around = (index) => points[(first + index) % points.length]
+        const kept = [0]
+        for (let i = 1; i <= points.length; i += 1) {
+            while (
+                kept.length > 1 &&
+                direction *
+                    this.#turn(
+                        around(kept.at(-2)),
+                        around(kept.at(-1)),
+                        around(i)
+                    ) <=
+                    0
+            ) {
+                kept.pop()
+            }
+            kept.push(i)
+        }
+        if (kept.length < 4) return null
+
+        for (let i = 1; i < kept.length; i += 1) {
+            const a = around(kept[i - 1])
+            const b = around(kept[i])
+            const x = b.x - a.x
+            const y = b.y - a.y
+            const length = Math.sqrt(x * x + y * y)
+            for (let left = kept[i - 1] + 1; left < kept[i]; left += 1) {
+                const point = around(left)
+                const depth = (direction * this.#turn(a, b, point)) / length
+                const place = x * (point.x - a.x) + y * (point.y - a.y)
+                if (
+                    !(Math.abs(depth) <= this.#MAX_DENT) ||
+                    place < 0 ||
+                    place > length * length
+                ) {
+                    return null
+                }
+            }
+        }
+        return kept.slice(1).map((index) => around(index))
+    }
+
+    /**
+     * Measures how far a path turns at its middle one of three points.
+     * @param {{ x: number, y: number }} a First point.
+     * @param {{ x: number, y: number }} b Second point.
+     * @param {{ x: number, y: number }} c Third point.
+     * @returns {number} Double area between them, positive for a turn to the left.
+     */
+    static #turn(a, b, c) {
+        return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+    }
+
+    /**
+     * Resolves the winding of a contour.
+     * @param {object[]} points Contour vertices.
+     * @returns {number} One for counter-clockwise, minus one for clockwise.
+     */
+    static #direction(points) {
         let area = 0
         const origin = points[0]
         for (let i = 1; i + 1 < points.length; i += 1) {
@@ -95,7 +169,16 @@ export class PcbScene3dCopperOcclusionPlanes {
                 (points[i].x - origin.x) * (points[i + 1].y - origin.y) -
                 (points[i].y - origin.y) * (points[i + 1].x - origin.x)
         }
-        const direction = Math.sign(area)
+        return Math.sign(area)
+    }
+
+    /**
+     * Builds normalized inward half planes for either contour winding.
+     * @param {object[]} points Convex contour vertices.
+     * @returns {object} Prepared prism.
+     */
+    static #polygon(points) {
+        const direction = this.#direction(points)
         const planes = new Float64Array(points.length * this.PLANE_LENGTH)
         let end = 0
         const bounds = {

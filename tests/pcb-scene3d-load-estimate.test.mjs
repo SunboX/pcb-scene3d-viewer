@@ -167,6 +167,35 @@ test('the view does not wait for copper of inner layers', () => {
     assert.ok(shares[2] > 0.6, shares.join(' '))
 })
 
+test('holes take time, and pads take none beside the lines of the copper', () => {
+    // Share that is over once the board with its holes is there.
+    const afterBoard = (pads) => {
+        const scene = createScene([], 5000)
+        scene.detail.pads = pads
+        return loadGeometry(scene).shares[1]
+    }
+    const pads = (holeDiameter) =>
+        Array.from({ length: 10000 }, () => ({ sizeTopX: 60, holeDiameter }))
+    const withoutPads = afterBoard([])
+    assert.equal(afterBoard(pads(0)), withoutPads)
+    assert.ok(afterBoard(pads(30)) > withoutPads + 0.4)
+
+    // Pads that are ready do not stand for lines that are not.
+    const shares = []
+    const scene = createScene([], 5000)
+    scene.detail.pads = pads(0)
+    const progress = new PcbScene3dLoadProgress(
+        ({ overall }) => shares.push(overall),
+        scene
+    )
+    progress.start('copper')
+    const report = progress.observer('copper')
+    report({ stage: 'pads', completed: 20000, total: 20000 })
+    assert.equal(shares[1], shares[0])
+    report({ stage: 'tracks', completed: 2500, total: 5000 })
+    assert.ok(shares[2] > shares[1])
+})
+
 test('batches without records leave the progress a number', () => {
     const { progress, last } = loadGeometry(createScene([], 0))
     assert.ok(last() > 0.99, String(last()))
@@ -203,8 +232,8 @@ test('a board that is a single model waits for it', () => {
 test('late batches of a finished part do not lower the progress', () => {
     const { progress, last } = loadGeometry(createScene(place('a.step', 100)))
     const before = last()
-    progress.observer('copper')({ stage: 'pads', completed: 0, total: 9 })
-    progress.observer('copper')({ stage: 'pads', completed: 9, total: 9 })
+    progress.observer('copper')({ stage: 'fills', completed: 0, total: 9 })
+    progress.observer('copper')({ stage: 'fills', completed: 9, total: 9 })
     progress.countModels(0, 1, { share: 0 })
     assert.equal(last(), before)
 })

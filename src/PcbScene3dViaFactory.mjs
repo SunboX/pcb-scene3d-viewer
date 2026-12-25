@@ -1,3 +1,4 @@
+import { PcbScene3dCurveSegments } from './PcbScene3dCurveSegments.mjs'
 import { PcbScene3dDrillPathFactory } from './PcbScene3dDrillPathFactory.mjs'
 import { PcbScene3dViaLayerSpan } from './PcbScene3dViaLayerSpan.mjs'
 
@@ -10,6 +11,7 @@ export class PcbScene3dViaFactory {
     static #PAD_BARREL_WALL_FRACTION = 0.09
     static #SURFACE_COPPER_DEPTH_MIL = 2
     static #SURFACE_MASK_Z_OFFSET_MIL = 1.3
+    static #MAX_CURVE_SEGMENTS = 24
 
     /**
      * Builds the via mesh group for one scene.
@@ -232,7 +234,10 @@ export class PcbScene3dViaFactory {
                 PcbScene3dViaFactory.#buildCirclePath(THREE, holeDiameter / 2)
             )
         }
-        const geometry = new THREE.ShapeGeometry(shape, 24)
+        const geometry = new THREE.ShapeGeometry(
+            shape,
+            PcbScene3dViaFactory.#curveSegments(diameter / 2)
+        )
         geometryCache.set(key, geometry)
         return geometry
     }
@@ -316,7 +321,7 @@ export class PcbScene3dViaFactory {
             geometry = new THREE.ExtrudeGeometry(shape, {
                 depth,
                 bevelEnabled: false,
-                curveSegments: 24,
+                curveSegments: PcbScene3dViaFactory.#curveSegments(outerRadius),
                 steps: 1
             })
             geometry.translate?.(0, 0, -depth / 2)
@@ -331,6 +336,18 @@ export class PcbScene3dViaFactory {
 
         geometryCache.set(cacheKey, geometry)
         return geometry
+    }
+
+    /**
+     * Resolves how finely a ring is drawn.
+     * @param {number} radius Radius of its outer side in mil.
+     * @returns {number}
+     */
+    static #curveSegments(radius) {
+        return PcbScene3dCurveSegments.resolve(
+            [{ radius, sweep: Math.PI }],
+            PcbScene3dViaFactory.#MAX_CURVE_SEGMENTS
+        )
     }
 
     /**
@@ -386,7 +403,7 @@ export class PcbScene3dViaFactory {
         const geometry = new THREE.ExtrudeGeometry(shape, {
             depth,
             bevelEnabled: false,
-            curveSegments: 24,
+            curveSegments: PcbScene3dViaFactory.#curveSegments(outerRadius),
             steps: 1
         })
         geometry.translate?.(0, 0, -depth / 2)

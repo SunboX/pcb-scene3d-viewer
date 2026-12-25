@@ -257,3 +257,94 @@ test('PcbScene3dCircuitJsonAdapter leaves thermal spokes of inner planes out', (
     assert.deepEqual(layerIds(['inner1', 'bottom']), [32])
     assert.deepEqual(layerIds([]), [1])
 })
+
+/**
+ * Builds a trace that changes its side in a via.
+ * @param {string} id Trace ID.
+ * @param {object} [via] More fields of the via on the route.
+ * @returns {object}
+ */
+function createTraceWithVia(id, via = {}) {
+    return {
+        type: 'pcb_trace',
+        pcb_trace_id: id,
+        route: [
+            { route_type: 'wire', x: 1, y: 1, width: 0.2, layer: 'top' },
+            {
+                route_type: 'via',
+                x: 2,
+                y: 1,
+                from_layer: 'top',
+                to_layer: 'bottom',
+                outer_diameter: 0.6,
+                hole_diameter: 0.3,
+                ...via
+            },
+            { route_type: 'wire', x: 2, y: 3, width: 0.2, layer: 'bottom' }
+        ]
+    }
+}
+
+test('a via on the routes of several traces is built once as its own row states it', () => {
+    const own = {
+        type: 'pcb_via',
+        pcb_via_id: 'via',
+        x: 2,
+        y: 1,
+        outer_diameter: 0.6,
+        hole_diameter: 0.3,
+        layers: ['top', 'bottom'],
+        is_tented: false
+    }
+    const other = createTraceWithVia('b', {
+        from_layer: 'bottom',
+        to_layer: 'top'
+    })
+    const { vias, tracks } = PcbScene3dCircuitJsonAdapter.build([
+        createBoard(),
+        createTraceWithVia('a'),
+        other,
+        own
+    ]).detail
+    assert.equal(vias.length, 1)
+    // Points on a route do not state that the via is bare.
+    assert.equal(vias[0].isTentingTop, false)
+    assert.equal(vias[0].isTentingBottom, false)
+    assert.equal(tracks.length, 4)
+
+    // Without a row of its own the first trace tells what the via is like.
+    const { vias: routed } = PcbScene3dCircuitJsonAdapter.build([
+        createBoard(),
+        createTraceWithVia('a'),
+        other,
+        createTraceWithVia('c', { x: 4 })
+    ]).detail
+    assert.deepEqual(
+        routed.map(({ x }) => Math.round(x)),
+        [79, 157]
+    )
+})
+
+test('vias between other layers at the same place stay', () => {
+    const blind = {
+        type: 'pcb_via',
+        pcb_via_id: 'blind',
+        x: 2,
+        y: 1,
+        outer_diameter: 0.4,
+        hole_diameter: 0.2,
+        layers: ['top', 'inner1']
+    }
+    const build = (via) =>
+        PcbScene3dCircuitJsonAdapter.build([
+            createBoard(),
+            blind,
+            createTraceWithVia('a', via)
+        ]).detail.vias
+
+    assert.equal(build({ to_layer: 'inner1' }).length, 1)
+    assert.equal(build({ from_layer: 'inner2' }).length, 2)
+    // A row without a size describes nothing.
+    delete blind.outer_diameter
+    assert.equal(build({ to_layer: 'inner1' }).length, 2)
+})

@@ -1,9 +1,10 @@
 import { PcbScene3dRuntimeHelpers } from './PcbScene3dRuntimeHelpers.mjs'
 
 /**
- * Lets long work on the main thread pause for the next frame, but only after
- * it has used up its share of the current one. Waiting for a frame after every
- * small step would take many times longer than the work itself.
+ * Splits long work on the main thread into shares of a frame. Between them,
+ * input and a frame that is due get their turn. The work never waits for the
+ * next frame: a busy browser shows only some of them and a hidden page none,
+ * so the waiting would take many times longer than the work itself.
  */
 export class PcbScene3dFrameBudget {
     static #SHARE_MS = 10
@@ -13,7 +14,7 @@ export class PcbScene3dFrameBudget {
 
     /**
      * Starts the first share.
-     * @param {typeof globalThis} [scope] Global object with a clock and a frame scheduler.
+     * @param {typeof globalThis} [scope] Global object with a clock and message channels.
      */
     constructor(scope = globalThis) {
         this.#scope = scope
@@ -21,7 +22,7 @@ export class PcbScene3dFrameBudget {
     }
 
     /**
-     * Waits for the next frame when the share is used up.
+     * Lets other tasks run when the share is used up.
      * @returns {Promise<void>}
      */
     async pause() {
@@ -29,7 +30,7 @@ export class PcbScene3dFrameBudget {
             return
         }
 
-        await PcbScene3dRuntimeHelpers.yieldToNextFrame(this.#scope)
+        await PcbScene3dRuntimeHelpers.yieldToOtherTasks(this.#scope)
         this.#startedAt = this.#now()
     }
 

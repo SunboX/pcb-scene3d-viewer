@@ -130,7 +130,7 @@ test('chunked silkscreen prepares cutout coordinates and cutting planes once per
         return originalResolve.apply(this, args)
     }
     PcbScene3dCopperOcclusionPlanes.prepare = function (...args) {
-        planePreparations += 1
+        planePreparations += args[0].length
         return originalPrepare.apply(this, args)
     }
     try {
@@ -153,7 +153,8 @@ test('chunked silkscreen prepares cutout coordinates and cutting planes once per
         assert.equal(yieldCount, 6)
         assert.equal(normalizedCutoutPoints, 64)
         assert.equal(circlePreparations, 4)
-        assert.equal(planePreparations, 2)
+        // Two cutouts on each side.
+        assert.equal(planePreparations, 4)
     } finally {
         PcbScene3dCutoutCircleDetector.resolve = originalResolve
         PcbScene3dCopperOcclusionPlanes.prepare = originalPrepare
@@ -174,7 +175,7 @@ test('tracks, arcs, text and fill seams share the cutting planes of their side',
     const originalPrepare = PcbScene3dCopperOcclusionPlanes.prepare
     let planePreparations = 0
     PcbScene3dCopperOcclusionPlanes.prepare = function (...args) {
-        planePreparations += 1
+        planePreparations += args[0].length
         return originalPrepare.apply(this, args)
     }
     try {
@@ -187,8 +188,9 @@ test('tracks, arcs, text and fill seams share the cutting planes of their side',
         )
         assert.ok(snapshot(group).length > 6)
         // The fill holes are fully represented by shape paths. All clipped
-        // strokes, including seams and text, use the planes of their side.
-        assert.equal(planePreparations, 2)
+        // strokes, including seams and text, use the planes of their side,
+        // which has two cutouts.
+        assert.equal(planePreparations, 4)
     } finally {
         PcbScene3dCopperOcclusionPlanes.prepare = originalPrepare
     }

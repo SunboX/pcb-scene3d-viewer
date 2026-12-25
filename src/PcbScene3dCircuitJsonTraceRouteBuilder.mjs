@@ -6,16 +6,73 @@ import { PcbScene3dViaLayerSpan } from './PcbScene3dViaLayerSpan.mjs'
  * Converts CircuitJSON trace routes into scene copper tracks and vias.
  */
 export class PcbScene3dCircuitJsonTraceRouteBuilder {
+    /** Vias whose centers are this many mils apart lie at the same place. */
+    static #SAME_PLACE = 0.001
+
     /**
      * Builds via detail primitives from standalone vias and route via entries.
+     * A via may have an element of its own and lie on the routes of several
+     * traces. It is built once, as its own element describes it.
      * @param {{ elementsByType: Map<string, object[]> }} index CircuitJSON index.
      * @returns {object[]}
      */
     static buildVias(index) {
-        return [
-            ...PcbScene3dCircuitJsonTraceRouteBuilder.#standaloneVias(index),
-            ...PcbScene3dCircuitJsonTraceRouteBuilder.#routeVias(index)
-        ]
+        const vias =
+            PcbScene3dCircuitJsonTraceRouteBuilder.#standaloneVias(index)
+        const viasByPlace = new Map()
+        vias.forEach((via) =>
+            PcbScene3dCircuitJsonTraceRouteBuilder.#addToPlace(viasByPlace, via)
+        )
+        for (const via of PcbScene3dCircuitJsonTraceRouteBuilder.#routeVias(
+            index
+        )) {
+            const others = PcbScene3dCircuitJsonTraceRouteBuilder.#addToPlace(
+                viasByPlace,
+                via
+            )
+            const isKnown = others.some((other) =>
+                PcbScene3dCircuitJsonTraceRouteBuilder.#includesVia(other, via)
+            )
+            if (!isKnown) vias.push(via)
+        }
+        return vias
+    }
+
+    /**
+     * Adds a via to all others at its place.
+     * @param {Map<string, object[]>} viasByPlace Vias by place.
+     * @param {{ x: number, y: number }} via Via.
+     * @returns {object[]} Vias that were there before.
+     */
+    static #addToPlace(viasByPlace, via) {
+        const place = [via.x, via.y]
+            .map((value) =>
+                Math.round(
+                    value / PcbScene3dCircuitJsonTraceRouteBuilder.#SAME_PLACE
+                )
+            )
+            .join(':')
+        const others = viasByPlace.get(place) || []
+        viasByPlace.set(place, [...others, via])
+        return others
+    }
+
+    /**
+     * Tells whether a via shows on every board face that another one at the
+     * same place reaches. Vias between different layers may lie on each other.
+     * @param {{ diameter: number }} via Via.
+     * @param {object} other Other via at the same place.
+     * @returns {boolean}
+     */
+    static #includesVia(via, other) {
+        return (
+            via.diameter > 0 &&
+            ['top', 'bottom'].every(
+                (side) =>
+                    PcbScene3dViaLayerSpan.reachesSide(via, side) ||
+                    !PcbScene3dViaLayerSpan.reachesSide(other, side)
+            )
+        )
     }
 
     /**

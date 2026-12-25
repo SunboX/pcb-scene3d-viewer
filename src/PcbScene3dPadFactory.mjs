@@ -1,4 +1,5 @@
 import { PcbScene3dAabbIndex } from './PcbScene3dAabbIndex.mjs'
+import { PcbScene3dCurveSegments } from './PcbScene3dCurveSegments.mjs'
 import { PcbScene3dWorkProgress } from './PcbScene3dWorkProgress.mjs'
 import { PcbScene3dDrillPathFactory } from './PcbScene3dDrillPathFactory.mjs'
 import { PcbScene3dBoardEdgeCutoutBuilder } from './PcbScene3dBoardEdgeCutoutBuilder.mjs'
@@ -18,6 +19,7 @@ export class PcbScene3dPadFactory {
     static #DRILL_SAMPLE_POINTS = 72
     static #CUTOUT_MAX_EDGE_LENGTH = 1.5
     static #CUTOUT_FACE_MAX_EDGE_LENGTH = 8
+    static #MAX_CURVE_SEGMENTS = 16
 
     /**
      * Builds the pad mesh group for one scene.
@@ -40,6 +42,7 @@ export class PcbScene3dPadFactory {
             polygonOffsetUnits: -2
         })
         const geometryCache = new Map()
+        const outlineNumbers = new Map()
         const side = PcbScene3dPadFactory.#normalizeSide(options?.side)
         const mirrorY = Boolean(options?.mirrorY)
         const detail = { pads: pads || [] }
@@ -61,12 +64,20 @@ export class PcbScene3dPadFactory {
                 boardDrills,
                 mirrorY
             )
-            const geometry = PcbScene3dPadFactory.#resolveGeometry(
-                THREE,
-                geometryCache,
-                mirrorY ? PcbScene3dPadOutline.mirroredSpec(spec) : spec,
-                drillCutouts
+            const geometryKey = PcbScene3dPadFactory.#buildGeometryCacheKey(
+                spec,
+                drillCutouts,
+                outlineNumbers
             )
+            let geometry = geometryCache.get(geometryKey)
+            if (!geometry) {
+                geometry = PcbScene3dPadFactory.#buildGeometry(
+                    THREE,
+                    mirrorY ? PcbScene3dPadOutline.mirroredSpec(spec) : spec,
+                    drillCutouts
+                )
+                geometryCache.set(geometryKey, geometry)
+            }
             const point = PcbScene3dPadFactory.#normalizePoint(
                 normalizeBoardPoint,
                 Number(pad?.x || 0),
@@ -273,23 +284,13 @@ export class PcbScene3dPadFactory {
     }
 
     /**
-     * Resolves or creates one reusable geometry for the pad spec.
+     * Builds the geometry of one pad spec.
      * @param {any} THREE
-     * @param {Map<string, any>} geometryCache
      * @param {{ width: number, height: number, kind: 'circle' | 'rect' | 'rounded-rect', radius: number, cornerRadius: number, hasHole: boolean, holeDiameter: number, holeSlotLength: number | null, holeRotation: number }} spec
      * @param {{ x: number, y: number, diameter: number, slotLength?: number | null, rotationDeg?: number | null }[]} drillCutouts
      * @returns {any}
      */
-    static #resolveGeometry(THREE, geometryCache, spec, drillCutouts) {
-        const cacheKey = PcbScene3dPadFactory.#buildGeometryCacheKey(
-            spec,
-            drillCutouts
-        )
-        const cached = geometryCache.get(cacheKey)
-        if (cached) {
-            return cached
-        }
-
+    static #buildGeometry(THREE, spec, drillCutouts) {
         let geometry
         if (
             spec.kind === 'polygon' ||
@@ -343,7 +344,10 @@ export class PcbScene3dPadFactory {
             geometry = new THREE.ExtrudeGeometry(shape, {
                 depth: PcbScene3dPadFactory.#PAD_THICKNESS_MIL,
                 bevelEnabled: false,
-                curveSegments: 16,
+                curveSegments: PcbScene3dPadFactory.#curveSegments(
+                    spec,
+                    drillCutouts
+                ),
                 steps: 1
             })
             geometry.translate?.(
@@ -374,8 +378,30 @@ export class PcbScene3dPadFactory {
             }
         }
 
-        geometryCache.set(cacheKey, geometry)
         return geometry
+    }
+
+    /**
+     * Resolves how finely the round parts of a pad are drawn.
+     * @param {{ kind: 'circle' | 'rect' | 'rounded-rect', radius: number, cornerRadius: number }} spec
+     * @param {{ diameter: number }[]} drillCutouts
+     * @returns {number}
+     */
+    static #curveSegments(spec, drillCutouts) {
+        const arcs = drillCutouts.map(({ diameter }) => ({
+            radius: diameter / 2,
+            sweep: Math.PI
+        }))
+        if (spec.kind === 'circle') {
+            arcs.push({ radius: spec.radius, sweep: Math.PI })
+        }
+        if (spec.kind === 'rounded-rect') {
+            arcs.push({ radius: spec.cornerRadius, sweep: Math.PI / 2 })
+        }
+        return PcbScene3dCurveSegments.resolve(
+            arcs,
+            PcbScene3dPadFactory.#MAX_CURVE_SEGMENTS
+        )
     }
 
     /**
@@ -762,9 +788,10 @@ export class PcbScene3dPadFactory {
      * Builds a cache key that includes pad geometry and local drill cutouts.
      * @param {{ width: number, height: number, kind: 'circle' | 'rect' | 'rounded-rect', cornerRadius: number, holeDiameter: number, holeSlotLength: number | null, holeRotation: number }} spec
      * @param {{ x: number, y: number, diameter: number, slotLength?: number | null, rotationDeg?: number | null }[]} drillCutouts
+     * @param {Map<object | string, number>} outlineNumbers Numbers of the outlines seen so far.
      * @returns {string}
      */
-    static #buildGeometryCacheKey(spec, drillCutouts) {
+    static #buildGeometryCacheKey(spec, drillCutouts, outlineNumbers) {
         const drillKey = (drillCutouts || [])
             .map((drillSpec) =>
                 [
@@ -785,9 +812,28 @@ export class PcbScene3dPadFactory {
             spec.holeDiameter.toFixed(4),
             Number(spec.holeSlotLength || 0).toFixed(4),
             spec.holeRotation.toFixed(4),
-            JSON.stringify(spec.regions),
+            PcbScene3dPadFactory.#outlineNumber(spec.regions, outlineNumbers),
             drillKey
         ].join(':')
+    }
+
+    /**
+     * Resolves a number that only equal outlines have in common.
+     * @param {number[][][][] | undefined} regions Outline regions. Many pads can refer to the same ones.
+     * @param {Map<object | string, number>} outlineNumbers Numbers of the outlines seen so far.
+     * @returns {number} Zero for pads without an outline of their own.
+     */
+    static #outlineNumber(regions, outlineNumbers) {
+        if (!regions) return 0
+
+        let number = outlineNumbers.get(regions)
+        if (!number) {
+            const text = JSON.stringify(regions)
+            number = outlineNumbers.get(text) || outlineNumbers.size + 1
+            outlineNumbers.set(text, number)
+            outlineNumbers.set(regions, number)
+        }
+        return number
     }
 
     /**

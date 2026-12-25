@@ -203,7 +203,6 @@ export class PcbScene3dCopperFactory {
         mirrorY,
         options = {}
     ) {
-        const measure = PcbScene3dWorkProgress.forDetail(detail, options)
         const group = new THREE.Group()
         const drillCutouts =
             PcbScene3dCopperDrillCutoutBuilder.resolveFromOptions(
@@ -215,10 +214,11 @@ export class PcbScene3dCopperFactory {
         const { trackMesh, arcMesh } =
             PcbScene3dCopperFactory.#buildStrokeMeshes(
                 THREE,
-                { tracks: measure('tracks'), arcs: measure('arcs') },
+                detail,
                 z,
                 normalizeBoardPoint,
-                mirrorY
+                mirrorY,
+                { onProgress: options.onProgress }
             )
         const fillMesh = PcbScene3dCopperFillMeshBuilder.build(
             THREE,
@@ -303,11 +303,16 @@ export class PcbScene3dCopperFactory {
         // The side that faces the board never shows through the solder mask.
         let { trackMesh, arcMesh } = PcbScene3dCopperFactory.#buildStrokeMeshes(
             THREE,
-            { tracks: measure('tracks'), arcs: measure('arcs') },
+            detail,
             z,
             normalizeBoardPoint,
             mirrorY,
-            { material, cutter, hasLowerSide: false }
+            {
+                material,
+                cutter,
+                hasLowerSide: false,
+                onProgress: options.onProgress
+            }
         )
         if (loopSets?.length && (trackMesh || arcMesh)) {
             coverageContext =
@@ -394,16 +399,16 @@ export class PcbScene3dCopperFactory {
     /**
      * Builds the widened copper tracks and arcs of one face.
      * @param {any} THREE
-     * @param {{ tracks: Iterable<any>, arcs: Iterable<any> }} strokes Tracks and arcs.
+     * @param {{ tracks?: any[], arcs?: any[] }} detail Tracks and arcs.
      * @param {number} z
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
      * @param {boolean} mirrorY
-     * @param {{ material?: any, cutter?: PcbScene3dPrismCutter, hasLowerSide?: boolean }} [options] Material override, cutter of the openings, and whether the side that faces the board is needed.
+     * @param {{ material?: any, cutter?: PcbScene3dPrismCutter, hasLowerSide?: boolean, onProgress?: Function }} [options] Material override, cutter of the openings, whether the side that faces the board is needed, and a progress observer.
      * @returns {{ trackMesh: any | null, arcMesh: any | null }}
      */
     static #buildStrokeMeshes(
         THREE,
-        { tracks, arcs },
+        detail,
         z,
         normalizeBoardPoint,
         mirrorY,
@@ -414,7 +419,8 @@ export class PcbScene3dCopperFactory {
             topZ: z + halfThickness,
             bottomZ: z - halfThickness,
             hasLowerSide: options.hasLowerSide,
-            joints: new PcbScene3dStrokeJoints()
+            joints: new PcbScene3dStrokeJoints(),
+            cutter: options.cutter
         }
         const trackStrokes = new PcbScene3dStrokeBuilder(builderOptions)
         const arcStrokes = new PcbScene3dStrokeBuilder(builderOptions)
@@ -425,7 +431,7 @@ export class PcbScene3dCopperFactory {
                 Number(y || 0),
                 mirrorY
             )
-        for (const track of tracks) {
+        for (const track of detail?.tracks || []) {
             trackStrokes.addTrack(
                 resolvePoint(track?.x1, track?.y1),
                 resolvePoint(track?.x2, track?.y2),
@@ -433,7 +439,7 @@ export class PcbScene3dCopperFactory {
                 track
             )
         }
-        for (const arc of arcs) {
+        for (const arc of detail?.arcs || []) {
             arcStrokes.addArc(resolvePoint(arc?.x, arc?.y), arc, mirrorY)
         }
 
@@ -441,11 +447,13 @@ export class PcbScene3dCopperFactory {
             trackMesh: PcbScene3dCopperFactory.#buildStrokeMesh(
                 THREE,
                 trackStrokes,
+                'tracks',
                 options
             ),
             arcMesh: PcbScene3dCopperFactory.#buildStrokeMesh(
                 THREE,
                 arcStrokes,
+                'arcs',
                 options
             )
         }
@@ -455,12 +463,14 @@ export class PcbScene3dCopperFactory {
      * Builds one copper stroke mesh.
      * @param {any} THREE
      * @param {PcbScene3dStrokeBuilder} strokes Strokes of one face.
-     * @param {{ material?: any, cutter?: PcbScene3dPrismCutter }} options Material override and cutter of the openings.
+     * @param {string} stage Name of the strokes for the progress.
+     * @param {{ material?: any, onProgress?: Function }} options Material override and progress observer.
      * @returns {any | null}
      */
-    static #buildStrokeMesh(THREE, strokes, { material, cutter }) {
-        const triangles = strokes.build()
-        const positions = cutter?.remaining(triangles) ?? triangles
+    static #buildStrokeMesh(THREE, strokes, stage, { material, onProgress }) {
+        const positions = strokes.buildCut((rows) =>
+            PcbScene3dWorkProgress.items(rows, stage, onProgress)
+        )
         if (!positions.length) {
             return null
         }

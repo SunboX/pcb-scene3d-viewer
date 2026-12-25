@@ -1,6 +1,6 @@
-import { PcbScene3dAabbIndex } from './PcbScene3dAabbIndex.mjs'
 import { PcbScene3dCopperOcclusionPlanes } from './PcbScene3dCopperOcclusionPlanes.mjs'
 import { PcbScene3dPolygonList } from './PcbScene3dPolygonList.mjs'
+import { PcbScene3dPrismIndex } from './PcbScene3dPrismIndex.mjs'
 import { PcbScene3dTriangleBuffer } from './PcbScene3dTriangleBuffer.mjs'
 
 /** Numbers per plane: normal, offset, and both ends of its edge. */
@@ -13,15 +13,20 @@ const PLANE_LENGTH = PcbScene3dCopperOcclusionPlanes.PLANE_LENGTH
  *
  * Neighboring triangles of a list mostly lie close to each other. So the
  * prisms are looked up for whole blocks, and blocks without any prism nearby
- * are copied as they are.
+ * are copied as they are. Where a block reaches past many prisms, for example
+ * with long tracks between rows of pads, every triangle gets its own search.
  */
 export class PcbScene3dPrismCutter {
     static #BLOCK_LENGTH = 9 * 24
+    /** Most cutouts near a block that each of its triangles is compared with. */
+    static #FEW_CUTOUTS = 6
     static #MIN_DOUBLE_AREA_SQUARED = 1e-20
     /** What lies closer to a plane is split exactly, since rounding decides. */
     static #CLEAR_DISTANCE = 1e-9
     /** Keeps edges that a triangle meets in one of their ends only. */
     static #EDGE_TOLERANCE = 1e-6
+    /** Leaves room for the rounding of 32-bit coordinates. */
+    static #ROUNDING_MARGIN = 0.01
     /** Keeps sharp corners from reaching far, as a multiple of the overlap. */
     static #MAX_CORNER_REACH = 4
 
@@ -44,12 +49,12 @@ export class PcbScene3dPrismCutter {
     #cutouts
     /** @type {number} */
     #overlap
-    /** @type {PcbScene3dAabbIndex | null} */
-    #index = null
+    /** @type {PcbScene3dPrismIndex | null} */
+    #prisms = null
 
     /**
-     * Creates a cutter that prepares its cutouts once, on the first cut. The
-     * cutouts must not change afterwards.
+     * Creates a cutter that prepares every cutout once, when a triangle comes
+     * near it for the first time. The cutouts must not change afterwards.
      *
      * The corners of one piece often lie somewhere on the edge of the next one.
      * Graphics hardware rounds both, which leaves gaps that show as single
@@ -61,6 +66,22 @@ export class PcbScene3dPrismCutter {
     constructor(cutouts = [], { overlap = 0 } = {}) {
         this.#cutouts = Array.isArray(cutouts) ? cutouts : []
         this.#overlap = overlap
+    }
+
+    /**
+     * Tells whether nothing would remain of a circle, because it lies in one of
+     * the prisms as a whole. Its triangles need not even be built then.
+     * @param {number} x X coordinate of its center.
+     * @param {number} y Y coordinate of its center.
+     * @param {number} radius Radius.
+     * @returns {boolean}
+     */
+    takesCircle(x, y, radius) {
+        return this.#nearbyPrisms().holdsCircle(
+            x,
+            y,
+            radius + PcbScene3dPrismCutter.#ROUNDING_MARGIN
+        )
     }
 
     /**
@@ -83,7 +104,7 @@ export class PcbScene3dPrismCutter {
         const end = positions.length - (positions.length % 9)
         if (!end || !this.#cutouts.length) return null
 
-        this.#index ??= PcbScene3dPrismCutter.#buildIndex(this.#cutouts)
+        const index = this.#nearbyPrisms()
         const remaining = new PcbScene3dTriangleBuffer(end)
         let copiedUntil = 0
         let isCut = false
@@ -97,13 +118,25 @@ export class PcbScene3dPrismCutter {
                 start + PcbScene3dPrismCutter.#BLOCK_LENGTH,
                 end
             )
-            const prisms = this.#index.query(
-                PcbScene3dPrismCutter.#bounds(positions, start, blockEnd)
+            const prisms = index.near(
+                PcbScene3dPrismCutter.#bounds(positions, start, blockEnd),
+                PcbScene3dPrismCutter.#FEW_CUTOUTS
             )
-            if (!prisms.length) continue
+            if (prisms && !prisms.length) continue
 
             for (let offset = start; offset < blockEnd; offset += 9) {
-                const pieces = this.#cutTriangle(positions, offset, prisms)
+                const pieces = this.#cutTriangle(
+                    positions,
+                    offset,
+                    prisms ||
+                        index.near(
+                            PcbScene3dPrismCutter.#bounds(
+                                positions,
+                                offset,
+                                offset + 9
+                            )
+                        )
+                )
                 if (!pieces) continue
 
                 remaining.append(positions, copiedUntil, offset)
@@ -116,6 +149,15 @@ export class PcbScene3dPrismCutter {
 
         remaining.append(positions, copiedUntil, end)
         return remaining.values
+    }
+
+    /**
+     * Returns the prisms, which are measured on the first use.
+     * @returns {PcbScene3dPrismIndex}
+     */
+    #nearbyPrisms() {
+        this.#prisms ??= new PcbScene3dPrismIndex(this.#cutouts)
+        return this.#prisms
     }
 
     /**
@@ -136,17 +178,6 @@ export class PcbScene3dPrismCutter {
             }
             start = end
         }
-    }
-
-    /**
-     * Indexes the prisms of cutouts by their bounds.
-     * @param {{ x: number, y: number }[][]} cutouts Outlines of the prisms.
-     * @returns {PcbScene3dAabbIndex}
-     */
-    static #buildIndex(cutouts) {
-        return new PcbScene3dAabbIndex(
-            PcbScene3dCopperOcclusionPlanes.prepare(cutouts)
-        )
     }
 
     /**

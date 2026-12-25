@@ -43,15 +43,16 @@ export class PcbScene3dMeshInstancer {
             if (batch) batch.push(entry)
             else batches.set(key, [entry])
         }
+        const replaced = new Set()
         for (const batch of batches.values()) {
             for (const part of PcbScene3dMeshInstancer.#split(batch)) {
                 if (part.length < 2) continue
 
                 root.add(PcbScene3dMeshInstancer.#build(THREE, part))
-                for (const { mesh } of part) mesh.removeFromParent()
+                for (const { mesh } of part) replaced.add(mesh)
             }
         }
-        PcbScene3dStaticMeshes.removeEmptyGroups(root)
+        PcbScene3dStaticMeshes.removeEmptyGroups(root, replaced)
         return root
     }
 
