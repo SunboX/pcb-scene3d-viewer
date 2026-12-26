@@ -303,6 +303,45 @@ test('PcbScene3dBoardShapeFactory classifies plated slots by board-space drill r
     )
 })
 
+test('PcbScene3dBoardShapeFactory gives slots in other copper a copper wall', () => {
+    const slot = {
+        y: 50,
+        isPlated: true,
+        holeDiameter: 10,
+        holeShape: 2,
+        holeSlotLength: 28,
+        holeRotation: 0
+    }
+    const geometry = PcbScene3dBoardShapeFactory.buildGeometry(
+        THREE,
+        {
+            widthMil: 120,
+            heightMil: 100,
+            thicknessMil: 12,
+            segments: []
+        },
+        {
+            vias: [],
+            pads: [
+                { ...slot, x: 30, barrelOnly: true },
+                { ...slot, x: 90 }
+            ]
+        },
+        (x, y) => ({ x: x - 60, y: y - 50 })
+    )
+
+    const position = geometry.getAttribute('position')
+    const copper = geometry.groups
+        .filter((group) => group.materialIndex === 2)
+        .flatMap(({ start, count }) =>
+            Array.from({ length: count }, (_, index) =>
+                position.getX(start + index)
+            )
+        )
+    assert.ok(copper.length > 50)
+    assert.ok(copper.every((x) => x >= -44.001 && x <= -15.999))
+})
+
 test('PcbScene3dBoardShapeFactory indexes plated drill contours without scanning every contour', () => {
     const count = 400
     const cols = Math.ceil(Math.sqrt(count))

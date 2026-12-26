@@ -11,13 +11,16 @@ export class PcbScene3dCopperFillPolygonBoolean {
      * copper areas.
      * @param {{ outer: number[][], holes: number[][][], bounds: object }} loopSet Candidate loop set.
      * @param {number[][][][]} emittedPolygons Already emitted polygon-clipping polygons.
+     * @param {number[][][][]} [subjectPolygons] Normalized polygons of the candidate, if they are known already.
      * @returns {{ outer: number[][], holes: number[][][], bounds: object }[] | null}
      */
-    static resolveRemainingLoopSets(loopSet, emittedPolygons) {
-        const subjectPolygons =
-            PcbScene3dCopperFillPolygonBoolean.resolveNormalizedPolygons(
-                loopSet
-            )
+    static resolveRemainingLoopSets(
+        loopSet,
+        emittedPolygons,
+        subjectPolygons = PcbScene3dCopperFillPolygonBoolean.resolveNormalizedPolygons(
+            loopSet
+        )
+    ) {
         if (!subjectPolygons.length) {
             return []
         }

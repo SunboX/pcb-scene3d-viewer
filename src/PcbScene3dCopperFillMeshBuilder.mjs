@@ -2,6 +2,7 @@ import { PcbScene3dCopperFillAreaClipper } from './PcbScene3dCopperFillAreaClipp
 import { PcbScene3dCopperFillCoverageContext } from './PcbScene3dCopperFillCoverageContext.mjs'
 import { PcbScene3dCopperFillLoopSetResolver } from './PcbScene3dCopperFillLoopSetResolver.mjs'
 import { PcbScene3dCopperFillPolygonBoolean } from './PcbScene3dCopperFillPolygonBoolean.mjs'
+import { PcbScene3dDrawnCopperAreas } from './PcbScene3dDrawnCopperAreas.mjs'
 import { PcbScene3dCopperOcclusionClipper } from './PcbScene3dCopperOcclusionClipper.mjs'
 import { PcbScene3dPolygonTriangulator } from './PcbScene3dPolygonTriangulator.mjs'
 import { PcbScene3dTriangleBuffer } from './PcbScene3dTriangleBuffer.mjs'
@@ -117,7 +118,9 @@ export class PcbScene3dCopperFillMeshBuilder {
     }
 
     /**
-     * Appends fill positions while removing duplicate overlap surfaces.
+     * Appends fill positions while removing duplicate overlap surfaces. A fill
+     * is only compared with the earlier ones near it, since a board can have
+     * thousands of them.
      * @param {any} THREE Three.js namespace.
      * @param {PcbScene3dTriangleBuffer} positions Position buffer.
      * @param {{ outer: number[][], holes: number[][][], bounds: object }[]} loopSets Normalized fill islands.
@@ -134,7 +137,7 @@ export class PcbScene3dCopperFillMeshBuilder {
         topZ,
         options
     ) {
-        const emittedPolygons = []
+        const drawnAreas = new PcbScene3dDrawnCopperAreas(loopSets)
         const emittedLoopSets = []
         let coverageContext = null
 
@@ -144,11 +147,19 @@ export class PcbScene3dCopperFillMeshBuilder {
             loopSetIndex += 1
         ) {
             const loopSet = loopSets[loopSetIndex]
-            const remainingLoopSets =
-                PcbScene3dCopperFillPolygonBoolean.resolveRemainingLoopSets(
-                    loopSet,
-                    emittedPolygons
+            const earlierPolygons = drawnAreas.aroundNext()
+            const polygons =
+                PcbScene3dCopperFillPolygonBoolean.resolveNormalizedPolygons(
+                    loopSet
                 )
+            const remainingLoopSets =
+                earlierPolygons === null
+                    ? []
+                    : PcbScene3dCopperFillPolygonBoolean.resolveRemainingLoopSets(
+                          loopSet,
+                          earlierPolygons,
+                          polygons
+                      )
 
             if (remainingLoopSets) {
                 for (const remainingLoopSet of remainingLoopSets) {
@@ -185,11 +196,7 @@ export class PcbScene3dCopperFillMeshBuilder {
             }
 
             emittedLoopSets.push(loopSet)
-            emittedPolygons.push(
-                ...PcbScene3dCopperFillPolygonBoolean.resolveNormalizedPolygons(
-                    loopSet
-                )
-            )
+            drawnAreas.add(polygons)
         }
     }
 

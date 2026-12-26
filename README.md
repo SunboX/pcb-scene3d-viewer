@@ -76,6 +76,10 @@ rounded plating at open holes. See the [2.2.0 release notes](docs/release-notes-
 Version 2.2.1 keeps the round ends of arcs in exported boards. See the
 [2.2.1 release notes](docs/release-notes-v2.2.1.md).
 
+Version 2.2.2 opens boards with many copper areas below the solder mask faster, opens tracks and
+arcs at the holes that they name, and can give slots in copper areas a wall of copper. See the
+[2.2.2 release notes](docs/release-notes-v2.2.2.md).
+
 Version 2.1.8 uses Three.js 0.188.0 and keeps drill walls facing into each hole regardless of
 the direction of the outline. See the [2.1.8 release notes](docs/release-notes-v2.1.8.md).
 

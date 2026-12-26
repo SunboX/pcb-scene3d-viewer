@@ -1,6 +1,9 @@
 import { PcbScene3dDrillPathFactory } from './PcbScene3dDrillPathFactory.mjs'
 
-/** Resolves the exact board-space drill descriptors that have copper annuli. */
+/**
+ * Resolves the exact board-space drill descriptors that have copper annuli, or
+ * whose pad says that it is only the barrel of a hole in other copper.
+ */
 export class PcbScene3dPlatedDrillSpecResolver {
     static #RECTANGULAR_HOLE_SHAPE = 1
     static #SLOTTED_HOLE_SHAPE = 2
@@ -34,9 +37,12 @@ export class PcbScene3dPlatedDrillSpecResolver {
             const diameter = Number(pad?.holeDiameter || 0)
             if (
                 diameter <= 0 ||
-                !PcbScene3dPlatedDrillSpecResolver.#hasCopperAnnulus(
-                    pad,
-                    diameter
+                !(
+                    pad?.barrelOnly ||
+                    PcbScene3dPlatedDrillSpecResolver.#hasCopperAnnulus(
+                        pad,
+                        diameter
+                    )
                 )
             ) {
                 continue

@@ -1,4 +1,4 @@
-import { PcbAssemblyArcOutline } from './PcbAssemblyArcOutline.mjs'
+import { PcbAssemblyDrilledStrokeOutline } from './PcbAssemblyDrilledStrokeOutline.mjs'
 import { PcbAssemblyColor } from './PcbAssemblyColor.mjs'
 import { PcbAssemblyBoardSubstrateBuilder } from './PcbAssemblyBoardSubstrateBuilder.mjs'
 import { PcbAssemblyComponentMeshBuilder } from './PcbAssemblyComponentMeshBuilder.mjs'
@@ -162,16 +162,17 @@ export class PcbAssemblyGeometryBuilder {
         for (let index = 0; index < tracks.length; index += 1) {
             const track = tracks[index]
             const side = PcbAssemblyGeometryBuilder.#copperSide(track)
-            const mesh =
-                side &&
-                PcbAssemblyGeometryBuilder.#trackMesh(
-                    'copper-' + side + '-track-' + (index + 1),
-                    track,
-                    side === 'bottom' ? bottomZ : topZ,
-                    COPPER_THICKNESS_MIL,
-                    COPPER_COLOR
+            if (side) {
+                meshes.push(
+                    ...PcbAssemblyGeometryBuilder.#trackMeshes(
+                        'copper-' + side + '-track-' + (index + 1),
+                        track,
+                        side === 'bottom' ? bottomZ : topZ,
+                        COPPER_THICKNESS_MIL,
+                        COPPER_COLOR
+                    )
                 )
-            if (mesh) meshes.push(mesh)
+            }
             await PcbAssemblyGeometryBuilder.#advanceItem(
                 progress,
                 'copper-tracks',
@@ -338,14 +339,15 @@ export class PcbAssemblyGeometryBuilder {
         for (const [side, silkscreen, z] of sides) {
             const tracks = PcbAssemblyGeometryBuilder.#array(silkscreen.tracks)
             for (let index = 0; index < tracks.length; index += 1) {
-                const mesh = PcbAssemblyGeometryBuilder.#trackMesh(
-                    'silkscreen-' + side + '-track-' + (index + 1),
-                    tracks[index],
-                    z,
-                    SILKSCREEN_THICKNESS_MIL,
-                    SILKSCREEN_COLOR
+                meshes.push(
+                    ...PcbAssemblyGeometryBuilder.#trackMeshes(
+                        'silkscreen-' + side + '-track-' + (index + 1),
+                        tracks[index],
+                        z,
+                        SILKSCREEN_THICKNESS_MIL,
+                        SILKSCREEN_COLOR
+                    )
                 )
-                if (mesh) meshes.push(mesh)
                 await PcbAssemblyGeometryBuilder.#advanceItem(
                     progress,
                     'silkscreen-tracks',
@@ -544,39 +546,64 @@ export class PcbAssemblyGeometryBuilder {
     }
 
     /**
-     * Builds one widened track mesh.
+     * Builds the mesh of one widened track, or the meshes of its parts beside
+     * the holes that it names.
      * @param {string} name Mesh name.
      * @param {object} track Track primitive.
      * @param {number} z Center Z.
      * @param {number} thickness Extrusion thickness.
      * @param {number[]} color Mesh color.
-     * @returns {object | null}
+     * @returns {object[]}
      */
-    static #trackMesh(name, track, z, thickness, color) {
+    static #trackMeshes(name, track, z, thickness, color) {
         const x1 = Number(track?.x1 ?? track?.startX ?? 0)
         const y1 = Number(track?.y1 ?? track?.startY ?? 0)
         const x2 = Number(track?.x2 ?? track?.endX ?? x1)
         const y2 = Number(track?.y2 ?? track?.endY ?? y1)
         const width = Math.max(Number(track?.width || 1), 0.001)
-        const length = Math.hypot(x2 - x1, y2 - y1)
-        if (length <= 0.001) {
-            return PcbAssemblyMeshUtils.cylinder(name, {
-                x: x1,
-                y: y1,
+        if (PcbAssemblyDrilledStrokeOutline.hasHoles(track)) {
+            const { holes } = track
+            return PcbAssemblyGeometryBuilder.#areaMeshes(
+                name,
+                PcbAssemblyDrilledStrokeOutline.track({
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    width,
+                    holes
+                }),
                 z,
-                radius: width / 2,
-                height: thickness,
+                thickness,
                 color
-            })
+            )
         }
 
-        return PcbAssemblyMeshUtils.prism(
-            name,
-            PcbAssemblyMeshUtils.capsulePoints(x1, y1, x2, y2, width / 2),
-            z,
-            thickness,
-            color
-        )
+        const length = Math.hypot(x2 - x1, y2 - y1)
+        const mesh =
+            length <= 0.001
+                ? PcbAssemblyMeshUtils.cylinder(name, {
+                      x: x1,
+                      y: y1,
+                      z,
+                      radius: width / 2,
+                      height: thickness,
+                      color
+                  })
+                : PcbAssemblyMeshUtils.prism(
+                      name,
+                      PcbAssemblyMeshUtils.capsulePoints(
+                          x1,
+                          y1,
+                          x2,
+                          y2,
+                          width / 2
+                      ),
+                      z,
+                      thickness,
+                      color
+                  )
+        return mesh ? [mesh] : []
     }
 
     /**
@@ -599,7 +626,7 @@ export class PcbAssemblyGeometryBuilder {
     }
 
     /**
-     * Builds the meshes of one widened arc.
+     * Builds the meshes of one widened arc beside the holes that it names.
      * @param {string} name Mesh name.
      * @param {object} arc Arc primitive.
      * @param {number} z Center Z.
@@ -610,7 +637,7 @@ export class PcbAssemblyGeometryBuilder {
     static #arcMeshes(name, arc, z, thickness, color) {
         return PcbAssemblyGeometryBuilder.#areaMeshes(
             name,
-            PcbAssemblyArcOutline.resolve(arc),
+            PcbAssemblyDrilledStrokeOutline.arc(arc),
             z,
             thickness,
             color

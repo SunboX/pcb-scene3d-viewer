@@ -75,12 +75,27 @@ reach the edge out of the outline. `PcbScene3dHoleUnion` does this on a grid of 
 the round ends of many slots meet in points that are too close to each other for exact numbers.
 All other holes stay as they are.
 
+## Copper areas that overlap
+
+Gerber files can hold thousands of copper areas that overlap. Below the solder mask, each of them
+is drawn without what earlier ones cover already, so no place is drawn twice. An area is only
+compared with the earlier ones whose sides touch its bounds. `PcbScene3dDrawnCopperAreas` finds them.
+An area without such a side lies either beside an earlier one or completely in it, and is then drawn
+whole or not at all. Most covered vias lie in a ground plane like this, and a comparison with
+thousands of its corners would take milliseconds for each of them.
+
 ## Drills in artwork and copper
 
 `PcbScene3dPrismCutter` takes drills, pads, and other openings out of tracks, texts, and fills. It
 splits a triangle only along the edges of an opening that the triangle meets. Copper ends exactly
 there. The pieces of the silkscreen overlap by 0.025 mil, because the board would otherwise shine
 through the seams between them as single pixels.
+
+Bare strokes and those of exported boards are only open at the `holes` that they name.
+`PcbAssemblyDrilledStrokeOutline` turns such a stroke into areas, so its holes have a wall. A track
+is convex, like a round hole or a slot. `PcbAssemblyConvexCut` therefore follows both outlines from
+one crossing to the next, which takes a sixth of the time of a general comparison. Arcs, and tracks
+with several holes across their edge, need that comparison.
 
 Areas of the silkscreen keep their own outline. Holes and pads that lie inside of it become holes of
 the shape. `PcbScene3dPrismCutter` cuts everything that crosses the outline or another hole out of

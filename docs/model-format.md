@@ -328,6 +328,12 @@ is one solid body. The layer of a pad without a hole decides in the same way whi
 faces it has copper on. Pads with a hole, on the multi-layer 74, or without a layer
 have it on every face they state a size for.
 
+Tracks and arcs can name the holes in them as `holes`, a list of closed rings of points like the
+openings of a polygon. Such a stroke is the copper around a drill, for example a pad that a Gerber
+file draws with a round pen. The view and exported boards open it at each of these holes. A hole can
+lie in the middle of the stroke, at its edge, or across it. Without `holes`, bare and exported
+strokes stay whole. Below the solder mask, the view opens every stroke at all drills of the board.
+
 Pad `rotation` turns from `x` towards `y` in board axes, on the bottom as on the top.
 Scenes must not reverse it for the bottom, as altium-toolkit did before 1.4.74. The
 CircuitJSON adapter brings the angles of all rows into this sense: rows of KiCad
@@ -343,6 +349,10 @@ through the shared hole primitive model: polygon extents become the pad's local
 copper size and pill width/height become `holeDiameter` and `holeSlotLength`.
 `holeOffsetX` and `holeOffsetY` lie in board axes and count for the board, the
 copper, the plated wall, and exported boards alike.
+
+The wall of a slot is copper when a copper size of its pad is larger than the slot. A slot
+can also lie in other copper, such as an area. Its pad then has no sizes and states
+`barrelOnly: true`, as a via does that is only the barrel of a round hole.
 
 The holes of a board are those of its pads and vias and `board.cutouts`. Cutouts of
 the silkscreen, such as `silkscreen.top.drillCutouts`, open nothing but the

@@ -17,6 +17,11 @@ The test suite covers:
 - drills and pads cut out of artwork and copper: every sampled point is covered exactly
   where it should be, pieces of the silkscreen overlap, and lists of pieces that are used
   again keep nothing of the time before;
+- overlapping copper areas below the solder mask: each is compared only with those whose sides it
+  meets, and every place is drawn once;
+- strokes that name holes: open in bare copper, with walls, and in exported boards, and cut exactly
+  as in a general comparison of polygons;
+- walls of slots: copper for pads that are larger than their slot or that are only its barrel;
 - pads with equal outlines and their common shape, copper below turned pads, silkscreen that
   is only cut near its own lines, and the rows of a model that its scene is built from;
 - equal meshes that share their corners in GLTF and GLB files, each at its exact place;

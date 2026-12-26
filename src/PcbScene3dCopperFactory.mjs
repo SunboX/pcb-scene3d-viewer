@@ -1,3 +1,4 @@
+import { PcbAssemblyDrilledStrokeOutline } from './PcbAssemblyDrilledStrokeOutline.mjs'
 import { PcbScene3dBoardMaskOpenings } from './PcbScene3dBoardMaskOpenings.mjs'
 import { PcbScene3dTriangleBuffer } from './PcbScene3dTriangleBuffer.mjs'
 import { PcbScene3dPadOcclusions } from './PcbScene3dPadOcclusions.mjs'
@@ -212,25 +213,33 @@ export class PcbScene3dCopperFactory {
                 normalizeBoardPoint,
                 mirrorY
             )
+        const { strokes, areas } =
+            PcbScene3dCopperFactory.#separateDrilledStrokes(detail)
         const { trackMesh, arcMesh } =
             PcbScene3dCopperFactory.#buildStrokeMeshes(
                 THREE,
-                detail,
+                strokes,
                 z,
                 normalizeBoardPoint,
                 mirrorY,
                 { onProgress: options.onProgress }
             )
-        const fillMesh = PcbScene3dCopperFillMeshBuilder.build(
-            THREE,
-            detail?.fills || [],
-            z,
-            PcbScene3dCopperPrismBuilder.thicknessMil(),
-            normalizeBoardPoint,
-            mirrorY,
-            PcbScene3dMaterialFinish.buildExposedCopper(THREE),
-            drillCutouts
-        )
+        const areaMaterial = PcbScene3dMaterialFinish.buildExposedCopper(THREE)
+        const buildAreas = (sources, cutouts) =>
+            PcbScene3dCopperFillMeshBuilder.build(
+                THREE,
+                sources,
+                z,
+                PcbScene3dCopperPrismBuilder.thicknessMil(),
+                normalizeBoardPoint,
+                mirrorY,
+                areaMaterial,
+                cutouts
+            )
+        const fillMesh = buildAreas(detail?.fills || [], drillCutouts)
+        // These have their holes already, so that no drill is left to cut.
+        const drilledStrokeMesh = buildAreas(areas, [])
+        if (drilledStrokeMesh) drilledStrokeMesh.name = 'copper-drilled-strokes'
         const padGroup = PcbScene3dPadFactory.buildGroup(
             THREE,
             detail?.pads || [],
@@ -258,11 +267,38 @@ export class PcbScene3dCopperFactory {
         if (trackMesh) group.add(trackMesh)
         if (arcMesh) group.add(arcMesh)
         if (fillMesh) group.add(fillMesh)
+        if (drilledStrokeMesh) group.add(drilledStrokeMesh)
         if (padGroup.children.length) group.add(padGroup)
         if (textGroup.children.length) group.add(textGroup)
         if (mirrorY && group.children.length) group.rotation.x = Math.PI
 
         return group
+    }
+
+    /**
+     * Turns bare strokes that name holes into areas with these holes. Their
+     * holes have a wall then. Covered strokes lose all holes when their mesh is
+     * cut, and the solder mask hides the walls.
+     * @param {{ tracks?: any[], arcs?: any[] }} detail Copper of one side.
+     * @returns {{ strokes: { tracks: any[], arcs: any[] }, areas: { points: number[][], holes: number[][][] }[] }}
+     */
+    static #separateDrilledStrokes(detail) {
+        const outline = PcbAssemblyDrilledStrokeOutline
+        const isWhole = (stroke) => !outline.hasHoles(stroke)
+        const tracks = detail?.tracks || []
+        const arcs = detail?.arcs || []
+        const loops = [
+            ...tracks.filter(outline.hasHoles).flatMap(outline.track),
+            ...arcs.filter(outline.hasHoles).flatMap(outline.arc)
+        ]
+
+        return {
+            strokes: {
+                tracks: tracks.filter(isWhole),
+                arcs: arcs.filter(isWhole)
+            },
+            areas: loops.map(({ outer, holes }) => ({ points: outer, holes }))
+        }
     }
 
     /**
