@@ -21,7 +21,8 @@ toolkits are responsible for creating this data.
         centerY,
         segments,
         surfaceColor,
-        edgeColor
+        edgeColor,
+        viewColors: { surfaceColor, edgeColor, coveredTrackColor, coveredFillColor } // optional display overrides
     },
     components: [],
     externalPlacements: [],

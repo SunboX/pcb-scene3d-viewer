@@ -1,4 +1,8 @@
 /**
+ * @typedef {{surfaceColor?: number, edgeColor?: number, coveredTrackColor?: number, coveredFillColor?: number}} BoardColors
+ */
+
+/**
  * Resolves PCB substrate material colors for the 3D runtime.
  */
 export class PcbScene3dBoardMaterialPalette {
@@ -7,12 +11,63 @@ export class PcbScene3dBoardMaterialPalette {
     static #BOARD_SURFACE_DARKEN_RATIO = 0.88
 
     /**
+     * Applies optional display colors only to the runtime's board metadata.
+     * @param {object} scene Prepared scene, shared with the archive exporter.
+     * @param {BoardColors} [colors] Optional packed sRGB overrides.
+     * @returns {object} Scene for rendering.
+     */
+    static forView(scene, colors) {
+        if (!colors || !scene?.board) {
+            return scene
+        }
+
+        const viewColors = {}
+        for (const key of [
+            'surfaceColor',
+            'edgeColor',
+            'coveredTrackColor',
+            'coveredFillColor'
+        ]) {
+            if (PcbScene3dBoardMaterialPalette.isRgb(colors[key])) {
+                viewColors[key] = colors[key]
+            }
+        }
+        // Contours can carry their own authored colors, including explicit nulls.
+        // Keep the view palette separate so those fields cannot mask it.
+        return Object.keys(viewColors).length
+            ? {
+                  ...scene,
+                  board: {
+                      ...scene.board,
+                      viewColors: { ...scene.board.viewColors, ...viewColors }
+                  }
+              }
+            : scene
+    }
+
+    /**
+     * Checks a packed RGB value, including black.
+     * @param {unknown} color Candidate color.
+     * @returns {boolean}
+     */
+    static isRgb(color) {
+        return Number.isInteger(color) && color >= 0 && color <= 0xffffff
+    }
+
+    /**
      * Resolves the solder-mask face color for the generated board shell.
-     * @param {{ surfaceColor?: number } | undefined} board Board metadata.
+     * @param {{ surfaceColor?: number, viewColors?: BoardColors } | undefined} board Board metadata.
      * @param {{ hasBoardAssemblyModel?: boolean, sourceFormat?: string }} [options] Scene options.
      * @returns {number}
      */
     static resolveSurfaceColor(board, options = {}) {
+        if (
+            PcbScene3dBoardMaterialPalette.isRgb(
+                board?.viewColors?.surfaceColor
+            )
+        ) {
+            return board.viewColors.surfaceColor
+        }
         if (
             options.hasBoardAssemblyModel &&
             !PcbScene3dBoardMaterialPalette.#shouldPreserveAuthoredSurfaceColor(
@@ -29,7 +84,7 @@ export class PcbScene3dBoardMaterialPalette {
 
     /**
      * Resolves the darker display color for visible board solder-mask faces.
-     * @param {{ surfaceColor?: number } | undefined} board Board metadata.
+     * @param {{ surfaceColor?: number, viewColors?: BoardColors } | undefined} board Board metadata.
      * @param {{ hasBoardAssemblyModel?: boolean, sourceFormat?: string }} [options] Scene options.
      * @returns {number}
      */
@@ -42,10 +97,15 @@ export class PcbScene3dBoardMaterialPalette {
 
     /**
      * Resolves the visible substrate-core color for board edge faces.
-     * @param {{ edgeColor?: number } | null | undefined} board Board metadata.
+     * @param {{ edgeColor?: number, viewColors?: BoardColors } | null | undefined} board Board metadata.
      * @returns {number}
      */
     static resolveEdgeColor(board) {
+        if (
+            PcbScene3dBoardMaterialPalette.isRgb(board?.viewColors?.edgeColor)
+        ) {
+            return board.viewColors.edgeColor
+        }
         return Number.isInteger(board?.edgeColor)
             ? board.edgeColor
             : PcbScene3dBoardMaterialPalette.#DEFAULT_EDGE_COLOR

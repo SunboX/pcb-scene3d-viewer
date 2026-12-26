@@ -202,7 +202,7 @@ export class PcbScene3dRuntimeBoardMeshes {
      * Builds the line around one piece of the board.
      * @param {any} THREE Three.js namespace.
      * @param {any} shape Outline of the piece.
-     * @param {{ thicknessMil: number }} board Board metadata.
+     * @param {{ thicknessMil: number, viewColors?: object }} board Board metadata.
      * @returns {any}
      */
     static #buildOutlineLoop(THREE, shape, board) {
@@ -222,7 +222,12 @@ export class PcbScene3dRuntimeBoardMeshes {
 
         return new THREE.LineLoop(
             geometry,
-            new THREE.LineBasicMaterial({ color: 0xc9ca78, transparent: true })
+            new THREE.LineBasicMaterial({
+                color: PcbScene3dBoardMaterialPalette.resolveEdgeColor({
+                    viewColors: board.viewColors
+                }),
+                transparent: true
+            })
         )
     }
 

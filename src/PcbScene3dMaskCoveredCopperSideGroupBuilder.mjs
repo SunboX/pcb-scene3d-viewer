@@ -1,3 +1,4 @@
+import { PcbScene3dBoardMaterialPalette } from './PcbScene3dBoardMaterialPalette.mjs'
 import { PcbScene3dFlatNormals } from './PcbScene3dFlatNormals.mjs'
 import { PcbScene3dGeometryZCompressor } from './PcbScene3dGeometryZCompressor.mjs'
 import { PcbScene3dMaskCoveredCopperMaterial } from './PcbScene3dMaskCoveredCopperMaterial.mjs'
@@ -18,7 +19,7 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
     /**
      * Builds one side group from prepared mask-covered copper meshes.
      * @param {any} THREE Three.js namespace.
-     * @param {{ trackMesh?: any | null, arcMesh?: any | null, fillMesh?: any | null, textMesh?: any | null, z?: number, mirrorY?: boolean }} options
+     * @param {{ trackMesh?: any | null, arcMesh?: any | null, fillMesh?: any | null, textMesh?: any | null, coveredTrackColor?: number, coveredFillColor?: number, z?: number, mirrorY?: boolean }} options
      * @returns {any}
      */
     static build(
@@ -28,6 +29,8 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
             arcMesh = null,
             fillMesh = null,
             textMesh = null,
+            coveredTrackColor,
+            coveredFillColor,
             z = 0,
             mirrorY = false
         } = {}
@@ -41,6 +44,7 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
             'mask-covered-copper-tracks',
             z,
             {
+                color: coveredTrackColor,
                 centerOffsetMil:
                     PcbScene3dMaskCoveredCopperSideGroupBuilder
                         .#TRACK_CENTER_OFFSET_MIL,
@@ -63,6 +67,7 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
             'mask-covered-copper-arcs',
             z,
             {
+                color: coveredTrackColor,
                 centerOffsetMil:
                     PcbScene3dMaskCoveredCopperSideGroupBuilder
                         .#TRACK_CENTER_OFFSET_MIL,
@@ -85,6 +90,7 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
             'mask-covered-copper-fills',
             z,
             {
+                color: coveredFillColor,
                 copperBlend:
                     PcbScene3dMaskCoveredCopperSideGroupBuilder
                         .#FILL_COPPER_BLEND,
@@ -141,7 +147,7 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
      * @param {any | null} mesh Mesh to add.
      * @param {string} name Scene object name.
      * @param {number} z Source center Z.
-     * @param {{ centerOffsetMil?: number, thicknessMil?: number, keepSideWalls?: boolean, copperBlend?: number, renderOrder?: number }} [options] Presentation options.
+     * @param {{ centerOffsetMil?: number, thicknessMil?: number, keepSideWalls?: boolean, color?: number, copperBlend?: number, renderOrder?: number }} [options] Presentation options.
      * @returns {void}
      */
     static #addCompressedMesh(THREE, group, mesh, name, z, options = {}) {
@@ -162,7 +168,8 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
         mesh.renderOrder = Number(options.renderOrder || 0)
         PcbScene3dMaskCoveredCopperSideGroupBuilder.#applyCopperTint(
             mesh,
-            options.copperBlend
+            options.copperBlend,
+            options.color
         )
         group.add(mesh)
     }
@@ -171,9 +178,10 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
      * Applies a role-specific covered-copper tint without mutating sibling meshes.
      * @param {any} mesh Source mesh.
      * @param {number | undefined} copperBlend Blend ratio.
+     * @param {number | undefined} color Optional packed RGB override for this mesh.
      * @returns {void}
      */
-    static #applyCopperTint(mesh, copperBlend) {
+    static #applyCopperTint(mesh, copperBlend, color) {
         const material = mesh?.material?.clone?.() || mesh?.material
         const baseColor = material?.color?.getHex?.()
         if (!material || !Number.isInteger(baseColor)) {
@@ -181,13 +189,15 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
         }
 
         material.color.setHex(
-            PcbScene3dMaskCoveredCopperSideGroupBuilder.#blendHexColor(
-                baseColor,
-                PcbScene3dMaskCoveredCopperSideGroupBuilder.#resolveMaskedCopperTint(
-                    baseColor
-                ),
-                copperBlend
-            )
+            PcbScene3dBoardMaterialPalette.isRgb(color)
+                ? color
+                : PcbScene3dMaskCoveredCopperSideGroupBuilder.#blendHexColor(
+                      baseColor,
+                      PcbScene3dMaskCoveredCopperSideGroupBuilder.#resolveMaskedCopperTint(
+                          baseColor
+                      ),
+                      copperBlend
+                  )
         )
         mesh.material = material
     }

@@ -48,6 +48,11 @@ Wires the optional DOM shell to a `PcbScene3dRuntime`.
 Important options:
 
 - `sceneDescription`: already-prepared scene description.
+- `boardColors` customizes generated materials for one view. Supply any of
+  `surfaceColor`, `edgeColor`, `coveredTrackColor` (straight and curved tracks)
+  and `coveredFillColor` (zones) as packed sRGB integers from 0 to 0xffffff.
+  Omitted colors follow the usual board and mask rules. The controller keeps
+  the original scene for export and leaves component materials unchanged.
 - `scenePrepClient`: object with `prepareScene(documentModel, sessionAssets)`.
 - `buildScene`: function that returns a scene description.
 - `createModelRegistry`: optional function passed into `buildScene`.

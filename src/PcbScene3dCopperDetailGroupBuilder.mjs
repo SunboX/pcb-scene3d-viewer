@@ -284,10 +284,14 @@ export class PcbScene3dCopperDetailGroupBuilder {
     /**
      * Resolves solder-mask material options for covered copper relief.
      * @param {object} sceneDescription Scene description.
-     * @returns {{ solderMaskColor: number }}
+     * @returns {{ coveredTrackColor?: number, coveredFillColor?: number, solderMaskColor: number }}
      */
     static #coveredCopperMaterialOptions(sceneDescription) {
         return {
+            coveredTrackColor:
+                sceneDescription?.board?.viewColors?.coveredTrackColor,
+            coveredFillColor:
+                sceneDescription?.board?.viewColors?.coveredFillColor,
             solderMaskColor: PcbScene3dBoardMaterialPalette.resolveSurfaceColor(
                 sceneDescription?.board,
                 {

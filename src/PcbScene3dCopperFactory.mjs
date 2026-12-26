@@ -105,7 +105,7 @@ export class PcbScene3dCopperFactory {
      * @param {number} topZ
      * @param {number} bottomZ
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
-     * @param {{ solderMaskColor?: number, occlusionCutouts?: object, drillCutouts?: any[], drillDetail?: object, unionCoveredLayerPrimitives?: boolean }} [options]
+     * @param {{ coveredTrackColor?: number, coveredFillColor?: number, solderMaskColor?: number, occlusionCutouts?: object, drillCutouts?: any[], drillDetail?: object, unionCoveredLayerPrimitives?: boolean }} [options]
      * @returns {any}
      */
     static buildMaskCoveredGroup(
@@ -272,7 +272,7 @@ export class PcbScene3dCopperFactory {
      * @param {boolean} mirrorY
      * @param {any} material Shared covered-trace material.
      * @param {{ x: number, y: number }[][]} occlusionCutouts Silkscreen ink polygons covering this copper.
-     * @param {{ unionCoveredLayerPrimitives?: boolean }} [options] Build options.
+     * @param {{ coveredTrackColor?: number, coveredFillColor?: number, solderMaskColor?: number, unionCoveredLayerPrimitives?: boolean }} [options] Build options.
      * @returns {any}
      */
     static #buildMaskCoveredSideGroup(
@@ -373,6 +373,8 @@ export class PcbScene3dCopperFactory {
             arcMesh,
             fillMesh,
             textMesh,
+            coveredTrackColor: options.coveredTrackColor,
+            coveredFillColor: options.coveredFillColor,
             z,
             mirrorY
         })
