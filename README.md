@@ -73,6 +73,9 @@ Version 2.1.6 cuts pads out of silkscreen areas exactly, also across their edges
 Version 2.2.0 adds local studio lighting, modeled solder joints, raised printing and
 rounded plating at open holes. See the [2.2.0 release notes](docs/release-notes-v2.2.0.md).
 
+Version 2.2.1 keeps the round ends of arcs in exported boards. See the
+[2.2.1 release notes](docs/release-notes-v2.2.1.md).
+
 Version 2.1.8 uses Three.js 0.188.0 and keeps drill walls facing into each hole regardless of
 the direction of the outline. See the [2.1.8 release notes](docs/release-notes-v2.1.8.md).
 

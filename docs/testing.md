@@ -22,6 +22,7 @@ The test suite covers:
 - equal meshes that share their corners in GLTF and GLB files, each at its exact place;
 - holes of silkscreen areas in the export and over copper, and the width of cut lines beside
   whole ones;
+- round ends of arcs in exported boards, also where they meet each other;
 - silkscreen areas with holes below pads of every shape, also across edges and corners;
 - texts in outline fonts on shared pictures: a free place for every text, texts that keep a
   picture of their own, and their order below translucent parts;

@@ -425,39 +425,6 @@ export class PcbAssemblyMeshUtils {
     }
 
     /**
-     * Builds an arc-band polygon.
-     * @param {{ x?: number, y?: number, radius?: number, width?: number, startAngle?: number, sweepAngle?: number, endAngle?: number }} arc Arc primitive.
-     * @returns {number[][]}
-     */
-    static arcBandPoints(arc) {
-        const centerX = Number(arc?.x || arc?.centerX || 0)
-        const centerY = Number(arc?.y || arc?.centerY || 0)
-        const width = Math.max(Number(arc?.width || 1), 0.001)
-        const radius = Math.max(Number(arc?.radius || 0), width / 2)
-        const outerRadius = radius + width / 2
-        const innerRadius = Math.max(radius - width / 2, 0.001)
-        const start = Number(arc?.startAngle || 0)
-        const sweep = PcbAssemblyMeshUtils.resolveSweep(arc)
-        const segments = Math.max(Math.ceil(Math.abs(sweep) / 6), 8)
-        const outer = []
-        const inner = []
-
-        for (let index = 0; index <= segments; index += 1) {
-            const angle = ((start + (sweep * index) / segments) * Math.PI) / 180
-            outer.push([
-                centerX + Math.cos(angle) * outerRadius,
-                centerY + Math.sin(angle) * outerRadius
-            ])
-            inner.push([
-                centerX + Math.cos(angle) * innerRadius,
-                centerY + Math.sin(angle) * innerRadius
-            ])
-        }
-
-        return [...outer, ...inner.reverse()]
-    }
-
-    /**
      * Resolves an arc sweep angle.
      * @param {{ sweepAngle?: number, startAngle?: number, endAngle?: number }} arc Arc primitive.
      * @returns {number}

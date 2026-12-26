@@ -1,3 +1,4 @@
+import { PcbAssemblyArcOutline } from './PcbAssemblyArcOutline.mjs'
 import { PcbAssemblyColor } from './PcbAssemblyColor.mjs'
 import { PcbAssemblyBoardSubstrateBuilder } from './PcbAssemblyBoardSubstrateBuilder.mjs'
 import { PcbAssemblyComponentMeshBuilder } from './PcbAssemblyComponentMeshBuilder.mjs'
@@ -184,16 +185,17 @@ export class PcbAssemblyGeometryBuilder {
         for (let index = 0; index < arcs.length; index += 1) {
             const arc = arcs[index]
             const side = PcbAssemblyGeometryBuilder.#copperSide(arc)
-            const mesh =
-                side &&
-                PcbAssemblyMeshUtils.prism(
-                    'copper-' + side + '-arc-' + (index + 1),
-                    PcbAssemblyMeshUtils.arcBandPoints(arc),
-                    side === 'bottom' ? bottomZ : topZ,
-                    COPPER_THICKNESS_MIL,
-                    COPPER_COLOR
+            if (side) {
+                meshes.push(
+                    ...PcbAssemblyGeometryBuilder.#arcMeshes(
+                        'copper-' + side + '-arc-' + (index + 1),
+                        arc,
+                        side === 'bottom' ? bottomZ : topZ,
+                        COPPER_THICKNESS_MIL,
+                        COPPER_COLOR
+                    )
                 )
-            if (mesh) meshes.push(mesh)
+            }
             await PcbAssemblyGeometryBuilder.#advanceItem(
                 progress,
                 'copper-arcs',
@@ -355,14 +357,15 @@ export class PcbAssemblyGeometryBuilder {
 
             const arcs = PcbAssemblyGeometryBuilder.#array(silkscreen.arcs)
             for (let index = 0; index < arcs.length; index += 1) {
-                const mesh = PcbAssemblyMeshUtils.prism(
-                    'silkscreen-' + side + '-arc-' + (index + 1),
-                    PcbAssemblyMeshUtils.arcBandPoints(arcs[index]),
-                    z,
-                    SILKSCREEN_THICKNESS_MIL,
-                    SILKSCREEN_COLOR
+                meshes.push(
+                    ...PcbAssemblyGeometryBuilder.#arcMeshes(
+                        'silkscreen-' + side + '-arc-' + (index + 1),
+                        arcs[index],
+                        z,
+                        SILKSCREEN_THICKNESS_MIL,
+                        SILKSCREEN_COLOR
+                    )
                 )
-                if (mesh) meshes.push(mesh)
                 await PcbAssemblyGeometryBuilder.#advanceItem(
                     progress,
                     'silkscreen-arcs',
@@ -586,7 +589,44 @@ export class PcbAssemblyGeometryBuilder {
      * @returns {object[]}
      */
     static #fillMeshes(name, fill, z, thickness, color) {
-        const loopSets = PcbAssemblyFillGeometryResolver.resolveAll(fill)
+        return PcbAssemblyGeometryBuilder.#areaMeshes(
+            name,
+            PcbAssemblyFillGeometryResolver.resolveAll(fill),
+            z,
+            thickness,
+            color
+        )
+    }
+
+    /**
+     * Builds the meshes of one widened arc.
+     * @param {string} name Mesh name.
+     * @param {object} arc Arc primitive.
+     * @param {number} z Center Z.
+     * @param {number} thickness Mesh thickness.
+     * @param {number[]} color Mesh color.
+     * @returns {object[]}
+     */
+    static #arcMeshes(name, arc, z, thickness, color) {
+        return PcbAssemblyGeometryBuilder.#areaMeshes(
+            name,
+            PcbAssemblyArcOutline.resolve(arc),
+            z,
+            thickness,
+            color
+        )
+    }
+
+    /**
+     * Builds one mesh per area of a primitive.
+     * @param {string} name Mesh name.
+     * @param {{ outer: number[][], holes: number[][][] }[]} loopSets Areas.
+     * @param {number} z Center Z.
+     * @param {number} thickness Mesh thickness.
+     * @param {number[]} color Mesh color.
+     * @returns {object[]}
+     */
+    static #areaMeshes(name, loopSets, z, thickness, color) {
         return loopSets
             .map((loops, index) =>
                 PcbAssemblyMeshUtils.prismWithHoles(
