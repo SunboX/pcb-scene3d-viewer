@@ -3,6 +3,7 @@ import { PcbScene3dCopperDetailGroupBuilder } from './PcbScene3dCopperDetailGrou
 import { PcbScene3dDetailCoordinateNormalizer } from './PcbScene3dDetailCoordinateNormalizer.mjs'
 import { PcbScene3dDrillVoidFactory } from './PcbScene3dDrillVoidFactory.mjs'
 import { PcbScene3dMeshInstancer } from './PcbScene3dMeshInstancer.mjs'
+import { PcbScene3dPadFactory } from './PcbScene3dPadFactory.mjs'
 import { PcbScene3dRuntimeBoardMeshes } from './PcbScene3dRuntimeBoardMeshes.mjs'
 
 /** Runs the same exact generated-geometry factories on workers or the caller. */
@@ -24,7 +25,7 @@ export class PcbScene3dGeneratedGeometryBuilder {
                 PcbScene3dCopperDetailGroupBuilder.build(
                     THREE,
                     sceneDescription,
-                    board.thicknessMil / 2 + 0.05,
+                    PcbScene3dPadFactory.copperCenterZ(board),
                     normalizePoint,
                     onProgress
                 )
@@ -94,7 +95,7 @@ export class PcbScene3dGeneratedGeometryBuilder {
 
     /**
      * Keeps component model payloads outside geometry-worker messages, and all
-     * artwork except for the silkscreen fills, which hide the copper below.
+     * artwork. Ink conforms to the finished copper without cutting into it.
      * @param {object} sceneDescription Normalized scene description.
      * @returns {object}
      */
@@ -103,13 +104,7 @@ export class PcbScene3dGeneratedGeometryBuilder {
             sceneDescription.detail || {}
         return {
             board: sceneDescription.board,
-            detail: {
-                ...detail,
-                silkscreen: {
-                    top: { fills: silkscreen?.top?.fills },
-                    bottom: { fills: silkscreen?.bottom?.fills }
-                }
-            },
+            detail,
             texts: sceneDescription.texts,
             sourceFormat: sceneDescription.sourceFormat,
             coordinateSystem: sceneDescription.coordinateSystem,

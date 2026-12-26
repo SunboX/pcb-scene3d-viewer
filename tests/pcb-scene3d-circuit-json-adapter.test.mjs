@@ -948,6 +948,6 @@ test('canonical covered copper uses the solder-mask material palette', () => {
     const trackMesh = findObjectByName(group, 'mask-covered-copper-tracks')
     const fillMesh = findObjectByName(group, 'mask-covered-copper-fills')
 
-    assert.equal(trackMesh?.material.color.getHex(), 0x247330)
-    assert.equal(fillMesh?.material.color.getHex(), 0x296d2d)
+    assert.equal(trackMesh?.material.color.getHex(), 0x26712f)
+    assert.equal(fillMesh?.material, trackMesh.material)
 })

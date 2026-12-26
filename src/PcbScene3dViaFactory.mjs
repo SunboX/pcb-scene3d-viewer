@@ -1,3 +1,6 @@
+import { PcbScene3dViaRelief } from './PcbScene3dViaRelief.mjs'
+import { PcbScene3dSurfaceStack } from './PcbScene3dSurfaceStack.mjs'
+import { PcbScene3dMaterialFinish } from './PcbScene3dMaterialFinish.mjs'
 import { PcbScene3dCurveSegments } from './PcbScene3dCurveSegments.mjs'
 import { PcbScene3dDrillPathFactory } from './PcbScene3dDrillPathFactory.mjs'
 import { PcbScene3dViaLayerSpan } from './PcbScene3dViaLayerSpan.mjs'
@@ -6,11 +9,10 @@ import { PcbScene3dViaLayerSpan } from './PcbScene3dViaLayerSpan.mjs'
  * Builds annular via barrels for the interactive 3D PCB scene.
  */
 export class PcbScene3dViaFactory {
-    static #PAD_BARREL_OUTER_RADIUS_SCALE = 0.98
     static #PAD_BARREL_MIN_WALL_MIL = 1.2
-    static #PAD_BARREL_WALL_FRACTION = 0.09
-    static #SURFACE_COPPER_DEPTH_MIL = 2
-    static #SURFACE_MASK_Z_OFFSET_MIL = 1.3
+    static #PAD_BARREL_WALL_FRACTION = 0.1
+    static #SURFACE_COPPER_DEPTH_MIL = 2 * PcbScene3dSurfaceStack.copper
+    static #SURFACE_MASK_Z_OFFSET_MIL = PcbScene3dSurfaceStack.track
     static #MAX_CURVE_SEGMENTS = 24
 
     /**
@@ -19,7 +21,7 @@ export class PcbScene3dViaFactory {
      * @param {{ diameter?: number, holeDiameter?: number, x?: number, y?: number, barrelOnly?: boolean, layers?: unknown[], fromLayer?: unknown, toLayer?: unknown, from_layer?: unknown, to_layer?: unknown }[]} vias
      * @param {number} thicknessMil
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
-     * @param {{ material?: any, surfaceMaterial?: any }} [options]
+     * @param {{ material?: any, surfaceMaterial?: any, padFaces?: Map }} [options]
      * @returns {any}
      */
     static buildGroup(
@@ -30,10 +32,9 @@ export class PcbScene3dViaFactory {
         options = {}
     ) {
         const group = new THREE.Group()
-        const copperMaterial = PcbScene3dViaFactory.#resolveMaterial(
-            THREE,
-            options
-        )
+        const copperMaterial =
+            options.material ||
+            PcbScene3dMaterialFinish.buildExposedCopper(THREE)
         const geometryCache = new Map()
         const surfaceGeometryCache = new Map()
 
@@ -49,14 +50,20 @@ export class PcbScene3dViaFactory {
                 via,
                 renderMode,
                 thicknessMil,
-                Boolean(options?.surfaceMaterial)
+                Boolean(options?.surfaceMaterial),
+                via.barrelOnly
+                    ? options.padFaces?.get(
+                          PcbScene3dDrillPathFactory.circleKey(via)
+                      )
+                    : undefined
             )
             for (const copperSpan of copperSpans) {
                 const geometry = PcbScene3dViaFactory.#resolveGeometry(
                     THREE,
                     geometryCache,
                     via,
-                    copperSpan.depth
+                    copperSpan.depth,
+                    copperSpan.ends
                 )
                 const mesh = new THREE.Mesh(geometry, copperMaterial)
                 mesh.position.set(point.x, point.y, copperSpan.centerZ)
@@ -87,15 +94,29 @@ export class PcbScene3dViaFactory {
      * @param {'through' | 'top' | 'bottom'} renderMode Via geometry mode.
      * @param {number} thicknessMil Board thickness in mil.
      * @param {boolean} hasSurfaceMask Whether mask surface geometry is rendered.
-     * @returns {{ depth: number, centerZ: number }[]}
+     * @param {{ top?: number, bottom?: number }} [faces] Actual distances of the pad faces from the midplane.
+     * @returns {{ depth: number, centerZ: number, ends: 'through' | 'top' | 'bottom' }[]}
      */
-    static #resolveCopperSpans(via, renderMode, thicknessMil, hasSurfaceMask) {
+    static #resolveCopperSpans(
+        via,
+        renderMode,
+        thicknessMil,
+        hasSurfaceMask,
+        faces
+    ) {
         const fullSpan = {
+            ends: renderMode,
             depth: PcbScene3dViaFactory.#geometryDepth(
                 renderMode,
                 thicknessMil
             ),
             centerZ: PcbScene3dViaFactory.#centerZ(renderMode, thicknessMil)
+        }
+        if (faces && renderMode === 'through') {
+            const top = faces.top ?? fullSpan.depth / 2
+            const bottom = faces.bottom ?? fullSpan.depth / 2
+            fullSpan.depth = top + bottom
+            fullSpan.centerZ = (top - bottom) / 2
         }
         if (!hasSurfaceMask) {
             return [fullSpan]
@@ -125,28 +146,11 @@ export class PcbScene3dViaFactory {
         const centerDistance = halfDepth / 2
         return [
             {
+                ends: isTopTented ? 'bottom' : 'top',
                 depth: halfDepth,
                 centerZ: isTopTented ? -centerDistance : centerDistance
             }
         ]
-    }
-
-    /**
-     * Resolves the via material.
-     * @param {any} THREE
-     * @param {{ material?: any }} options
-     * @returns {any}
-     */
-    static #resolveMaterial(THREE, options) {
-        return (
-            options?.material ||
-            new THREE.MeshStandardMaterial({
-                color: 0xcaa24e,
-                roughness: 0.48,
-                metalness: 0.42,
-                side: THREE.DoubleSide
-            })
-        )
     }
 
     /**
@@ -196,11 +200,13 @@ export class PcbScene3dViaFactory {
             }
 
             const mesh = new THREE.Mesh(geometry, material)
+            mesh.name = 'mask-covered-via'
             mesh.position.set(
                 point.x,
                 point.y,
                 PcbScene3dViaFactory.#surfaceZ(side, thicknessMil)
             )
+            if (side === 'bottom') mesh.rotation.x = Math.PI
             group.add(mesh)
         }
     }
@@ -219,10 +225,23 @@ export class PcbScene3dViaFactory {
             return null
         }
 
-        const key = `${diameter.toFixed(4)}:${holeDiameter.toFixed(4)}`
+        const relief = holeDiameter > 0 && !via.barrelOnly
+        const key = `${relief}:${diameter.toFixed(4)}:${holeDiameter.toFixed(4)}`
         const cached = geometryCache.get(key)
         if (cached) {
             return cached
+        }
+
+        if (relief) {
+            const outer = PcbScene3dViaFactory.outerRadius(via)
+            const geometry = PcbScene3dViaRelief.build(
+                THREE,
+                holeDiameter / 2,
+                outer,
+                4 * this.curveSegments(outer)
+            )
+            geometryCache.set(key, geometry)
+            return geometry
         }
 
         const shape = PcbScene3dViaFactory.#buildCircleShape(
@@ -236,7 +255,7 @@ export class PcbScene3dViaFactory {
         }
         const geometry = new THREE.ShapeGeometry(
             shape,
-            PcbScene3dViaFactory.#curveSegments(diameter / 2)
+            PcbScene3dViaFactory.curveSegments(diameter / 2)
         )
         geometryCache.set(key, geometry)
         return geometry
@@ -282,14 +301,16 @@ export class PcbScene3dViaFactory {
      * @param {Map<string, any>} geometryCache
      * @param {{ diameter?: number, holeDiameter?: number, barrelOnly?: boolean }} via
      * @param {number} depth Copper span depth in mil.
+     * @param {'through' | 'top' | 'bottom'} ends Exposed ends of this span.
      * @returns {any}
      */
-    static #resolveGeometry(THREE, geometryCache, via, depth) {
-        const outerRadius = Math.max(Number(via?.diameter || 0) / 2, 1.2)
+    static #resolveGeometry(THREE, geometryCache, via, depth, ends) {
+        const outerRadius = PcbScene3dViaFactory.outerRadius(via)
         const holeDiameter = Math.max(Number(via?.holeDiameter || 0), 0)
         const isBarrelOnly = Boolean(via?.barrelOnly)
         const cacheKey = [
             isBarrelOnly ? 'barrel' : 'annulus',
+            ends,
             outerRadius.toFixed(4),
             holeDiameter.toFixed(4),
             depth.toFixed(4)
@@ -304,27 +325,18 @@ export class PcbScene3dViaFactory {
             geometry = PcbScene3dViaFactory.#buildPadBarrelGeometry(
                 THREE,
                 holeDiameter,
-                depth
+                depth,
+                ends
             )
         } else if (holeDiameter > 0 && holeDiameter < outerRadius * 2 - 0.001) {
-            const shape = new THREE.Shape()
-            shape.moveTo(outerRadius, 0)
-            shape.absarc(0, 0, outerRadius, 0, Math.PI, false)
-            shape.absarc(0, 0, outerRadius, Math.PI, Math.PI * 2, false)
-            const drillHole = PcbScene3dDrillPathFactory.buildViaHolePath(
+            geometry = PcbScene3dViaRelief.buildCopper(
                 THREE,
-                via
-            )
-            if (drillHole) {
-                shape.holes.push(drillHole)
-            }
-            geometry = new THREE.ExtrudeGeometry(shape, {
+                holeDiameter / 2,
+                outerRadius,
                 depth,
-                bevelEnabled: false,
-                curveSegments: PcbScene3dViaFactory.#curveSegments(outerRadius),
-                steps: 1
-            })
-            geometry.translate?.(0, 0, -depth / 2)
+                4 * this.curveSegments(outerRadius),
+                ends
+            )
         } else {
             geometry = new THREE.CylinderGeometry(
                 outerRadius,
@@ -338,12 +350,17 @@ export class PcbScene3dViaFactory {
         return geometry
     }
 
+    /** Radius of the displayed via annulus in mils. */
+    static outerRadius(via) {
+        return Math.max(Number(via?.diameter || 0) / 2, 1.2)
+    }
+
     /**
      * Resolves how finely a ring is drawn.
      * @param {number} radius Radius of its outer side in mil.
      * @returns {number}
      */
-    static #curveSegments(radius) {
+    static curveSegments(radius) {
         return PcbScene3dCurveSegments.resolve(
             [{ radius, sweep: Math.PI }],
             PcbScene3dViaFactory.#MAX_CURVE_SEGMENTS
@@ -360,7 +377,10 @@ export class PcbScene3dViaFactory {
         if (renderMode !== 'through') {
             return PcbScene3dViaFactory.#SURFACE_COPPER_DEPTH_MIL
         }
-        return Math.max(Number(thicknessMil) || 0, 0) + 2
+        return (
+            Math.max(Number(thicknessMil) || 0, 0) +
+            PcbScene3dViaFactory.#SURFACE_COPPER_DEPTH_MIL
+        )
     }
 
     /**
@@ -381,33 +401,29 @@ export class PcbScene3dViaFactory {
      * @param {any} THREE
      * @param {number} holeDiameter
      * @param {number} depth
+     * @param {'through' | 'top' | 'bottom'} ends Exposed ends of this span.
      * @returns {any}
      */
-    static #buildPadBarrelGeometry(THREE, holeDiameter, depth) {
-        const holeRadius = Math.max(Number(holeDiameter || 0) / 2, 0.8)
-        const outerRadius = Math.max(
-            holeRadius * PcbScene3dViaFactory.#PAD_BARREL_OUTER_RADIUS_SCALE,
-            0.8
+    static #buildPadBarrelGeometry(THREE, holeDiameter, depth, ends) {
+        const holeRadius = holeDiameter / 2
+        const curveSegments = this.curveSegments(holeRadius)
+        // The pad cuts an inscribed polygon, possibly rotated and sampled
+        // differently on each face. Make the sleeve facets tangent to the
+        // nominal circle so every chord reaches the pad at every angle.
+        const outerRadius = holeRadius / Math.cos(Math.PI / (4 * curveSegments))
+        // Keep the finished opening independent of the outer tessellation.
+        const innerRadius = Math.min(
+            holeRadius - holeDiameter * this.#PAD_BARREL_WALL_FRACTION,
+            Math.max(holeRadius - this.#PAD_BARREL_MIN_WALL_MIL, 0.6)
         )
-        const wallThickness = Math.max(
-            Number(holeDiameter || 0) *
-                PcbScene3dViaFactory.#PAD_BARREL_WALL_FRACTION,
-            PcbScene3dViaFactory.#PAD_BARREL_MIN_WALL_MIL
-        )
-        const innerRadius = Math.max(outerRadius - wallThickness, 0.6)
-        const shape = PcbScene3dViaFactory.#buildCircleShape(THREE, outerRadius)
-        shape.holes.push(
-            PcbScene3dViaFactory.#buildCirclePath(THREE, innerRadius)
-        )
-
-        const geometry = new THREE.ExtrudeGeometry(shape, {
+        return PcbScene3dViaRelief.buildCopper(
+            THREE,
+            innerRadius,
+            outerRadius,
             depth,
-            bevelEnabled: false,
-            curveSegments: PcbScene3dViaFactory.#curveSegments(outerRadius),
-            steps: 1
-        })
-        geometry.translate?.(0, 0, -depth / 2)
-        return geometry
+            4 * curveSegments,
+            ends
+        )
     }
 
     /**

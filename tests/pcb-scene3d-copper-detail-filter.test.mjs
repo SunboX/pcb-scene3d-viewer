@@ -306,6 +306,55 @@ test('PcbScene3dCopperDetailFilter hides Altium copper covered by solder mask', 
     )
 })
 
+test('mixed vias reach only the mask pass with the opposite face still open', () => {
+    const top = { isTentingTop: true, isTentingBottom: false }
+    const bottom = { isTentingTop: false, isTentingBottom: true }
+    const both = { isTentingTop: true, isTentingBottom: true }
+    const oneFlag = { isTentingTop: false }
+    const open = { isTentingTop: false, isTentingBottom: false }
+    const detail = { vias: [top, bottom, both, oneFlag, open] }
+
+    for (const sourceFormat of ['altium', 'kicad', 'gerber', 'generic']) {
+        const scene = { sourceFormat, detail }
+        const covered =
+            PcbScene3dCopperDetailFilter.resolveCoveredStandaloneVias(scene)
+        const exposed =
+            PcbScene3dCopperDetailFilter.resolveStandaloneVias(scene)
+        assert.deepEqual(covered, [top, bottom, both], sourceFormat)
+        assert.deepEqual(exposed, [oneFlag, open], sourceFormat)
+        assert.deepEqual(
+            PcbScene3dCopperDetailFilter.resolve(scene).vias,
+            exposed
+        )
+        assert.equal(covered[0].isTentingBottom, false)
+        assert.equal(covered[1].isTentingTop, false)
+    }
+})
+
+test('the default covered copper policy also applies to via annuli', () => {
+    const detail = { vias: [{ x: 15, y: 30, diameter: 28, holeDiameter: 12 }] }
+    for (const sourceFormat of ['altium', 'kicad']) {
+        const scene = { sourceFormat, detail }
+        assert.deepEqual(
+            PcbScene3dCopperDetailFilter.resolveCoveredStandaloneVias(scene),
+            detail.vias
+        )
+        assert.equal(
+            PcbScene3dCopperDetailFilter.shouldRenderStandaloneVias(scene),
+            false
+        )
+    }
+    const legacy = { detail }
+    assert.deepEqual(
+        PcbScene3dCopperDetailFilter.resolveCoveredStandaloneVias(legacy),
+        []
+    )
+    assert.deepEqual(
+        PcbScene3dCopperDetailFilter.resolveStandaloneVias(legacy),
+        detail.vias
+    )
+})
+
 test('PcbScene3dCopperDetailFilter hides Gerber copper covered by solder mask', () => {
     const sceneDescription = {
         sourceFormat: 'gerber',

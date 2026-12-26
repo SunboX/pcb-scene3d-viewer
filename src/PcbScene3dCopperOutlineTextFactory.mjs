@@ -1,17 +1,20 @@
+import { PcbScene3dSurfaceStack } from './PcbScene3dSurfaceStack.mjs'
 import { PcbScene3dBoardMaterialPalette } from './PcbScene3dBoardMaterialPalette.mjs'
 import { PcbScene3dCopperDetailFilter } from './PcbScene3dCopperDetailFilter.mjs'
 import { PcbScene3dCopperTextFactory } from './PcbScene3dCopperTextFactory.mjs'
 import { PcbScene3dDetailCoordinateNormalizer } from './PcbScene3dDetailCoordinateNormalizer.mjs'
-import { PcbScene3dMaskCoveredCopperSideGroupBuilder } from './PcbScene3dMaskCoveredCopperSideGroupBuilder.mjs'
+import { PcbScene3dMaskCoveredCopperMaterial } from './PcbScene3dMaskCoveredCopperMaterial.mjs'
 import { PcbScene3dMaterialFinish } from './PcbScene3dMaterialFinish.mjs'
 import { PcbScene3dTrueTypeTextFactory } from './PcbScene3dTrueTypeTextFactory.mjs'
 
 const COPPER_COLOR = 0xd9a61d
-const COPPER_FINISH = { roughness: 0.38, metalness: 0.55 }
+const COPPER_FINISH = PcbScene3dMaterialFinish.exposedCopperProperties()
 
 // Heights of stroke texts above the center of the copper layer.
-const COVERED_OFFSET_MIL = 0.3
-const EXPOSED_OFFSET_MIL = 0.25
+const COVERED_OFFSET_MIL =
+    PcbScene3dSurfaceStack.covered - PcbScene3dSurfaceStack.copperCenter
+const EXPOSED_OFFSET_MIL =
+    PcbScene3dSurfaceStack.copper - PcbScene3dSurfaceStack.copperCenter
 
 /**
  * Builds copper texts in outline fonts for the 3D scene.
@@ -56,6 +59,17 @@ export class PcbScene3dCopperOutlineTextFactory {
         const covered =
             PcbScene3dCopperDetailFilter.resolveCoveredByMask(sceneDescription)
         const exposed = PcbScene3dCopperDetailFilter.resolve(sceneDescription)
+        const coating = PcbScene3dMaskCoveredCopperMaterial.textOptions(
+            PcbScene3dBoardMaterialPalette.resolveSurfaceColor(
+                sceneDescription?.board,
+                {
+                    hasBoardAssemblyModel: Boolean(
+                        sceneDescription?.boardAssemblyModel
+                    ),
+                    sourceFormat: sceneDescription?.sourceFormat
+                }
+            )
+        )
         group.name = 'copper-outline-texts'
         ;['top', 'bottom'].forEach((side) => {
             const sideGroup = new THREE.Group()
@@ -66,18 +80,8 @@ export class PcbScene3dCopperOutlineTextFactory {
                 covered.copperTexts,
                 side,
                 COVERED_OFFSET_MIL,
-                PcbScene3dMaskCoveredCopperSideGroupBuilder.textColor(
-                    PcbScene3dBoardMaterialPalette.resolveSurfaceColor(
-                        sceneDescription?.board,
-                        {
-                            hasBoardAssemblyModel: Boolean(
-                                sceneDescription?.boardAssemblyModel
-                            ),
-                            sourceFormat: sceneDescription?.sourceFormat
-                        }
-                    )
-                ),
-                PcbScene3dMaterialFinish.semiMatteSolderMaskProperties()
+                coating.materialColor,
+                coating.materialProperties
             )
             PcbScene3dCopperOutlineTextFactory.#append(
                 THREE,
@@ -148,6 +152,9 @@ export class PcbScene3dCopperOutlineTextFactory {
      * @returns {number}
      */
     static #copperZ(sceneDescription) {
-        return Number(sceneDescription?.board?.thicknessMil || 0) / 2 + 0.05
+        return (
+            Number(sceneDescription?.board?.thicknessMil || 0) / 2 +
+            PcbScene3dSurfaceStack.copperCenter
+        )
     }
 }

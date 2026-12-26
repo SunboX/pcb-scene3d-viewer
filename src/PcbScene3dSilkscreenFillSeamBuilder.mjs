@@ -82,6 +82,7 @@ export class PcbScene3dSilkscreenFillSeamBuilder {
             'position',
             new THREE.Float32BufferAttribute(positions, 3)
         )
+        if (material?.isMeshStandardMaterial) geometry.computeVertexNormals?.()
         const mesh = new THREE.Mesh(geometry, material)
         mesh.userData = {
             ...(mesh.userData || {}),

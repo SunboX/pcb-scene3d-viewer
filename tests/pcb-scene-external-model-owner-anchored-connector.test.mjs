@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
 import { PcbScene3dExternalModels } from '../src/PcbScene3dExternalModels.mjs'
+import { PcbScene3dPadFactory } from '../src/PcbScene3dPadFactory.mjs'
 
 /**
  * Builds a single off-board connector whose STEP source bounds are biased
@@ -252,13 +253,13 @@ test('PcbScene3dExternalModels aligns owner-anchored connector model-bounds cont
     assert.ok(Math.abs(center.y) < 0.001)
 })
 
-test('PcbScene3dExternalModels seats owner-anchored connector contact rows on the board face', async () => {
+test('PcbScene3dExternalModels seats repaired connector contact rows on exposed copper', async () => {
     const scene = createOwnerAnchoredConnectorModelBoundsScene({
         modelOffsetZ: 24
     })
     const group = await loadPlacementGroup(scene)
     const bounds = findBoundsForColor(group, 'cbcbcb')
-    const boardFaceZ = Number(scene.components[0].positionMil.z)
+    const copperZ = PcbScene3dPadFactory.surfaceZ(scene.board, 0)
 
     assert.equal(
         group.userData.scene3dOwnerAnchoredConnectorContactRowRepair,
@@ -268,5 +269,5 @@ test('PcbScene3dExternalModels seats owner-anchored connector contact rows on th
         group.userData.scene3dOwnerAnchoredConnectorContactRowSeatingRepair,
         true
     )
-    assert.ok(Math.abs(bounds.min.z - boardFaceZ) < 0.001)
+    assert.ok(Math.abs(bounds.min.z - copperZ) < 0.001)
 })

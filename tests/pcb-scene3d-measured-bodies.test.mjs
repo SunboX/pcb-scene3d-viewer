@@ -4,6 +4,7 @@ import * as THREE from 'three'
 
 import { PcbAssemblyGeometryBuilder } from '../src/PcbAssemblyGeometryBuilder.mjs'
 import { PcbScene3dCircuitJsonAdapter } from '../src/PcbScene3dCircuitJsonAdapter.mjs'
+import { PcbScene3dPadFactory } from '../src/PcbScene3dPadFactory.mjs'
 import { PcbScene3dFallbackBodyFactory } from '../src/PcbScene3dFallbackBodyFactory.mjs'
 import { PcbScene3dSelectionMarkerFactory } from '../src/PcbScene3dSelectionMarkerFactory.mjs'
 
@@ -124,10 +125,11 @@ function markerBox(scene) {
 test('Parts without a stated size get a body that covers their pads', () => {
     const scene = buildScene([pad('1', 5, 3), pad('2', 5, 9), MODEL_ROW])
 
-    // The part starts at its first pad, its body lies over both of them.
+    // The body covers both pads and starts at the exposed copper face.
+    const z = PcbScene3dPadFactory.surfaceZ(scene.board, 0) / MIL_PER_MM
     assert.deepEqual(drawnBox(scene), {
-        min: [4.5, 2, 0.8],
-        max: [5.5, 10, 1.8]
+        min: [4.5, 2, Number(z.toFixed(4))],
+        max: [5.5, 10, Number((z + 1).toFixed(4))]
     })
 })
 

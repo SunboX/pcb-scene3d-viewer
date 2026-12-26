@@ -27,6 +27,7 @@ import { PcbScene3dDescriptorSafeRecord } from './PcbScene3dDescriptorSafeRecord
 import { PcbScene3dCircuitJsonModelAsset } from './PcbScene3dCircuitJsonModelAsset.mjs'
 import { PcbScene3dCircuitJsonBodySize } from './PcbScene3dCircuitJsonBodySize.mjs'
 import { PcbScene3dCircuitJsonPadCorner } from './PcbScene3dCircuitJsonPadCorner.mjs'
+import { PcbScene3dCircuitJsonPadOwnership } from './PcbScene3dCircuitJsonPadOwnership.mjs'
 import { PcbScene3dMeasuredBodies } from './PcbScene3dMeasuredBodies.mjs'
 import { PcbScene3dPadOutlineResolver } from './PcbScene3dPadOutlineResolver.mjs'
 import { PcbScene3dModelBoardRotation } from './PcbScene3dModelBoardRotation.mjs'
@@ -122,11 +123,16 @@ export class PcbScene3dCircuitJsonAdapter {
             flatIndex,
             resolvedOptions
         )
-        const detail = PcbScene3dCircuitJsonAdapter.#buildDetail(flatIndex, {
-            ...resolvedOptions,
-            yAxis: conventions.yAxis,
-            bottomTextsMirrorAngles: conventions.bottomTextsMirrorAngles
-        })
+        const ownership = new PcbScene3dCircuitJsonPadOwnership(index)
+        const detail = PcbScene3dCircuitJsonAdapter.#buildDetail(
+            flatIndex,
+            ownership,
+            {
+                ...resolvedOptions,
+                yAxis: conventions.yAxis,
+                bottomTextsMirrorAngles: conventions.bottomTextsMirrorAngles
+            }
+        )
         const componentNames =
             PcbScene3dCircuitJsonComponentIdentity.names(index)
         const externalPlacements =
@@ -154,6 +160,7 @@ export class PcbScene3dCircuitJsonAdapter {
             componentNames,
             new PcbScene3dMeasuredBodies(index, detail.pads, board, conventions)
         )
+        ownership.linkComponents(components)
 
         return {
             sourceFormat: context.source?.format || 'circuitjson',
@@ -677,18 +684,27 @@ export class PcbScene3dCircuitJsonAdapter {
     /**
      * Builds all core board detail primitives.
      * @param {{ elementsByType: Map<string, object[]> }} index CircuitJSON index.
+     * @param {PcbScene3dCircuitJsonPadOwnership} ownership Footprint terminal links.
      * @param {{ yAxis: 'up' | 'down', boardDrillQuality?: string, showPcbNotes?: boolean, showPcbPaste?: boolean }} options Adapter options and the direction in which the rows count `y`.
      * @returns {object}
      */
-    static #buildDetail(index, options) {
+    static #buildDetail(index, ownership, options) {
         const paste = PcbScene3dCircuitJsonSolderPasteBuilder.build(
             index,
             options
         )
         const outlines = new PcbScene3dPadOutlineResolver()
         const pads = [
-            ...PcbScene3dCircuitJsonAdapter.#buildSmtPads(index, outlines),
-            ...PcbScene3dCircuitJsonAdapter.#buildPlatedHoles(index, outlines),
+            ...PcbScene3dCircuitJsonAdapter.#buildSmtPads(
+                index,
+                outlines,
+                ownership
+            ),
+            ...PcbScene3dCircuitJsonAdapter.#buildPlatedHoles(
+                index,
+                outlines,
+                ownership
+            ),
             ...PcbScene3dCircuitJsonAdapter.#buildNonPlatedHoles(index)
         ]
         const vias = PcbScene3dCircuitJsonTraceRouteBuilder.buildVias(index)
@@ -728,9 +744,10 @@ export class PcbScene3dCircuitJsonAdapter {
      * Builds SMT pad detail primitives. Pads on inner layers have none.
      * @param {{ elementsByType: Map<string, object[]> }} index CircuitJSON index.
      * @param {PcbScene3dPadOutlineResolver} outlines Outlines of the board.
+     * @param {PcbScene3dCircuitJsonPadOwnership} ownership Footprint terminal links.
      * @returns {object[]}
      */
-    static #buildSmtPads(index, outlines) {
+    static #buildSmtPads(index, outlines, ownership) {
         // The scene shows the outer faces of a board, as it does for tracks.
         const pads = (index.elementsByType.get('pcb_smtpad') || []).filter(
             (pad) => !PcbScene3dCircuitJsonLayer.isInner(pad?.layer)
@@ -751,6 +768,7 @@ export class PcbScene3dCircuitJsonAdapter {
                     true
                 )
             return {
+                ...ownership.fieldsFor(pad),
                 x: outline?.center.x ?? CircuitJsonUnits.mmToMil(pad?.x, 0),
                 y: outline?.center.y ?? CircuitJsonUnits.mmToMil(pad?.y, 0),
                 rotation,
@@ -780,9 +798,10 @@ export class PcbScene3dCircuitJsonAdapter {
      * Builds plated-through-hole pad detail primitives.
      * @param {{ elementsByType: Map<string, object[]> }} index CircuitJSON index.
      * @param {PcbScene3dPadOutlineResolver} outlines Outlines of the board.
+     * @param {PcbScene3dCircuitJsonPadOwnership} ownership Footprint terminal links.
      * @returns {object[]}
      */
-    static #buildPlatedHoles(index, outlines) {
+    static #buildPlatedHoles(index, outlines, ownership) {
         return (index.elementsByType.get('pcb_plated_hole') || []).map(
             (hole) => {
                 const geometry = CircuitJsonPcbHolePrimitiveModel.build(hole, {
@@ -807,6 +826,7 @@ export class PcbScene3dCircuitJsonAdapter {
                         true
                     )
                 return {
+                    ...ownership.fieldsFor(hole),
                     x: center.x,
                     y: center.y,
                     rotation,

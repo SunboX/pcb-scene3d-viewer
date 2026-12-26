@@ -76,6 +76,7 @@ export class PcbScene3dSelectionMarkerFactory {
             color: Number(options?.color || 0x14c5e6),
             transparent: true,
             opacity: 1,
+            toneMapped: false,
             depthTest: true,
             depthWrite: false
         })

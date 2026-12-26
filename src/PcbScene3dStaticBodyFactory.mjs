@@ -1,3 +1,5 @@
+import { PcbScene3dMaterialFinish } from './PcbScene3dMaterialFinish.mjs'
+import { PcbScene3dCopperSeat } from './PcbScene3dCopperSeat.mjs'
 import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
 import { PcbScene3dComponentAdjustment } from './PcbScene3dComponentAdjustment.mjs'
 import { PcbScene3dMountRig } from './PcbScene3dMountRig.mjs'
@@ -14,14 +16,94 @@ export class PcbScene3dStaticBodyFactory {
      * Builds all renderable static body roots.
      * @param {any} THREE Three.js namespace.
      * @param {object[]} placements Static body placements.
+     * @param {object} [sceneDescription] Board whose copper supports the bodies.
      * @returns {{ rootGroup: any, adjustmentGroup: any, placement: object }[]}
      */
-    static buildMany(THREE, placements) {
-        return (Array.isArray(placements) ? placements : [])
+    static buildMany(THREE, placements, sceneDescription) {
+        if (!Array.isArray(placements)) return []
+        const parts = PcbScene3dCopperSeat.hasCopper(sceneDescription)
+            ? PcbScene3dStaticBodyFactory.#seated(
+                  placements,
+                  sceneDescription.board
+              )
+            : placements
+        return parts
             .map((placement) =>
                 PcbScene3dStaticBodyFactory.build(THREE, placement)
             )
             .filter(Boolean)
+    }
+
+    /**
+     * A package can consist of many solids. Use a single support plane per
+     * side and owner, removing the authored standoff before comparing it with
+     * the copper. Do not pull a raised cover or a pin tip down onto a pad.
+     * @param {object[]} placements Original placements, in rendering order.
+     * @param {object} board Substrate dimensions.
+     * @returns {object[]} Render-local placements. Source data stays unchanged.
+     */
+    static #seated(placements, board) {
+        const groups = { top: new Map(), bottom: new Map() }
+        const parts = placements.map((placement) => {
+            const geometry = placement?.geometry
+            if (!geometry) return null
+            const side =
+                String(placement.mountSide).toLowerCase() === 'bottom'
+                    ? 'bottom'
+                    : 'top'
+            const sign = side === 'top' ? 1 : -1
+            const middle = sign * Number(placement.positionMil?.z)
+            const half =
+                geometry.kind === 'sphere'
+                    ? Number(geometry.radiusMil)
+                    : Number(geometry.heightMil) / 2
+            if (!(half > 0) || !Number.isFinite(middle + half)) return null
+
+            const key = PcbScene3dComponentKey.of(placement) || placement
+            const group = groups[side].get(key) || {
+                side,
+                sign,
+                support: Infinity
+            }
+            groups[side].set(key, group)
+            const base = middle - half
+            if (base < 0) {
+                // Prismatic through leads have a fixed tip on the far side.
+                if (
+                    middle + half < board.thicknessMil / 2 ||
+                    !['cylinder', 'extruded-polygon'].includes(geometry.kind)
+                )
+                    return null
+                return { group, pin: true }
+            }
+            const clearance = Number(
+                geometry.standoffHeightMil ?? geometry.minZMil ?? 0
+            )
+            if (Number.isFinite(clearance))
+                group.support = Math.min(group.support, base - clearance)
+            return { group, pin: false }
+        })
+        return placements.map((placement, i) => {
+            if (!parts[i]) return placement
+            const { group, pin } = parts[i]
+            const { sign, side, support } = group
+            const dz = PcbScene3dCopperSeat.offset(board, sign * support, side)
+            if (!dz) return placement
+            const { positionMil, geometry } = placement
+            // Extend a pin only at the case end. Simply translating the pin
+            // would retract a short protrusion into the far annulus.
+            const z = Number(positionMil.z) + (pin ? dz / 2 : dz)
+            return {
+                ...placement,
+                positionMil: { ...positionMil, z },
+                geometry: pin
+                    ? {
+                          ...geometry,
+                          heightMil: Number(geometry.heightMil) + sign * dz
+                      }
+                    : geometry
+            }
+        })
     }
 
     /**
@@ -41,10 +123,10 @@ export class PcbScene3dStaticBodyFactory {
 
         const opacity = PcbScene3dStaticBodyFactory.#resolveOpacity(placement)
         const transparent = opacity < 1
+        const color = PcbScene3dStaticBodyFactory.#resolveColor(placement)
         const material = new THREE.MeshStandardMaterial({
-            color: PcbScene3dStaticBodyFactory.#resolveColor(placement),
-            roughness: 0.7,
-            metalness: 0.08,
+            color,
+            ...PcbScene3dMaterialFinish.bodyProperties(color),
             transparent,
             opacity,
             depthWrite: !transparent

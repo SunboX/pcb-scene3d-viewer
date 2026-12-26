@@ -7,6 +7,9 @@ export class PcbScene3dMaskCoveredCopperMaterial {
     static #COPPER_COLOR = 0xd9a61d
     static #DEFAULT_SOLDER_MASK_COLOR = 0x2a5f27
     static #COPPER_BLEND = 0.04
+    static #MASK_TINT_BLEND = 0.62
+    static #GREEN_MASKED_COPPER_TINT = 0x1f7a34
+    static #FULL_TINT_CHANNEL_GAP = 48
 
     /**
      * Builds a mask-covered copper material.
@@ -47,14 +50,49 @@ export class PcbScene3dMaskCoveredCopperMaterial {
      * @returns {number}
      */
     static resolveColor(solderMaskColor) {
-        return PcbScene3dMaskCoveredCopperMaterial.#blendHexColor(
-            PcbScene3dMaskCoveredCopperMaterial.#resolveHexColor(
-                solderMaskColor,
-                PcbScene3dMaskCoveredCopperMaterial.#DEFAULT_SOLDER_MASK_COLOR
-            ),
-            PcbScene3dMaskCoveredCopperMaterial.#COPPER_COLOR,
-            PcbScene3dMaskCoveredCopperMaterial.#COPPER_BLEND
+        const mask = this.#resolveHexColor(
+            solderMaskColor,
+            this.#DEFAULT_SOLDER_MASK_COLOR
         )
+        const base = this.#blendHexColor(
+            mask,
+            this.#COPPER_COLOR,
+            this.#COPPER_BLEND
+        )
+        // Measure the hue before blending in the warm copper. Near a tie,
+        // favour a neutral value shift so grey stays grey and a one-step
+        // change in cyan cannot flip the entire pour from green to blue.
+        const channels = [(mask >> 16) & 255, (mask >> 8) & 255, mask & 255]
+        const high = Math.max(...channels)
+        const dominant = channels.indexOf(high)
+        channels.splice(dominant, 1)
+        const gap = high - Math.max(...channels)
+        const tinted = this.#blendHexColor(
+            base,
+            this.#maskTint(base, dominant),
+            this.#MASK_TINT_BLEND
+        )
+        return this.#blendHexColor(
+            this.#blendHexColor(mask, 0x9c9c9c, 0.12),
+            tinted,
+            gap / this.#FULL_TINT_CHANNEL_GAP
+        )
+    }
+
+    /**
+     * Preserve the palette's dominant mask hue over the entire etched layer.
+     * @param {number} color Base mask color over copper.
+     * @param {number} dominant Strongest channel in the original mask.
+     * @returns {number} Mask tint in packed RGB.
+     */
+    static #maskTint(color, dominant) {
+        const channels = [(color >> 16) & 255, (color >> 8) & 255, color & 255]
+        if (dominant === 1) return this.#GREEN_MASKED_COPPER_TINT
+        return channels.reduce((rgb, channel, index) => {
+            const value =
+                index === dominant ? channel * 1.25 + 16 : channel * 0.84
+            return (rgb << 8) | Math.min(255, Math.round(value))
+        }, 0)
     }
 
     /**

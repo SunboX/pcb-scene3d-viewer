@@ -145,6 +145,7 @@ test('PcbScene3dSelectionMarkerFactory builds marker from rotated owned pads', (
     assert.equal(line.renderOrder, 1000)
     assert.equal(line.material.options.depthTest, true)
     assert.equal(line.material.options.color, 0x14c5e6)
+    assert.equal(line.material.options.toneMapped, false)
     assert.deepEqual(
         line.geometry.attributes.get('position').array,
         [-38, -18, 39, 78, -18, 39, 78, 18, 39, -38, 18, 39]

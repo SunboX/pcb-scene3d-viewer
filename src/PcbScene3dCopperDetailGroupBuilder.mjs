@@ -12,8 +12,6 @@ import { PcbScene3dViaFactory } from './PcbScene3dViaFactory.mjs'
  * Builds deferred copper-detail groups for the 3D runtime.
  */
 export class PcbScene3dCopperDetailGroupBuilder {
-    static #MAX_SILKSCREEN_OCCLUSION_SPAN_MIL = 500
-
     /**
      * Builds visible exposed and mask-covered copper detail.
      * @param {any} THREE Three.js namespace.
@@ -32,6 +30,10 @@ export class PcbScene3dCopperDetailGroupBuilder {
                 sceneDescription?.board
             )
         ]
+        const coveredVias =
+            PcbScene3dCopperDetailFilter.resolveCoveredStandaloneVias(
+                sceneDescription
+            )
         const coveredGroup =
             PcbScene3dCopperDetailGroupBuilder.#buildCoveredGroup(
                 THREE,
@@ -39,14 +41,19 @@ export class PcbScene3dCopperDetailGroupBuilder {
                 topZ,
                 normalizePoint,
                 drillCutouts,
-                onProgress
+                onProgress,
+                coveredVias
             )
         const coveredViaGroup =
             PcbScene3dCopperDetailGroupBuilder.#buildCoveredViaGroup(
                 THREE,
                 sceneDescription,
-                normalizePoint
+                normalizePoint,
+                coveredVias
             )
+        // A drilled land can sit at a different height on each face.
+        // Pass the actual outer planes to its sleeve before instancing.
+        const padFaces = new Map()
         const exposedGroup =
             PcbScene3dCopperDetailGroupBuilder.#buildExposedGroup(
                 THREE,
@@ -54,12 +61,14 @@ export class PcbScene3dCopperDetailGroupBuilder {
                 topZ,
                 normalizePoint,
                 drillCutouts,
-                onProgress
+                onProgress,
+                padFaces
             )
         const viaGroup = PcbScene3dCopperDetailGroupBuilder.#buildViaGroup(
             THREE,
             sceneDescription,
-            normalizePoint
+            normalizePoint,
+            padFaces
         )
 
         ;[coveredGroup, coveredViaGroup, exposedGroup, viaGroup]
@@ -76,6 +85,8 @@ export class PcbScene3dCopperDetailGroupBuilder {
      * @param {number} topZ Top copper center Z.
      * @param {(x: number, y: number) => { x: number, y: number }} normalizePoint
      * @param {{ x: number, y: number }[][]} drillCutouts Board drill cutouts.
+     * @param {Function} onProgress Progress observer.
+     * @param {object[]} coveredVias Annuli supplied separately from routed copper.
      * @returns {any}
      */
     static #buildCoveredGroup(
@@ -84,7 +95,8 @@ export class PcbScene3dCopperDetailGroupBuilder {
         topZ,
         normalizePoint,
         drillCutouts,
-        onProgress
+        onProgress,
+        coveredVias
     ) {
         return PcbScene3dCopperFactory.buildMaskCoveredGroup(
             THREE,
@@ -103,10 +115,11 @@ export class PcbScene3dCopperDetailGroupBuilder {
                     PcbScene3dCopperDetailGroupBuilder.#usesGerberLayerUnion(
                         sceneDescription
                     ),
-                occlusionCutouts:
-                    PcbScene3dCopperDetailGroupBuilder.#resolveCoveredCopperOcclusions(
-                        sceneDescription?.detail
-                    )
+                occlusionCutoutsMatchMeshes: true,
+                occlusionCutouts: PcbScene3dPadOcclusions.openings(
+                    sceneDescription?.detail,
+                    new Set(coveredVias)
+                )
             }
         )
     }
@@ -116,30 +129,30 @@ export class PcbScene3dCopperDetailGroupBuilder {
      * @param {any} THREE Three.js namespace.
      * @param {object} sceneDescription Scene description.
      * @param {(x: number, y: number) => { x: number, y: number }} normalizePoint
+     * @param {object[]} vias Vias with at least one masked annulus.
      * @returns {any}
      */
-    static #buildCoveredViaGroup(THREE, sceneDescription, normalizePoint) {
-        const vias =
-            PcbScene3dCopperDetailFilter.resolveCoveredStandaloneVias(
-                sceneDescription
-            )
+    static #buildCoveredViaGroup(
+        THREE,
+        sceneDescription,
+        normalizePoint,
+        vias
+    ) {
         if (!vias.length) {
             return new THREE.Group()
         }
 
+        const options = this.#coveredCopperMaterialOptions(sceneDescription)
+        const surfaceMaterial = PcbScene3dMaskCoveredCopperMaterial.build(
+            THREE,
+            options
+        )
         return PcbScene3dViaFactory.buildGroup(
             THREE,
             vias,
             sceneDescription?.board?.thicknessMil,
             normalizePoint,
-            {
-                surfaceMaterial: PcbScene3dMaskCoveredCopperMaterial.build(
-                    THREE,
-                    PcbScene3dCopperDetailGroupBuilder.#coveredCopperMaterialOptions(
-                        sceneDescription
-                    )
-                )
-            }
+            { surfaceMaterial }
         )
     }
 
@@ -162,6 +175,8 @@ export class PcbScene3dCopperDetailGroupBuilder {
      * @param {number} topZ Top copper center Z.
      * @param {(x: number, y: number) => { x: number, y: number }} normalizePoint
      * @param {{ x: number, y: number }[][]} drillCutouts Board drill cutouts.
+     * @param {Function} onProgress Progress observer.
+     * @param {Map} padFaces Outward distances by drill and side.
      * @returns {any}
      */
     static #buildExposedGroup(
@@ -170,7 +185,8 @@ export class PcbScene3dCopperDetailGroupBuilder {
         topZ,
         normalizePoint,
         drillCutouts,
-        onProgress
+        onProgress,
+        padFaces
     ) {
         return PcbScene3dCopperFactory.buildGroup(
             THREE,
@@ -182,6 +198,7 @@ export class PcbScene3dCopperDetailGroupBuilder {
                 coordinateSystem: sceneDescription?.coordinateSystem,
                 drillCutouts,
                 onProgress,
+                padFaces,
                 drillDetail: sceneDescription?.detail
             }
         )
@@ -192,9 +209,10 @@ export class PcbScene3dCopperDetailGroupBuilder {
      * @param {any} THREE Three.js namespace.
      * @param {object} sceneDescription Scene description.
      * @param {(x: number, y: number) => { x: number, y: number }} normalizePoint
+     * @param {Map} padFaces Outward distances by drill and side.
      * @returns {any}
      */
-    static #buildViaGroup(THREE, sceneDescription, normalizePoint) {
+    static #buildViaGroup(THREE, sceneDescription, normalizePoint, padFaces) {
         if (
             !PcbScene3dCopperDetailFilter.shouldRenderStandaloneVias(
                 sceneDescription
@@ -214,7 +232,8 @@ export class PcbScene3dCopperDetailGroupBuilder {
                 normalizePoint
             ),
             sceneDescription?.board?.thicknessMil,
-            normalizePoint
+            normalizePoint,
+            { padFaces }
         )
     }
 
@@ -300,145 +319,6 @@ export class PcbScene3dCopperDetailGroupBuilder {
                     ),
                     sourceFormat: sceneDescription?.sourceFormat
                 }
-            )
-        }
-    }
-
-    /**
-     * Resolves opaque silkscreen fill polygons that should hide covered copper.
-     * @param {{ top?: object, bottom?: object } | undefined} silkscreen Scene silkscreen detail.
-     * @returns {{ top: { x: number, y: number }[][], bottom: { x: number, y: number }[][] }}
-     */
-    static #resolveSilkscreenFillOcclusions(silkscreen) {
-        return {
-            top: PcbScene3dCopperDetailGroupBuilder.#resolveSideFillOcclusions(
-                silkscreen?.top
-            ),
-            bottom: PcbScene3dCopperDetailGroupBuilder.#resolveSideFillOcclusions(
-                silkscreen?.bottom
-            )
-        }
-    }
-
-    /**
-     * Resolves fill contours on one silkscreen side. Areas with holes hide
-     * nothing, because the copper shows through their holes. Pieces of strokes
-     * hide as little as whole strokes do.
-     * @param {{ fills?: any[] } | undefined} side Side-specific silkscreen detail.
-     * @returns {{ x: number, y: number }[][]}
-     */
-    static #resolveSideFillOcclusions(side) {
-        return (Array.isArray(side?.fills) ? side.fills : [])
-            .filter((fill) => !fill?.holes?.length && !fill?.isStroke)
-            .map((fill) =>
-                Array.isArray(fill?.points) && fill.points.length >= 3
-                    ? fill.points
-                    : PcbScene3dCopperDetailGroupBuilder.#resolveBoxFillPoints(
-                          fill
-                      )
-            )
-            .map((points) =>
-                points
-                    .map((point) => ({
-                        x: Number(point?.x),
-                        y: Number(point?.y)
-                    }))
-                    .filter(
-                        (point) =>
-                            Number.isFinite(point.x) && Number.isFinite(point.y)
-                    )
-            )
-            .filter((points) => points.length >= 3)
-            .filter((points) =>
-                PcbScene3dCopperDetailGroupBuilder.#isBoundedSilkscreenOcclusion(
-                    points
-                )
-            )
-    }
-
-    /**
-     * Resolves a rectangular fill as a polygon contour.
-     * @param {{ x1?: number, y1?: number, x2?: number, y2?: number } | undefined} fill Fill record.
-     * @returns {{ x: number, y: number }[]}
-     */
-    static #resolveBoxFillPoints(fill) {
-        const x1 = Number(fill?.x1)
-        const y1 = Number(fill?.y1)
-        const x2 = Number(fill?.x2)
-        const y2 = Number(fill?.y2)
-
-        if (
-            !Number.isFinite(x1) ||
-            !Number.isFinite(y1) ||
-            !Number.isFinite(x2) ||
-            !Number.isFinite(y2)
-        ) {
-            return []
-        }
-
-        return [
-            { x: x1, y: y1 },
-            { x: x2, y: y1 },
-            { x: x2, y: y2 },
-            { x: x1, y: y2 }
-        ]
-    }
-
-    /**
-     * Checks whether a silkscreen fill is small enough for copper clipping.
-     * @param {{ x: number, y: number }[]} points Fill contour points.
-     * @returns {boolean}
-     */
-    static #isBoundedSilkscreenOcclusion(points) {
-        const bounds =
-            PcbScene3dCopperDetailGroupBuilder.#resolveSilkscreenBounds(points)
-        const span = Math.max(
-            bounds.maxX - bounds.minX,
-            bounds.maxY - bounds.minY
-        )
-
-        return (
-            Number.isFinite(span) &&
-            span <=
-                PcbScene3dCopperDetailGroupBuilder
-                    .#MAX_SILKSCREEN_OCCLUSION_SPAN_MIL
-        )
-    }
-
-    /**
-     * Resolves the bounds for one silkscreen fill contour.
-     * @param {{ x: number, y: number }[]} points Fill contour points.
-     * @returns {{ minX: number, maxX: number, minY: number, maxY: number }}
-     */
-    static #resolveSilkscreenBounds(points) {
-        return points.reduce(
-            (bounds, point) => ({
-                minX: Math.min(bounds.minX, point.x),
-                maxX: Math.max(bounds.maxX, point.x),
-                minY: Math.min(bounds.minY, point.y),
-                maxY: Math.max(bounds.maxY, point.y)
-            }),
-            { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity }
-        )
-    }
-
-    /**
-     * Resolves opaque geometry that should hide mask-covered copper.
-     * @param {object | undefined} detail Scene detail.
-     * @returns {{ top: { x: number, y: number }[][], bottom: { x: number, y: number }[][] }}
-     */
-    static #resolveCoveredCopperOcclusions(detail) {
-        const silkscreenOcclusions =
-            PcbScene3dCopperDetailGroupBuilder.#resolveSilkscreenFillOcclusions(
-                detail?.silkscreen
-            )
-
-        return {
-            top: silkscreenOcclusions.top.concat(
-                PcbScene3dPadOcclusions.resolve(detail?.pads, 'top')
-            ),
-            bottom: silkscreenOcclusions.bottom.concat(
-                PcbScene3dPadOcclusions.resolve(detail?.pads, 'bottom')
             )
         }
     }

@@ -15,9 +15,10 @@ export class PcbScene3dCopperOcclusionPlanes {
     /**
      * Decomposes simple concave contours while retaining convex contours whole.
      * @param {{ x: number, y: number }[][]} cutouts Occlusion contours.
+     * @param {{ preserveContours?: boolean }} [options] Keep the original edges when two materials meet.
      * @returns {{ planes: Float64Array, bounds: object }[]} Convex prisms with bounds and the numbers of their inward half planes.
      */
-    static prepare(cutouts) {
+    static prepare(cutouts, { preserveContours = false } = {}) {
         const result = []
         for (const cutout of cutouts) {
             const points = []
@@ -40,14 +41,16 @@ export class PcbScene3dCopperOcclusionPlanes {
             )
                 points.pop()
             if (points.length < 3) continue
-            const circle = PcbScene3dCutoutCircleDetector.resolve(points)
+            const circle =
+                !preserveContours &&
+                PcbScene3dCutoutCircleDetector.resolve(points)
             if (circle) {
                 result.push(this.#circle(circle, points.length))
                 continue
             }
             const convex = this.#isConvex(points)
                 ? points
-                : this.#withoutDents(points)
+                : !preserveContours && this.#withoutDents(points)
             if (convex) {
                 result.push(this.#polygon(convex))
                 continue

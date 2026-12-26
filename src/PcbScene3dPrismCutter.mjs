@@ -49,6 +49,8 @@ export class PcbScene3dPrismCutter {
     #cutouts
     /** @type {number} */
     #overlap
+    /** @type {number} */
+    #exactContourCount
     /** @type {PcbScene3dPrismIndex | null} */
     #prisms = null
 
@@ -61,11 +63,12 @@ export class PcbScene3dPrismCutter {
      * pixels in large bright areas. Pieces that overlap a little hide them, but
      * they also reach into the prisms by this distance.
      * @param {{ x: number, y: number }[][]} [cutouts] Outlines of the prisms.
-     * @param {{ overlap?: number }} [options] Distance in mil that pieces reach over their borders.
+     * @param {{ overlap?: number, exactContourCount?: number }} [options] Overlap in mil and the number of initial contours to keep exact before the drill cutouts.
      */
-    constructor(cutouts = [], { overlap = 0 } = {}) {
+    constructor(cutouts = [], { overlap = 0, exactContourCount = 0 } = {}) {
         this.#cutouts = Array.isArray(cutouts) ? cutouts : []
         this.#overlap = overlap
+        this.#exactContourCount = exactContourCount
     }
 
     /**
@@ -98,9 +101,11 @@ export class PcbScene3dPrismCutter {
     /**
      * Cuts all prisms out of a list of triangles.
      * @param {ArrayLike<number>} positions Coordinates, nine per triangle.
+     * @param {PcbScene3dTriangleBuffer} [removed] Receives the intersection with the union of the prisms.
+     * @param {(ax: number, ay: number, bx: number, by: number) => void} [onEdge] Receives cut edges of horizontal faces.
      * @returns {Float32Array | null} Remaining triangles, or null when no prism touches any of them.
      */
-    cut(positions) {
+    cut(positions, removed, onEdge) {
         const end = positions.length - (positions.length % 9)
         if (!end || !this.#cutouts.length) return null
 
@@ -135,7 +140,9 @@ export class PcbScene3dPrismCutter {
                                 offset,
                                 offset + 9
                             )
-                        )
+                        ),
+                    removed,
+                    onEdge
                 )
                 if (!pieces) continue
 
@@ -156,7 +163,9 @@ export class PcbScene3dPrismCutter {
      * @returns {PcbScene3dPrismIndex}
      */
     #nearbyPrisms() {
-        this.#prisms ??= new PcbScene3dPrismIndex(this.#cutouts)
+        this.#prisms ??= new PcbScene3dPrismIndex(this.#cutouts, {
+            exactContourCount: this.#exactContourCount
+        })
         return this.#prisms
     }
 
@@ -185,9 +194,11 @@ export class PcbScene3dPrismCutter {
      * @param {ArrayLike<number>} positions Coordinates.
      * @param {number} offset Start of the triangle.
      * @param {{ planes: Float64Array, bounds: object }[]} prisms Prisms nearby.
+     * @param {PcbScene3dTriangleBuffer} [removed] Receives any cut pieces.
+     * @param {Function} [onEdge] Receives cut edges of horizontal faces.
      * @returns {PcbScene3dPolygonList | null} Remaining convex polygons until the next cut, or null when no prism touches the triangle.
      */
-    #cutTriangle(positions, offset, prisms) {
+    #cutTriangle(positions, offset, prisms, removed, onEdge) {
         const ax = positions[offset]
         const ay = positions[offset + 1]
         const bx = positions[offset + 3]
@@ -240,7 +251,8 @@ export class PcbScene3dPrismCutter {
                         start,
                         end,
                         prism,
-                        remaining
+                        remaining,
+                        removed
                     )
                 ) {
                     isCut = true
@@ -252,7 +264,113 @@ export class PcbScene3dPrismCutter {
             pieces = remaining
             if (!pieces.count) break
         }
+        if (
+            onEdge &&
+            isCut &&
+            pieces.count &&
+            positions[offset + 2] === positions[offset + 5] &&
+            positions[offset + 2] === positions[offset + 8]
+        ) {
+            PcbScene3dPrismCutter.#cutEdges(pieces, prisms, onEdge)
+        }
         return isCut ? pieces : null
+    }
+
+    /**
+     * Report edges of the final surviving pieces. This excludes internal
+     * seams between overlapping prisms and lines beyond a prism's corners.
+     * @param {PcbScene3dPolygonList} pieces Remainder of one horizontal triangle.
+     * @param {{ planes: Float64Array, bounds: object }[]} prisms Nearby prisms.
+     * @param {Function} onEdge Receives segments facing the cutout.
+     */
+    static #cutEdges(pieces, prisms, onEdge) {
+        const points = pieces.values
+        let start = 0
+        for (let i = 0; i < pieces.count; ++i) {
+            const end = pieces.endOf(i)
+            for (let a = end - 3, b = start; b < end; a = b, b += 3) {
+                this.#cutEdge(
+                    points[a],
+                    points[a + 1],
+                    points[b],
+                    points[b + 1],
+                    prisms,
+                    onEdge
+                )
+            }
+            start = end
+        }
+    }
+
+    /**
+     * Intersect a surviving edge with the finite sides of the prisms.
+     * A common edge of overlapping openings must form only one wall.
+     * @param {number} ax First X.
+     * @param {number} ay First Y.
+     * @param {number} bx Second X.
+     * @param {number} by Second Y.
+     * @param {{ planes: Float64Array, bounds: object }[]} prisms Nearby prisms.
+     * @param {Function} onEdge Receives the visible segments.
+     */
+    static #cutEdge(ax, ay, bx, by, prisms, onEdge) {
+        const tolerance = this.#EDGE_TOLERANCE
+        let spans
+        let forward
+        for (const { planes, bounds } of prisms) {
+            if (
+                Math.min(ax, bx) > bounds.maxX + tolerance ||
+                Math.max(ax, bx) < bounds.minX - tolerance ||
+                Math.min(ay, by) > bounds.maxY + tolerance ||
+                Math.max(ay, by) < bounds.minY - tolerance
+            )
+                continue
+            for (let p = 0; p < planes.length; p += PLANE_LENGTH) {
+                const x = planes[p],
+                    y = planes[p + 1],
+                    c = planes[p + 2]
+                if (
+                    Math.abs(x * ax + y * ay - c) > tolerance ||
+                    Math.abs(x * bx + y * by - c) > tolerance
+                )
+                    continue
+                const u = x * ay - y * ax,
+                    v = x * by - y * bx
+                const start = Math.min(u, v),
+                    end = Math.max(u, v)
+                const low = Math.max(start, planes[p + 3]),
+                    high = Math.min(end, planes[p + 4])
+                if (high - low <= tolerance) continue
+                forward = v > u
+                if (low <= start + tolerance && high >= end - tolerance) {
+                    if (forward) onEdge(ax, ay, bx, by)
+                    else onEdge(bx, by, ax, ay)
+                    return
+                }
+                spans ??= []
+                spans.push([
+                    (low - start) / (end - start),
+                    (high - start) / (end - start)
+                ])
+            }
+        }
+        if (!spans) return
+        if (!forward) {
+            ;[ax, bx] = [bx, ax]
+            ;[ay, by] = [by, ay]
+        }
+        spans.sort((a, b) => a[0] - b[0])
+        let last = 0
+        for (const [from, to] of spans) {
+            if (to <= last) continue
+            const t = Math.max(from, last)
+            onEdge(
+                ax + t * (bx - ax),
+                ay + t * (by - ay),
+                ax + to * (bx - ax),
+                ay + to * (by - ay)
+            )
+            last = to
+        }
     }
 
     /**
@@ -294,9 +412,10 @@ export class PcbScene3dPrismCutter {
      * @param {number} to End of the polygon.
      * @param {{ planes: Float64Array, bounds: object }} prism Prism with planes that face inward.
      * @param {PcbScene3dPolygonList} remaining List that gets the convex polygons outside of the prism.
+     * @param {PcbScene3dTriangleBuffer} [removed] Receives the portion inside this prism.
      * @returns {boolean} Whether the prism takes something away.
      */
-    static #subtract(polygon, from, to, prism, remaining) {
+    static #subtract(polygon, from, to, prism, remaining, removed) {
         const { planes, bounds } = prism
         const count = remaining.count
         if (
@@ -358,6 +477,9 @@ export class PcbScene3dPrismCutter {
                     )
                 )
             ) {
+                // Only outside pieces reach the next prism, so even overlapping
+                // apertures contribute their common surface exactly once.
+                removed?.appendFan(inside, start, end)
                 return true
             }
         }

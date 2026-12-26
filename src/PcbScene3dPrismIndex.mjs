@@ -20,6 +20,8 @@ export class PcbScene3dPrismIndex {
 
     /** @type {PcbScene3dAabbIndex} */
     #index
+    /** @type {number} */
+    #exactContourCount
     /** @type {object[]} Cutouts found last. */
     #cutouts = []
     /** @type {{ planes: Float64Array, bounds: object }[]} Prisms found last. */
@@ -28,8 +30,10 @@ export class PcbScene3dPrismIndex {
     /**
      * Measures cutouts. They must not change afterwards.
      * @param {{ x: number, y: number }[][]} cutouts Outlines of the prisms.
+     * @param {{ exactContourCount?: number }} [options] Number of exact contours before the drill cutouts.
      */
-    constructor(cutouts) {
+    constructor(cutouts, { exactContourCount = 0 } = {}) {
+        this.#exactContourCount = exactContourCount
         const measured = []
         for (const points of cutouts) {
             const bounds = PcbScene3dPrismIndex.#measure(points)
@@ -60,9 +64,10 @@ export class PcbScene3dPrismIndex {
             cutouts.sort((first, second) => first.order - second.order)
         }
         for (const cutout of cutouts) {
-            cutout.prisms ??= PcbScene3dCopperOcclusionPlanes.prepare([
-                cutout.points
-            ])
+            cutout.prisms ??= PcbScene3dCopperOcclusionPlanes.prepare(
+                [cutout.points],
+                { preserveContours: cutout.order < this.#exactContourCount }
+            )
             if (cutout.prisms.length <= PcbScene3dPrismIndex.#FEW_PRISMS) {
                 for (const prism of cutout.prisms) prisms.push(prism)
                 continue

@@ -3,38 +3,116 @@ import { PcbScene3dPadCopperSide } from './PcbScene3dPadCopperSide.mjs'
 import { PcbScene3dPadFactory } from './PcbScene3dPadFactory.mjs'
 import { PcbScene3dPadOutline } from './PcbScene3dPadOutline.mjs'
 import { PcbScene3dPadSurfaceShape } from './PcbScene3dPadSurfaceShape.mjs'
+import { PcbScene3dViaFactory } from './PcbScene3dViaFactory.mjs'
+import { PcbScene3dViaLayerSpan } from './PcbScene3dViaLayerSpan.mjs'
 
-/**
- * Tells where bare pads hide the copper that solder mask covers. That copper
- * reaches a little below each pad, so its ends never show beside the pad.
- */
+/** Opens the raised mask relief exactly to the edges of the exposed metal. */
 export class PcbScene3dPadOcclusions {
-    static #UNDERLAP_MIL = 6
-    /** Pads with an outline of their own can have narrow parts. */
-    static #OUTLINE_UNDERLAP_MIL = 1
-    /** Narrower areas would only divide the copper into more pieces. */
-    static #MIN_SIZE_MIL = 1
+    /**
+     * Resolve both faces in source coordinates. The copper factory applies
+     * board centering and the underside mirror to every cutout together.
+     * @param {{ pads?: object[], vias?: object[] }} detail Board features.
+     * @param {Set<object>} coveredVias Annuli supplied by the mask relief group.
+     * @returns {{ top: object[][], bottom: object[][] }} Outlines on each face.
+     */
+    static openings(detail, coveredVias = new Set()) {
+        const areas = {
+            top: this.resolve(detail?.pads, 'top'),
+            bottom: this.resolve(detail?.pads, 'bottom')
+        }
+
+        // Every separate ring, bare or covered, owns its full footprint.
+        // Cut the track to its exact boundary to avoid a second surface
+        // crossing the lip or a hanging wall over the bore.
+        const circles = new Map()
+        for (const via of Array.isArray(detail?.vias) ? detail.vias : []) {
+            if (
+                via?.barrelOnly ||
+                !(via?.holeDiameter > 0 && via.diameter > via.holeDiameter)
+            )
+                continue
+            const top =
+                (coveredVias.has(via) || via.isTentingTop === false) &&
+                PcbScene3dViaLayerSpan.reachesSide(via, 'top')
+            const bottom =
+                (coveredVias.has(via) || via.isTentingBottom === false) &&
+                PcbScene3dViaLayerSpan.reachesSide(via, 'bottom')
+            if (!top && !bottom) continue
+            const radius = PcbScene3dViaFactory.outerRadius(via)
+            let loop = circles.get(radius)
+            if (!loop) {
+                loop = this.#rounded(
+                    radius * 2,
+                    radius * 2,
+                    radius,
+                    PcbScene3dViaFactory.curveSegments(radius)
+                )
+                circles.set(radius, loop)
+            }
+            const ring = loop.map(([x, y]) => ({
+                x: x + Number(via.x || 0),
+                y: y + Number(via.y || 0)
+            }))
+            if (top) areas.top.push(ring)
+            if (bottom) areas.bottom.push(ring)
+        }
+        return areas
+    }
 
     /**
-     * Resolves the hidden areas of one board face.
-     * @param {object[] | undefined} pads Normalized pads.
+     * Resolve the complete pad contours, including narrow lands and holes.
+     * @param {object[] | undefined} pads Normalized board pads.
      * @param {'top' | 'bottom'} side Board face.
-     * @returns {{ x: number, y: number }[][]} Outlines in board coordinates.
+     * @param {boolean} [covered] Return explicitly mask-covered pads instead.
+     * @returns {{ x: number, y: number }[][]} Simple loops in board coordinates.
      */
-    static resolve(pads, side) {
-        // Boards have thousands of pads but only few different ones.
-        const shapes = new Map()
+    static resolve(pads, side, covered = false) {
         const areas = []
+        const shapes = new Map()
+        const opening =
+            side === 'top'
+                ? 'hasTopSolderMaskOpening'
+                : 'hasBottomSolderMaskOpening'
+        let corners
         for (const pad of Array.isArray(pads) ? pads : []) {
-            if (!PcbScene3dPadOcclusions.#isBare(pad, side)) continue
-
+            const eligible = covered
+                ? pad?.[opening] === false &&
+                  !pad.isSolderMaskOnly &&
+                  PcbScene3dPadCopperSide.reaches(pad, side)
+                : PcbScene3dPadFactory.hasVisibleSurface(pad, side)
+            if (!eligible) continue
             const spec = PcbScene3dPadFactory.resolvePadSurfaceSpec(pad, side)
+            if (
+                spec.hasHole &&
+                spec.kind === 'circle' &&
+                spec.radius * 2 <= spec.holeDiameter
+            )
+                continue
+            corners ??= PcbScene3dPadFactory.cornerSampler(pads)
+            const pieces = corners(pad, spec)
             const key =
                 spec.regions ||
-                [spec.kind, spec.width, spec.height, spec.cornerRadius].join()
+                [
+                    spec.kind,
+                    spec.width,
+                    spec.height,
+                    spec.cornerRadius,
+                    pieces
+                ].join()
             let shape = shapes.get(key)
             if (!shape) {
-                shape = PcbScene3dPadOcclusions.#shape(spec)
+                shape = spec.regions
+                    ? PcbScene3dPadOutline.polygons(spec.regions)
+                    : [
+                          this.#rounded(
+                              spec.width,
+                              spec.height,
+                              spec.kind === 'circle'
+                                  ? spec.radius
+                                  : spec.cornerRadius,
+                              pieces
+                          )
+                      ]
                 shapes.set(key, shape)
             }
             for (const loop of shape) {
@@ -44,51 +122,10 @@ export class PcbScene3dPadOcclusions {
         return areas
     }
 
-    /**
-     * Returns true when a pad shows its copper on one board face.
-     * @param {object} pad Normalized pad.
-     * @param {'top' | 'bottom'} side Board face.
-     * @returns {boolean}
-     */
-    static #isBare(pad, side) {
-        const isOpen =
-            side === 'bottom'
-                ? pad?.hasBottomSolderMaskOpening
-                : pad?.hasTopSolderMaskOpening
-        return isOpen !== false && PcbScene3dPadCopperSide.reaches(pad, side)
-    }
-
-    /**
-     * Resolves the hidden area of one pad face around its middle.
-     * @param {{ width: number, height: number, kind: string, cornerRadius: number, regions?: number[][][][] }} spec Pad face.
-     * @returns {number[][][]} Loops without inner ones.
-     */
-    static #shape(spec) {
-        if (spec.regions) {
-            return PcbScene3dPadOutline.polygons(
-                PcbScene3dPadOutline.inset(
-                    spec.regions,
-                    PcbScene3dPadOcclusions.#OUTLINE_UNDERLAP_MIL
-                )
-            )
-        }
-
-        const underlap = PcbScene3dPadOcclusions.#UNDERLAP_MIL
-        const width = spec.width - underlap * 2
-        const height = spec.height - underlap * 2
-        const shortest = Math.min(width, height)
-        if (!(shortest >= PcbScene3dPadOcclusions.#MIN_SIZE_MIL)) return []
-
-        return [
-            PcbAssemblyMeshUtils.cleanLoop(
-                PcbScene3dPadSurfaceShape.roundedLoop(
-                    width,
-                    height,
-                    spec.kind === 'circle'
-                        ? shortest / 2
-                        : spec.cornerRadius - underlap
-                )
-            )
-        ]
+    /** Remove coincident ends where neighboring round corners meet. */
+    static #rounded(width, height, radius, pieces) {
+        return PcbAssemblyMeshUtils.cleanLoop(
+            PcbScene3dPadSurfaceShape.roundedLoop(width, height, radius, pieces)
+        )
     }
 }

@@ -1,3 +1,4 @@
+import { PcbScene3dMaterialFinish } from './PcbScene3dMaterialFinish.mjs'
 import { PcbScene3dStrokeFont } from './PcbScene3dStrokeFont.mjs'
 import { PcbScene3dFlatNormals } from './PcbScene3dFlatNormals.mjs'
 import { PcbScene3dPrismCutter } from './PcbScene3dPrismCutter.mjs'
@@ -90,12 +91,15 @@ export class PcbScene3dCopperTextFactory {
      * @param {any[]} texts
      * @param {number} z
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
-     * @param {{ side?: 'top' | 'bottom', mirrorY?: boolean, materialColor?: number, materialProperties?: { materialKind?: 'basic' | 'standard', roughness?: number, metalness?: number, transparent?: boolean, opacity?: number, toneMapped?: boolean, fog?: boolean }, filterSide?: boolean, glyphYUp?: boolean, drillCutouts?: { x: number, y: number }[][], cutter?: PcbScene3dPrismCutter }} [options] `cutter` was prepared for the drill cutouts.
+     * @param {{ material?: any, profile?: typeof import('./PcbScene3dInkProfile.mjs').PcbScene3dInkProfile, side?: 'top' | 'bottom', mirrorY?: boolean, materialColor?: number, materialProperties?: { materialKind?: 'basic' | 'standard', roughness?: number, metalness?: number, transparent?: boolean, opacity?: number, toneMapped?: boolean, fog?: boolean }, filterSide?: boolean, glyphYUp?: boolean, drillCutouts?: { x: number, y: number }[][], cutter?: PcbScene3dPrismCutter }} [options] `cutter` was prepared for the drill cutouts.
      * @returns {any}
      */
     static buildGroup(THREE, texts, z, normalizeBoardPoint, options = {}) {
         const group = new THREE.Group()
-        const strokes = new PcbScene3dStrokeBuilder({ topZ: z })
+        const strokes = new PcbScene3dStrokeBuilder({
+            topZ: z,
+            profile: options.profile
+        })
         const side = PcbScene3dCopperTextFactory.#normalizeSide(options?.side)
         const mirrorY = Boolean(options?.mirrorY)
         const glyphYUp = Boolean(options?.glyphYUp)
@@ -124,19 +128,24 @@ export class PcbScene3dCopperTextFactory {
             return group
         }
 
-        const geometry = new THREE.BufferGeometry()
-        geometry.setAttribute(
-            'position',
-            new THREE.Float32BufferAttribute(remaining, 3)
-        )
-        const material = PcbScene3dCopperTextFactory.#buildMaterial(
-            THREE,
-            PcbScene3dCopperTextFactory.#resolveMaterialColor(
-                options?.materialColor
-            ),
-            options?.materialProperties
-        )
-        if (!material.isMeshBasicMaterial) {
+        const geometry = options.profile
+            ? options.profile.geometry(THREE, remaining)
+            : new THREE.BufferGeometry()
+        if (!options.profile)
+            geometry.setAttribute(
+                'position',
+                new THREE.Float32BufferAttribute(remaining, 3)
+            )
+        const material =
+            options.material ??
+            PcbScene3dCopperTextFactory.#buildMaterial(
+                THREE,
+                PcbScene3dCopperTextFactory.#resolveMaterialColor(
+                    options?.materialColor
+                ),
+                options?.materialProperties
+            )
+        if (!options.profile && !material.isMeshBasicMaterial) {
             PcbScene3dFlatNormals.compute(THREE, geometry)
         }
         const mesh = new THREE.Mesh(geometry, material)
@@ -607,10 +616,7 @@ export class PcbScene3dCopperTextFactory {
         return new Material({
             color,
             ...(Material === THREE.MeshStandardMaterial
-                ? {
-                      roughness: 0.38,
-                      metalness: 0.55
-                  }
+                ? PcbScene3dMaterialFinish.exposedCopperProperties()
                 : {}),
             ...options,
             side: THREE.DoubleSide

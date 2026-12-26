@@ -1,15 +1,15 @@
-import { PcbScene3dCopperFactory } from './PcbScene3dCopperFactory.mjs'
+import { PcbScene3dSurfaceStack } from './PcbScene3dSurfaceStack.mjs'
+import { PcbScene3dInkProfile } from './PcbScene3dInkProfile.mjs'
+import { PcbScene3dInkFinish } from './PcbScene3dInkFinish.mjs'
 import { PcbScene3dFrameBudget } from './PcbScene3dFrameBudget.mjs'
 import { PcbScene3dMeshMerger } from './PcbScene3dMeshMerger.mjs'
 import { PcbScene3dSilkscreenChunkedFactory } from './PcbScene3dSilkscreenChunkedFactory.mjs'
 import { PcbScene3dTrueTypeTextFactory } from './PcbScene3dTrueTypeTextFactory.mjs'
 
-const COPPER_HALF_MIL = PcbScene3dCopperFactory.visualHalfThicknessMil()
-
-/** Middle of the artwork above the face of the board, in mil. */
+// Temporary safe plane until the copper has finished loading.
 const HEIGHTS_MIL = {
-    silkscreen: COPPER_HALF_MIL + 0.12,
-    paste: COPPER_HALF_MIL + 0.28
+    silkscreen: PcbScene3dSurfaceStack.inkPlane,
+    paste: PcbScene3dSurfaceStack.paste
 }
 
 /**
@@ -101,9 +101,14 @@ export class PcbScene3dRuntimeSurfaceArtworkLoader {
                     return false
                 }
 
-                options.group.add(
-                    PcbScene3dMeshMerger.merge(options.three, detailGroup)
+                const artwork = PcbScene3dMeshMerger.merge(
+                    options.three,
+                    detailGroup
                 )
+                if (options.stage === 'silkscreen') {
+                    artwork.traverse(PcbScene3dInkFinish.apply)
+                }
+                options.group.add(artwork)
                 return true
             })
     }
@@ -122,6 +127,12 @@ export class PcbScene3dRuntimeSurfaceArtworkLoader {
             options.bottomZ,
             options.normalizePoint,
             {
+                profile:
+                    options.stage === 'silkscreen' &&
+                    options.three.MeshStandardMaterial &&
+                    options.three.BufferGeometry?.prototype.setIndex
+                        ? PcbScene3dInkProfile
+                        : undefined,
                 onProgress:
                     options.onProgress &&
                     ((completed, total) =>

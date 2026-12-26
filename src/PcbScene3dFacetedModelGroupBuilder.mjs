@@ -1,3 +1,4 @@
+import { PcbScene3dMaterialFinish } from './PcbScene3dMaterialFinish.mjs'
 import { PcbAssemblyColor } from './PcbAssemblyColor.mjs'
 import { PcbScene3dBufferAttributeFactory } from './PcbScene3dBufferAttributeFactory.mjs'
 
@@ -171,8 +172,11 @@ export class PcbScene3dFacetedModelGroupBuilder {
         }
         return new THREE.MeshStandardMaterial({
             ...options,
-            roughness: 0.56,
-            metalness: 0.14
+            ...PcbScene3dMaterialFinish.modelProperties(
+                Array.isArray(mesh.color) || options.vertexColors
+                    ? PcbAssemblyColor.displayColorOf(mesh)
+                    : undefined
+            )
         })
     }
 

@@ -6,6 +6,26 @@ scene descriptions.
 ## In Scope
 
 - Three.js runtime orchestration for PCB scenes.
+- Local lighting and cached shadows on either board face. Changes to lighting
+  must preserve model and layer colors, selection, visibility, and exports.
+- Color-only dark packages stay matte. Identified contacts are metallic even
+  with a dark base color. Tinned leads reflect less sharply than gold lands.
+  Closed, recessed orientation marks in dark cases retain the matte case finish.
+- Interactive solder on matching exposed lands of populated components.
+  Through pins, surface contacts and open edge recesses use the same alloy.
+  Shape variation is reproducible and limited by the actual lead and pad.
+  Solder follows visibility and stays out of exports and component picking.
+- Owned populated terminals without a usable pin profile receive a deposit
+  based on their outline. Exclude declared unplaced parts and mechanical
+  features. Seat small, consistent SMD support-plane offsets rigidly on copper.
+- Outward surface order on both sides is substrate, substrate with mask, bare
+  copper, masked copper and raised print conforming to the local relief.
+  Tracks and pours form one continuous surface wherever they overlap.
+  Exposed plated holes meet the pad on each side without a seam or a cap
+  across the opening. A small inner fillet preserves the straight bore diameter
+  and the flat copper at the outer edge.
+  Masked via rings meet tracks flush and curve into open bores. Only coated
+  portions of the laminate edge receive the adjacent face's color.
 - Board, copper, via, drill, silkscreen, solder-mask, and fallback package mesh
   factories.
 - STEP/STP, WRL/VRML, 3MF, GLB/GLTF, STL, and OBJ model loading and placement

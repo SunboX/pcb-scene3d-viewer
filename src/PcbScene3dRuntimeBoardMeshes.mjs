@@ -1,3 +1,4 @@
+import { PcbScene3dBoardSolderMaskFactory } from './PcbScene3dBoardSolderMaskFactory.mjs'
 import { PcbScene3dBoardMaterialPalette } from './PcbScene3dBoardMaterialPalette.mjs'
 import { PcbScene3dBoardShapeFactory } from './PcbScene3dBoardShapeFactory.mjs'
 import { PcbScene3dMaterialFinish } from './PcbScene3dMaterialFinish.mjs'
@@ -120,8 +121,7 @@ export class PcbScene3dRuntimeBoardMeshes {
             visible: generatedBodyVisible
         }
         const edgeMaterialOptions = {
-            roughness: 0.68,
-            metalness: 0.08,
+            ...PcbScene3dMaterialFinish.bodyProperties(),
             visible: generatedBodyVisible
         }
         const resolvedEdgeColor =
@@ -149,8 +149,7 @@ export class PcbScene3dRuntimeBoardMeshes {
             }),
             new THREE.MeshStandardMaterial({
                 color: 0xd9a61d,
-                roughness: 0.38,
-                metalness: 0.55,
+                ...PcbScene3dMaterialFinish.exposedCopperProperties(),
                 visible: generatedBodyVisible,
                 side: THREE.DoubleSide
             })
@@ -159,6 +158,22 @@ export class PcbScene3dRuntimeBoardMeshes {
             ...(mesh.userData || {}),
             scene3dBoardFaceMaterial: true
         }
+
+        // Assembly caps are separate meshes. Slot zero is then the bare
+        // core, so record the actual lacquer color for the machined edge.
+        if (hasBoardAssemblyModel)
+            mesh.userData.scene3dAssemblyMaskColor =
+                PcbScene3dBoardMaterialPalette.resolveBoardSurfaceColor(board, {
+                    hasBoardAssemblyModel,
+                    sourceFormat: sceneDescription.sourceFormat
+                })
+
+        PcbScene3dBoardSolderMaskFactory.applyToBoard(
+            THREE,
+            mesh,
+            sceneDescription,
+            normalizeDetailPoint
+        )
 
         return mesh
     }

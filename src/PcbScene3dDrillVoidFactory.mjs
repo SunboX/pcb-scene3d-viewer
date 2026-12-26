@@ -8,8 +8,10 @@ import { PcbScene3dDrillPathFactory } from './PcbScene3dDrillPathFactory.mjs'
  */
 export class PcbScene3dDrillVoidFactory {
     static #DEFAULT_INTERIOR_COLOR = 0xf4f0ea
-    static #INTERIOR_RADIUS_SCALE = 0.86
-    static #INTERIOR_SEGMENTS = 18
+    // Follow the bore closely without crossing its faceted copper lining.
+    // A deeply inset wall leaves a bright, disconnected band at the mouth.
+    static #INTERIOR_RADIUS_SCALE = 0.975
+    static #INTERIOR_SEGMENTS = 32
 
     /**
      * Builds open-ended circular drill interiors without capping apertures.
@@ -92,7 +94,9 @@ export class PcbScene3dDrillVoidFactory {
     static #buildInteriorMaterial(THREE, options) {
         return new THREE.MeshStandardMaterial({
             color: PcbScene3dDrillVoidFactory.#resolveInteriorColor(options),
-            roughness: 0.82,
+            vertexColors: true,
+            roughness: 0.9,
+            envMapIntensity: 0.18,
             metalness: 0,
             side: THREE.DoubleSide
         })
@@ -187,9 +191,34 @@ export class PcbScene3dDrillVoidFactory {
             radius,
             depth,
             PcbScene3dDrillVoidFactory.#INTERIOR_SEGMENTS,
-            1,
+            4,
             true
         )
+        // A deep, narrow bore sees very little of the surrounding light.
+        // The mouths share the same soft falloff from either direction.
+        const position = geometry.attributes?.position
+        if (position?.count) {
+            geometry.userData.scene3dDrillInterior = true
+            const colors = new Uint8Array(3 * position.count)
+            for (let i = 0; i < position.count; i++) {
+                const end = depth / 2
+                const y = position.getY(i)
+                const distance = end - Math.abs(y)
+                // Concentrate the intermediate rings near the openings.
+                const inset =
+                    distance < end * 0.75
+                        ? Math.min(distance, radius * 0.75)
+                        : distance
+                position.setY(i, Math.sign(y) * (end - inset))
+                const visibility = 1 / (1 + (inset / radius) ** 2)
+                const light = Math.round(255 * (0.035 + 0.43 * visibility))
+                colors.fill(light, i * 3, i * 3 + 3)
+            }
+            geometry.setAttribute(
+                'color',
+                new THREE.BufferAttribute(colors, 3, true)
+            )
+        }
         geometryCache.set(cacheKey, geometry)
         return geometry
     }

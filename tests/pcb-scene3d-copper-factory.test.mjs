@@ -192,7 +192,7 @@ test('PcbScene3dCopperFactory suppresses drill-cut rounded caps', () => {
     assert.equal(hasVerticalWallThroughPoint(positions, 100, 10), true)
 })
 
-test('PcbScene3dCopperFactory uses polygon offset for coplanar copper', () => {
+test('PcbScene3dCopperFactory uses slope-independent depth priority for overlapping copper', () => {
     const group = PcbScene3dCopperFactory.buildGroup(
         THREE,
         {
@@ -209,7 +209,7 @@ test('PcbScene3dCopperFactory uses polygon offset for coplanar copper', () => {
     const trackMesh = group.children[0].children[0]
 
     assert.equal(trackMesh.material.polygonOffset, true)
-    assert.equal(trackMesh.material.polygonOffsetFactor < 0, true)
+    assert.equal(trackMesh.material.polygonOffsetFactor, 0)
     assert.equal(trackMesh.material.polygonOffsetUnits < 0, true)
 })
 
@@ -241,14 +241,14 @@ test('PcbScene3dCopperFactory renders mask-covered traces with a solder-mask cop
     const bounds = resolveBounds(trackMesh.geometry.attributes.position.array)
 
     assert.equal(trackMesh.name, 'mask-covered-copper-tracks')
-    assert.equal(trackMesh.material.color.getHex(), 0x247330)
+    assert.equal(trackMesh.material.color.getHex(), 0x26712f)
     assert.equal(trackMesh.material.metalness, 0)
     assert.equal(trackMesh.material.roughness, 0.56)
     assert.notEqual(trackMesh.material.polygonOffset, true)
     assert.ok(bounds.maxZ > 5)
 })
 
-test('PcbScene3dCopperFactory keeps mask-covered traces below exposed copper', () => {
+test('PcbScene3dCopperFactory raises mask-covered traces above exposed copper', () => {
     const coveredGroup = PcbScene3dCopperFactory.buildMaskCoveredGroup(
         THREE,
         {
@@ -279,7 +279,7 @@ test('PcbScene3dCopperFactory keeps mask-covered traces below exposed copper', (
     )
 
     assert.ok(coveredBounds.maxZ > 5)
-    assert.ok(coveredBounds.maxZ < exposedBounds.maxZ)
+    assert.ok(coveredBounds.maxZ > exposedBounds.maxZ + 0.35)
 })
 
 test('PcbScene3dCopperFactory renders mask-covered copper fills with solder-mask tint', () => {
@@ -311,7 +311,7 @@ test('PcbScene3dCopperFactory renders mask-covered copper fills with solder-mask
     assert.ok(fillMesh)
 
     const bounds = resolveBounds(fillMesh.geometry.attributes.position.array)
-    assert.equal(fillMesh.material.color.getHex(), 0x296d2d)
+    assert.equal(fillMesh.material.color.getHex(), 0x26712f)
     assert.equal(fillMesh.material.metalness, 0)
     assert.equal(fillMesh.material.roughness, 0.56)
     assert.ok(bounds.minX <= 0)
@@ -319,7 +319,7 @@ test('PcbScene3dCopperFactory renders mask-covered copper fills with solder-mask
     assert.ok(bounds.minY <= 0)
     assert.ok(bounds.maxY >= 50)
     assert.ok(bounds.maxZ > 5)
-    assert.ok(bounds.maxZ < 6.1)
+    assert.ok(bounds.maxZ > 6.45)
 })
 
 test('PcbScene3dCopperFactory clips mask-covered traces below silkscreen fills', () => {

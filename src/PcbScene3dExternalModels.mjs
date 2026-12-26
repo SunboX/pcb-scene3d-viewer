@@ -1,4 +1,5 @@
 import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
+import { PcbScene3dCopperSeat } from './PcbScene3dCopperSeat.mjs'
 import { PcbScene3dBoardAssemblyPresentation } from './PcbScene3dBoardAssemblyPresentation.mjs'
 import { PcbScene3dBoardAssemblyPlacement } from './PcbScene3dBoardAssemblyPlacement.mjs'
 import { PcbScene3dBoardAssemblyTransform } from './PcbScene3dBoardAssemblyTransform.mjs'
@@ -8,6 +9,7 @@ import { PcbScene3dExternalModelPlacementRepair } from './PcbScene3dExternalMode
 import { PcbScene3dExternalModelLoadOrder } from './PcbScene3dExternalModelLoadOrder.mjs'
 import { PcbScene3dExternalModelSourceOriginPolicy } from './PcbScene3dExternalModelSourceOriginPolicy.mjs'
 import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlacementDefaults.mjs'
+import { PcbScene3dModelContacts } from './PcbScene3dModelContacts.mjs'
 import { PcbScene3dModelAlignment } from './PcbScene3dModelAlignment.mjs'
 import { PcbScene3dModelBounds } from './PcbScene3dModelBounds.mjs'
 import { PcbScene3dModelIdentity } from './PcbScene3dModelIdentity.mjs'
@@ -24,7 +26,7 @@ import { PcbScene3dViewCompensation } from './PcbScene3dViewCompensation.mjs'
 export class PcbScene3dExternalModels {
     /**
      * Loads all available external models into the supplied group.
-     * @param {{ three: any, sceneDescription: any, externalModelsGroup: any, modelViewScale?: { x?: number, y?: number, z?: number }, isDisposed?: () => boolean, onProgress?: (completed: number, total: number, details: { share: number, model?: string }) => void, onPlacementGroup?: (placement: any, placementGroup: any) => void, stepLoader?: PcbScene3dStepLoader, modelLoaderOptions?: object }} options
+     * @param {{ three: any, sceneDescription: any, externalModelsGroup: any, modelViewScale?: { x?: number, y?: number, z?: number }, isDisposed?: () => boolean, onProgress?: (completed: number, total: number, details: { share: number, model?: string }) => void, onPlacementGroup?: (placement: any, placementGroup: any, solder?: any) => void, stepLoader?: PcbScene3dStepLoader, modelLoaderOptions?: object }} options
      * @returns {Promise<string[]>}
      */
     static async loadIntoScene(options) {
@@ -57,6 +59,10 @@ export class PcbScene3dExternalModels {
                     : null
             })
         const cachedModelGroups = new Map()
+        const contacts = new PcbScene3dModelContacts(
+            options.three,
+            options.sceneDescription
+        )
         let processedPlacements = 0
 
         try {
@@ -87,15 +93,31 @@ export class PcbScene3dExternalModels {
                         placement,
                         loadedGroup
                     )
+                    if (
+                        PcbScene3dCopperSeat.hasCopper(options.sceneDescription)
+                    ) {
+                        PcbScene3dCopperSeat.placeExternal(
+                            options.three,
+                            options.sceneDescription.board,
+                            placement,
+                            loadedGroup,
+                            contacts
+                        )
+                    }
                     PcbScene3dExternalModelPlacementRepair.isolatePlacementMaterials(
                         loadedGroup
+                    )
+                    const solder = contacts.apply(
+                        placement,
+                        loadedGroup,
+                        Boolean(options?.onPlacementGroup)
                     )
                     PcbScene3dExternalModelOpacity.apply(
                         options.three,
                         placement,
                         loadedGroup
                     )
-                    options?.onPlacementGroup?.(placement, loadedGroup)
+                    options?.onPlacementGroup?.(placement, loadedGroup, solder)
                     processedPlacements += 1
                     if (processedPlacements % 12 === 0) {
                         await PcbScene3dExternalModels.#yieldToMainThread()

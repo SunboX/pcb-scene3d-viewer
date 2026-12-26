@@ -75,6 +75,61 @@ test('PcbScene3dDrillVoidFactory colors drill interiors with board solder mask',
     assert.equal(interiors[0].material.color.getHex(), 0x14325e)
 })
 
+test('drill walls darken symmetrically with depth without tinting the specified color', () => {
+    const tint = 0x346d92
+    const group = PcbScene3dDrillVoidFactory.buildGroup(
+        THREE,
+        {
+            vias: [
+                { x: 0, y: 0, holeDiameter: 8 },
+                { x: 90, y: 0, holeDiameter: 40 }
+            ]
+        },
+        38,
+        -26,
+        (x, y) => ({ x, y }),
+        { enabled: true, color: tint }
+    )
+    group.updateMatrixWorld(true)
+    const centers = new Map()
+    for (const mesh of group.children) {
+        assert.equal(mesh.material.vertexColors, true)
+        assert.equal(mesh.material.color.getHex(), tint)
+        const { position, color } = mesh.geometry.attributes
+        const drillRadius = mesh.position.x ? 20 : 4
+        const inner = mesh.geometry.parameters.radiusTop
+        assert.ok(inner >= drillRadius * 0.96 && inner < drillRadius)
+        const rings = new Map()
+        for (let i = 0; i < position.count; i++) {
+            const point = new THREE.Vector3()
+                .fromBufferAttribute(position, i)
+                .applyMatrix4(mesh.matrixWorld)
+            const z = Math.round((point.z - 6) * 1000) / 1000
+            const light = color.getX(i)
+            assert.ok(light > 0 && light <= 1)
+            assert.equal(light, color.getY(i))
+            assert.equal(light, color.getZ(i))
+            if (rings.has(z)) assert.equal(light, rings.get(z))
+            rings.set(z, light)
+        }
+        const depths = [...rings.keys()]
+            .filter((z) => z >= 0)
+            .sort((a, b) => a - b)
+        assert.ok(depths.length >= 3)
+        assert.equal(depths[0], 0)
+        assert.equal(depths.at(-1), 32)
+        for (const [i, z] of depths.entries()) {
+            assert.equal(rings.get(z), rings.get(-z))
+            if (i > 0) assert.ok(rings.get(z) > rings.get(depths[i - 1]))
+        }
+        centers.set(mesh.position.x, rings.get(0))
+    }
+    assert.ok(
+        centers.get(0) < centers.get(90),
+        'The narrow bore admits less light'
+    )
+})
+
 test('PcbScene3dDrillVoidFactory skips non-circular interiors without capping them', () => {
     const group = PcbScene3dDrillVoidFactory.buildGroup(
         THREE,

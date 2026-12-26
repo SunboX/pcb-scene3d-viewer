@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
+import { PcbScene3dInkProfile } from '../src/PcbScene3dInkProfile.mjs'
 import { PcbScene3dSilkscreenFactory } from '../src/PcbScene3dSilkscreenFactory.mjs'
 import { MeshFixtures } from './helpers/MeshFixtures.mjs'
 import { PolygonFixtures } from './helpers/PolygonFixtures.mjs'
@@ -47,6 +48,39 @@ test('a hole stays open below a round pad that lies on the edge as well', () => 
     const hole = circle(100, 100, 50, 48)
 
     assert.deepEqual(findMistakes(field, [hole], [circle(20, 100, 50, 48)]), [])
+})
+
+test('raised ink stops at an edge pad and its overlapping hole on both faces', () => {
+    const field = {
+        points: rectangle(0, 0, 400, 300),
+        holes: [circle(100, 100, 50, 48)],
+        isStroke: true
+    }
+    const artwork = {
+        fills: [field],
+        copperCutouts: [circle(20, 100, 50, 48)]
+    }
+    const group = PcbScene3dSilkscreenFactory.buildGroup(
+        THREE,
+        { top: artwork, bottom: artwork },
+        10,
+        -10,
+        (x, y) => ({ x, y }),
+        {},
+        PcbScene3dInkProfile
+    )
+    const bounds = new THREE.Box3().setFromObject(group)
+    assert.ok(bounds.max.z > 10 && bounds.min.z < -10)
+    for (const face of group.children) {
+        const colors = MeshFixtures.seenFromAbove(face, [
+            { x: 0.5, y: 100 },
+            { x: 60, y: 100 },
+            { x: 149.5, y: 100 },
+            { x: 150.5, y: 100 },
+            { x: 20, y: 150.5 }
+        ])
+        assert.deepEqual(colors.map(Boolean), [false, false, false, true, true])
+    }
 })
 
 test('a round pad across two sides leaves the free corner where it is', () => {

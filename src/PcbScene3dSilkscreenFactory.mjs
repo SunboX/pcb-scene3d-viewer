@@ -1,3 +1,4 @@
+import { PcbScene3dInkFill } from './PcbScene3dInkFill.mjs'
 import { PcbScene3dCopperTextFactory } from './PcbScene3dCopperTextFactory.mjs'
 import { PcbScene3dDrillCutoutFilter } from './PcbScene3dDrillCutoutFilter.mjs'
 import { PcbScene3dFlatNormals } from './PcbScene3dFlatNormals.mjs'
@@ -31,6 +32,7 @@ export class PcbScene3dSilkscreenFactory {
      * @param {number} bottomZ
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
      * @param {{ top?: PcbScene3dSilkscreenCutoutContext, bottom?: PcbScene3dSilkscreenCutoutContext }} [cutoutContexts] Internal build-scoped side preparations.
+     * @param {typeof import('./PcbScene3dInkProfile.mjs').PcbScene3dInkProfile} [profile] Raised ink for printed artwork.
      * @returns {any}
      */
     static buildGroup(
@@ -39,7 +41,8 @@ export class PcbScene3dSilkscreenFactory {
         topZ,
         bottomZ,
         normalizeBoardPoint,
-        cutoutContexts = {}
+        cutoutContexts = {},
+        profile
     ) {
         const group = new THREE.Group()
         const topGroup = PcbScene3dSilkscreenFactory.#buildSideGroup(
@@ -48,7 +51,8 @@ export class PcbScene3dSilkscreenFactory {
             Math.abs(Number(topZ || 0)),
             normalizeBoardPoint,
             false,
-            cutoutContexts.top
+            cutoutContexts.top,
+            profile
         )
         const bottomGroup = PcbScene3dSilkscreenFactory.#buildSideGroup(
             THREE,
@@ -56,7 +60,8 @@ export class PcbScene3dSilkscreenFactory {
             Math.abs(Number(bottomZ || 0)),
             normalizeBoardPoint,
             true,
-            cutoutContexts.bottom
+            cutoutContexts.bottom,
+            profile
         )
 
         if (topGroup.children.length) {
@@ -101,6 +106,7 @@ export class PcbScene3dSilkscreenFactory {
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
      * @param {boolean} mirrorY
      * @param {PcbScene3dSilkscreenCutoutContext} [preparedCutoutContext] Shared side preparation.
+     * @param {typeof import('./PcbScene3dInkProfile.mjs').PcbScene3dInkProfile} [profile] Raised ink for printed artwork.
      * @returns {any}
      */
     static #buildSideGroup(
@@ -109,7 +115,8 @@ export class PcbScene3dSilkscreenFactory {
         z,
         normalizeBoardPoint,
         mirrorY,
-        preparedCutoutContext
+        preparedCutoutContext,
+        profile
     ) {
         const group = new THREE.Group()
         const strokeColor = PcbScene3dSilkscreenFactory.#resolveMaterialColor(
@@ -130,11 +137,13 @@ export class PcbScene3dSilkscreenFactory {
         const surfaceCutouts = cutoutContext.surfaceCutouts
         const strokeMaterial = PcbScene3dSilkscreenFactory.#buildMaterial(
             THREE,
-            strokeColor
+            strokeColor,
+            profile
         )
         const fillMaterial = PcbScene3dSilkscreenFactory.#buildMaterial(
             THREE,
-            fillColor
+            fillColor,
+            profile
         )
         const trackMeshes = PcbScene3dSilkscreenFactory.#buildTrackMeshes(
             THREE,
@@ -143,7 +152,8 @@ export class PcbScene3dSilkscreenFactory {
             normalizeBoardPoint,
             mirrorY,
             strokeMaterial,
-            cutoutContext
+            cutoutContext,
+            profile
         )
         const arcMesh = PcbScene3dSilkscreenFactory.#buildArcMesh(
             THREE,
@@ -152,7 +162,8 @@ export class PcbScene3dSilkscreenFactory {
             normalizeBoardPoint,
             mirrorY,
             strokeMaterial,
-            cutoutContext
+            cutoutContext,
+            profile
         )
         const fillMeshes = PcbScene3dSilkscreenFactory.#buildFillMeshes(
             THREE,
@@ -162,8 +173,11 @@ export class PcbScene3dSilkscreenFactory {
             mirrorY,
             fillMaterial,
             surfaceCutouts,
-            cutoutContext
+            cutoutContext,
+            profile
         )
+        if (profile)
+            for (const mesh of fillMeshes) PcbScene3dInkFill.apply(THREE, mesh)
         const fillSeamMeshes = PcbScene3dSilkscreenFillSeamBuilder.buildMeshes(
             THREE,
             silkscreen?.fills || [],
@@ -193,14 +207,17 @@ export class PcbScene3dSilkscreenFactory {
                 drillCutouts: surfaceCutouts,
                 filterSide: false,
                 materialColor: strokeColor,
-                materialProperties: {
-                    materialKind: 'basic',
-                    ...PcbScene3dMaterialFinish.glossySilkscreenProperties(),
-                    transparent: false,
-                    opacity: 1,
-                    toneMapped: false,
-                    fog: false
-                },
+                profile,
+                materialProperties: profile
+                    ? PcbScene3dMaterialFinish.printedInkProperties()
+                    : {
+                          materialKind: 'basic',
+                          ...PcbScene3dMaterialFinish.glossySilkscreenProperties(),
+                          transparent: false,
+                          opacity: 1,
+                          toneMapped: false,
+                          fog: false
+                      },
                 mirrorY,
                 cutter: cutoutContext.cutter,
                 side: mirrorY ? 'bottom' : 'top'
@@ -209,10 +226,13 @@ export class PcbScene3dSilkscreenFactory {
         const trueTypeTextGroup = PcbScene3dTrueTypeTextFactory.buildGroup(
             THREE,
             renderableTexts,
-            strokeZ,
+            strokeZ + (profile ? 0.56 : 0),
             normalizeBoardPoint,
             {
                 materialColor: textMaterialColor,
+                materialProperties: profile
+                    ? PcbScene3dMaterialFinish.printedInkProperties()
+                    : undefined,
                 mirrorY
             }
         )
@@ -265,6 +285,7 @@ export class PcbScene3dSilkscreenFactory {
      * @param {boolean} mirrorY
      * @param {any} material
      * @param {PcbScene3dSilkscreenCutoutContext} cutoutContext
+     * @param {typeof import('./PcbScene3dInkProfile.mjs').PcbScene3dInkProfile} [profile] Raised ink for printed artwork.
      * @returns {any[]}
      */
     static #buildTrackMeshes(
@@ -274,7 +295,8 @@ export class PcbScene3dSilkscreenFactory {
         normalizeBoardPoint,
         mirrorY,
         material,
-        cutoutContext
+        cutoutContext,
+        profile
     ) {
         const meshes = []
         const denseHairline =
@@ -285,7 +307,10 @@ export class PcbScene3dSilkscreenFactory {
             index < tracks.length;
             index += PcbScene3dSilkscreenFactory.#TRACKS_PER_MESH
         ) {
-            const strokes = PcbScene3dSilkscreenFactory.#createStrokes(z)
+            const strokes = PcbScene3dSilkscreenFactory.#createStrokes(
+                z,
+                profile
+            )
             for (const track of tracks.slice(
                 index,
                 index + PcbScene3dSilkscreenFactory.#TRACKS_PER_MESH
@@ -314,7 +339,8 @@ export class PcbScene3dSilkscreenFactory {
                 THREE,
                 strokes,
                 material,
-                cutoutContext
+                cutoutContext,
+                profile
             )
             if (mesh) {
                 meshes.push(mesh)
@@ -333,6 +359,7 @@ export class PcbScene3dSilkscreenFactory {
      * @param {boolean} mirrorY
      * @param {any} material
      * @param {PcbScene3dSilkscreenCutoutContext} cutoutContext
+     * @param {typeof import('./PcbScene3dInkProfile.mjs').PcbScene3dInkProfile} [profile] Raised ink for printed artwork.
      * @returns {any | null}
      */
     static #buildArcMesh(
@@ -342,9 +369,10 @@ export class PcbScene3dSilkscreenFactory {
         normalizeBoardPoint,
         mirrorY,
         material,
-        cutoutContext
+        cutoutContext,
+        profile
     ) {
-        const strokes = PcbScene3dSilkscreenFactory.#createStrokes(z)
+        const strokes = PcbScene3dSilkscreenFactory.#createStrokes(z, profile)
 
         for (const arc of arcs) {
             strokes.addArc(
@@ -363,18 +391,21 @@ export class PcbScene3dSilkscreenFactory {
             THREE,
             strokes,
             material,
-            cutoutContext
+            cutoutContext,
+            profile
         )
     }
 
     /**
-     * Creates a builder for flat strokes that may be as thin as a hairline.
+     * Creates a builder for strokes that may be as thin as a hairline.
      * @param {number} z
+     * @param {typeof import('./PcbScene3dInkProfile.mjs').PcbScene3dInkProfile} [profile] Raised ink for printed artwork.
      * @returns {PcbScene3dStrokeBuilder}
      */
-    static #createStrokes(z) {
+    static #createStrokes(z, profile) {
         return new PcbScene3dStrokeBuilder({
             topZ: z,
+            profile,
             minWidth: PcbScene3dSilkscreenFactory.#MIN_STROKE_WIDTH_MIL
         })
     }
@@ -389,6 +420,7 @@ export class PcbScene3dSilkscreenFactory {
      * @param {any} material
      * @param {{ x: number, y: number }[][]} drillCutouts
      * @param {PcbScene3dSilkscreenCutoutContext} cutoutContext
+     * @param {typeof import('./PcbScene3dInkProfile.mjs').PcbScene3dInkProfile} [profile] Raised ink for printed artwork.
      * @returns {any[]}
      */
     static #buildFillMeshes(
@@ -399,14 +431,15 @@ export class PcbScene3dSilkscreenFactory {
         mirrorY,
         material,
         drillCutouts,
-        cutoutContext
+        cutoutContext,
+        profile
     ) {
         return fills.map((fill) => {
             const points = PcbScene3dSilkscreenFactory.#normalizeFillPoints(
                 fill,
                 normalizeBoardPoint,
                 mirrorY,
-                Boolean(drillCutouts.length)
+                Boolean(profile || drillCutouts.length)
             )
             const fillHoles = PcbScene3dSilkscreenFactory.#normalizeFillHoles(
                 fill,
@@ -768,14 +801,17 @@ export class PcbScene3dSilkscreenFactory {
      * @param {PcbScene3dStrokeBuilder} strokes
      * @param {any} material
      * @param {PcbScene3dSilkscreenCutoutContext} cutoutContext
+     * @param {typeof import('./PcbScene3dInkProfile.mjs').PcbScene3dInkProfile} [profile] Raised ink for printed artwork.
      * @returns {any | null}
      */
-    static #buildStrokeMesh(THREE, strokes, material, cutoutContext) {
+    static #buildStrokeMesh(THREE, strokes, material, cutoutContext, profile) {
         const positions = cutoutContext.cutter.remaining(strokes.build())
         if (!positions.length) {
             return null
         }
 
+        if (profile)
+            return new THREE.Mesh(profile.geometry(THREE, positions), material)
         const geometry = new THREE.BufferGeometry()
         geometry.setAttribute(
             'position',
@@ -793,13 +829,17 @@ export class PcbScene3dSilkscreenFactory {
      * Builds one shared silkscreen material.
      * @param {any} THREE
      * @param {number} [color]
+     * @param {typeof import('./PcbScene3dInkProfile.mjs').PcbScene3dInkProfile} [profile] Raised ink for printed artwork.
      * @returns {any}
      */
     static #buildMaterial(
         THREE,
-        color = PcbScene3dSilkscreenFactory.#DEFAULT_SILKSCREEN_COLOR
+        color = PcbScene3dSilkscreenFactory.#DEFAULT_SILKSCREEN_COLOR,
+        profile
     ) {
-        const Material = THREE.MeshBasicMaterial || THREE.MeshStandardMaterial
+        const Material = profile
+            ? THREE.MeshStandardMaterial
+            : THREE.MeshBasicMaterial || THREE.MeshStandardMaterial
         const materialOptions = {
             color,
             transparent: false,
@@ -815,7 +855,9 @@ export class PcbScene3dSilkscreenFactory {
         if (Material === THREE.MeshStandardMaterial) {
             Object.assign(
                 materialOptions,
-                PcbScene3dMaterialFinish.glossySilkscreenProperties()
+                profile
+                    ? PcbScene3dMaterialFinish.printedInkProperties()
+                    : PcbScene3dMaterialFinish.glossySilkscreenProperties()
             )
         }
 

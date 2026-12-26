@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { PcbScene3dCopperFactory } from '../src/PcbScene3dCopperFactory.mjs'
+import { PcbScene3dMaskCoveredCopperMaterial } from '../src/PcbScene3dMaskCoveredCopperMaterial.mjs'
 import * as THREE from 'three'
 
 /**
@@ -154,7 +155,27 @@ function assertKeepsMaskHue(color, solderMaskColor) {
     assert.ok(colorDistance(color, solderMaskColor) < 70)
 }
 
-test('PcbScene3dCopperFactory keeps mask-covered traces readable over fills', () => {
+test('neutral and mixed masks retain their hue across the covered copper', () => {
+    for (const mask of [0, 0x888888, 0xffffff, 0x009999, 0xeeee00, 0xaa00aa]) {
+        const material = PcbScene3dMaskCoveredCopperMaterial.build(THREE, {
+            solderMaskColor: mask
+        })
+        const color = material.color.getHex()
+        const original = Object.values(resolveRgb(mask))
+        const rendered = Object.values(resolveRgb(color))
+        for (const [i, channel] of original.entries()) {
+            assert.equal(rendered[i], rendered[original.indexOf(channel)])
+        }
+        assert.ok(colorDistance(mask, color) < 36)
+    }
+    const slightlyGreen =
+        PcbScene3dMaskCoveredCopperMaterial.resolveColor(0x009a99)
+    const slightlyBlue =
+        PcbScene3dMaskCoveredCopperMaterial.resolveColor(0x00999a)
+    assert.ok(colorDistance(slightlyGreen, slightlyBlue) < 5)
+})
+
+test('a covered trace inside a pour shares its finish and relief', () => {
     const solderMaskColor = 0x2a5f27
     const exposedCopperColor = 0xd9a61d
     const group = PcbScene3dCopperFactory.buildMaskCoveredGroup(
@@ -198,15 +219,7 @@ test('PcbScene3dCopperFactory keeps mask-covered traces readable over fills', ()
         fillMesh.geometry.attributes.position.array
     )
 
-    assert.notEqual(
-        trackMesh.material.color.getHex(),
-        fillMesh.material.color.getHex()
-    )
-    assertMaskDominantCoveredColor(
-        trackMesh.material.color.getHex(),
-        solderMaskColor,
-        exposedCopperColor
-    )
+    assert.equal(trackMesh.material, fillMesh.material)
     assertMaskDominantCoveredColor(
         fillMesh.material.color.getHex(),
         solderMaskColor,
@@ -216,13 +229,76 @@ test('PcbScene3dCopperFactory keeps mask-covered traces readable over fills', ()
         fillMesh.material.color.getHex(),
         solderMaskColor
     )
-    assert.ok(
-        colorDistance(trackMesh.material.color.getHex(), solderMaskColor) >
-            colorDistance(fillMesh.material.color.getHex(), solderMaskColor)
+    assert.deepEqual(trackBounds, fillBounds)
+    assert.equal(trackMesh.renderOrder, fillMesh.renderOrder)
+})
+
+test('masked strokes crossing a pour on either side leave one uniform surface', () => {
+    const onBoth = (item) => [1, 32].map((layerId) => ({ ...item, layerId }))
+    const group = PcbScene3dCopperFactory.buildMaskCoveredGroup(
+        THREE,
+        {
+            tracks: onBoth({ x1: -40, y1: 20, x2: 40, y2: 20, width: 10 }),
+            arcs: onBoth({
+                x: 30,
+                y: 30,
+                radius: 8,
+                startAngle: 0,
+                endAngle: 180,
+                width: 5
+            }),
+            fills: onBoth({
+                points: [
+                    [0, 0],
+                    [80, 0],
+                    [80, 50],
+                    [0, 50]
+                ]
+            }),
+            copperTexts: onBoth({
+                x: 50,
+                y: 20,
+                value: 'R',
+                sizeX: 10,
+                sizeY: 10,
+                thickness: 2
+            })
+        },
+        30.05,
+        -30.05,
+        (x, y) => ({ x, y }),
+        { solderMaskColor: 0xa01820 }
     )
-    assert.ok(trackBounds.maxZ > fillBounds.maxZ)
-    assert.ok(trackBounds.maxZ - fillBounds.maxZ >= 0.4)
-    assert.ok(trackMesh.renderOrder > fillMesh.renderOrder)
+    group.updateMatrixWorld(true)
+    assert.equal(group.children.length, 2)
+    for (const [i, sign] of [1, -1].entries()) {
+        const face = group.children[i]
+        assert.equal(face.children.length, 4)
+        const fill = face.getObjectByName('mask-covered-copper-fills')
+        const z = resolveZBounds(fill.geometry.attributes.position.array).maxZ
+        assert.equal(fill.material.polygonOffset, false)
+        assertKeepsMaskHue(fill.material.color.getHex(), 0xa01820)
+        for (const mesh of face.children) {
+            assert.equal(mesh.material, fill.material)
+            assert.equal(mesh.renderOrder, fill.renderOrder)
+            assert.equal(
+                resolveZBounds(mesh.geometry.attributes.position.array).maxZ,
+                z
+            )
+        }
+        // Sample plain track, the overlap, then uninterrupted pour.
+        for (const x of [-10, 10, 76]) {
+            const hits = new THREE.Raycaster(
+                new THREE.Vector3(x, 21, sign * 60),
+                new THREE.Vector3(0, 0, -sign)
+            ).intersectObject(face, true)
+            assert.equal(hits.length, x === 10 ? 2 : 1)
+            for (const { point, normal } of hits) {
+                assert.ok(Math.abs(point.z * sign - z) < 1e-6)
+                assert.equal(Math.abs(normal.z), 1)
+            }
+        }
+    }
 })
 
 test('PcbScene3dCopperFactory keeps blue mask-covered copper in the blue palette', () => {
@@ -270,7 +346,7 @@ test('PcbScene3dCopperFactory keeps blue mask-covered copper in the blue palette
     )
 })
 
-test('PcbScene3dCopperFactory renders mask-covered pours as flat relief', () => {
+test('PcbScene3dCopperFactory renders mask-covered pours with raised perimeter walls', () => {
     const group = PcbScene3dCopperFactory.buildMaskCoveredGroup(
         THREE,
         {
@@ -306,8 +382,8 @@ test('PcbScene3dCopperFactory renders mask-covered pours as flat relief', () => 
     const positions = fillMesh.geometry.attributes.position.array
 
     assert.ok(fillMesh)
-    assert.equal(resolveZPlanes(positions).size, 1)
-    assert.equal(hasMixedZTriangle(positions), false)
+    assert.equal(resolveZPlanes(positions).size, 2)
+    assert.equal(hasMixedZTriangle(positions), true)
 })
 
 test('PcbScene3dCopperFactory renders mask-covered traces as raised relief', () => {

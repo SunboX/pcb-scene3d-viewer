@@ -140,11 +140,20 @@ test('silkscreen and solder paste lie on both faces of the board', async () => {
     })
     assert.equal(didLoad, true)
     const [silkscreen, paste] = [...groups.values()].map(heights)
-    for (const [low, high] of [silkscreen, paste]) {
-        assert.ok(high > 30 && high < 32, String(high))
-        assert.equal(low, -high)
-    }
-    assert.ok(paste[1] > silkscreen[1])
+    assert.equal(paste[0], -paste[1])
+    assert.equal(silkscreen[0], -silkscreen[1])
+    // Paste retains its original plane. Even the rim clears it while
+    // copper is still being built in the background.
+    assert.equal(paste[1], 31.42)
+    assert.ok(silkscreen[1] > paste[1] && silkscreen[1] < 33)
+    const [ink] = MeshFixtures.meshes(groups.get('silkscreen'))
+    const position = ink.geometry.attributes.position
+    const base = Math.min(
+        ...Array.from({ length: position.count }, (_, i) =>
+            Math.abs(position.getZ(i))
+        )
+    )
+    assert.ok(base > paste[1] && base < silkscreen[1] - 0.2)
     assert.deepEqual(rows, [
         { stage: 'silkscreen', completed: 0, total: 2 },
         { stage: 'silkscreen', completed: 2, total: 2 },

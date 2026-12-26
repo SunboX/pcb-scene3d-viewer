@@ -3,7 +3,7 @@ import test from 'node:test'
 import * as THREE from 'three'
 import { PcbScene3dBoardSolderMaskFactory } from '../src/PcbScene3dBoardSolderMaskFactory.mjs'
 
-test('PcbScene3dBoardSolderMaskFactory builds coplanar drilled board-assembly mask faces', () => {
+test('PcbScene3dBoardSolderMaskFactory builds raised drilled board-assembly mask faces', () => {
     const group = PcbScene3dBoardSolderMaskFactory.buildGroup(
         THREE,
         {
@@ -35,8 +35,8 @@ test('PcbScene3dBoardSolderMaskFactory builds coplanar drilled board-assembly ma
     assert.equal(group.children[0].material.metalness, 0)
     assert.equal(group.children[1].material.roughness, 0.56)
     assert.equal(group.children[1].material.metalness, 0)
-    assert.equal(group.children[0].position.z, 31)
-    assert.equal(group.children[1].position.z, -31)
+    assert.equal(group.children[0].position.z, 31.4)
+    assert.equal(group.children[1].position.z, -31.4)
     assert.equal(group.children[0].material.polygonOffset, true)
     assert.equal(group.children[0].material.polygonOffsetFactor, -1)
     assert.equal(group.children[0].material.polygonOffsetUnits, -1)

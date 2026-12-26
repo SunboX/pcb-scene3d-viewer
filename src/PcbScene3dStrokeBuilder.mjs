@@ -24,10 +24,12 @@ export class PcbScene3dStrokeBuilder {
     #minWidth
     #joints
     #cutter
+    #profile
 
     /**
      * Creates a builder without any strokes.
      * @param {object} options Options.
+     * @param {typeof import('./PcbScene3dInkProfile.mjs').PcbScene3dInkProfile} [options.profile] Optional printed stroke profile.
      * @param {number} options.topZ Height of the upper side.
      * @param {number | null} [options.bottomZ] Lower end of the walls, or null for flat strokes.
      * @param {boolean} [options.hasLowerSide] Whether strokes with walls get a lower side as well.
@@ -37,6 +39,7 @@ export class PcbScene3dStrokeBuilder {
      */
     constructor({
         topZ,
+        profile,
         bottomZ = null,
         hasLowerSide = true,
         minWidth = PcbScene3dStrokeBuilder.#DEFAULT_WIDTH,
@@ -44,6 +47,7 @@ export class PcbScene3dStrokeBuilder {
         cutter = null
     }) {
         this.#topZ = topZ
+        this.#profile = profile
         this.#bottomZ = bottomZ
         this.#hasLowerSide = hasLowerSide && bottomZ !== null
         this.#minWidth = minWidth
@@ -376,6 +380,18 @@ export class PcbScene3dStrokeBuilder {
     #addStraight(start, end, x, y, radius) {
         const normalX = -y * radius
         const normalY = x * radius
+        if (this.#profile) {
+            this.#profile.straight(
+                this.#triangles,
+                this.#topZ,
+                start,
+                end,
+                normalX,
+                normalY,
+                radius
+            )
+            return
+        }
         const ax = start.x + normalX
         const ay = start.y + normalY
         const bx = end.x + normalX
@@ -414,6 +430,35 @@ export class PcbScene3dStrokeBuilder {
             sin = Math.sin(next)
             const bx = x + cos * outerRadius
             const by = y + sin * outerRadius * directionY
+            if (this.#profile) {
+                if (isPie)
+                    this.#profile.cap(
+                        this.#triangles,
+                        this.#topZ,
+                        x,
+                        y,
+                        ax,
+                        ay,
+                        bx,
+                        by,
+                        outerRadius
+                    )
+                else
+                    this.#profile.band(
+                        this.#triangles,
+                        this.#topZ,
+                        ax,
+                        ay,
+                        bx,
+                        by,
+                        x + cos * innerRadius,
+                        y + sin * innerRadius * directionY,
+                        dx,
+                        dy,
+                        (outerRadius - innerRadius) / 2
+                    )
+                continue
+            }
             if (isPie) {
                 this.#addFace(x, y, ax, ay, bx, by)
                 this.#addWall(ax, ay, bx, by)
@@ -451,6 +496,20 @@ export class PcbScene3dStrokeBuilder {
             outwardY,
             opening,
             (startX, startY, endX, endY) => {
+                if (this.#profile) {
+                    this.#profile.cap(
+                        this.#triangles,
+                        this.#topZ,
+                        x,
+                        y,
+                        startX,
+                        startY,
+                        endX,
+                        endY,
+                        radius
+                    )
+                    return
+                }
                 this.#addFace(x, y, startX, startY, endX, endY)
                 if (hasWall) this.#addWall(startX, startY, endX, endY)
             }

@@ -109,3 +109,122 @@ only some of them and a hidden page none, and 0.6 seconds of work on a silkscree
 
 Copper joins the scene after the artwork, even if the worker is done before. Where surfaces have
 the same depth, Three.js shows the one whose material was created last.
+
+## Light and surface finishes
+
+The interactive view lights both faces of the board with neutral light. A small panorama of
+studio lights supplies reflections. The viewer generates it in memory and keeps the background
+transparent. Three.js filters the panorama for each surface roughness. On devices without a
+floating-point color buffer a stronger ambient light supplies the fill instead.
+
+Exposed copper, pads and copper lettering share a finish. Covered traces keep the finish of
+the solder mask. For color-only models the viewer reads the display RGB of the source
+without changing its linear values. Dark epoxy and colored plastic scatter light broadly.
+Medium and light neutral grays suggest metal, as do gold tones. White ink and the default
+gray for missing colors stay nonmetallic. Neutral tone mapping preserves bright reflections.
+Dark plastic bypasses its black offset so that edges remain visible. At close zoom a fine,
+model-space grain varies the reflection of plain, opaque parts. It fades with distance
+and does not require UVs, an external texture or a postprocessing pass.
+
+Before batching, the viewer checks model parts against exposed lands on the mounting face.
+A narrow through pin or a part resting on a pad takes a metal finish regardless of its color.
+For rows of leads that share a material, the test weights the area of triangles at the board
+surface. Tin scatters light more broadly than gold. Existing reflectance maps and transparent
+optical materials take precedence. Explicit Phong properties remain in place outside contacts.
+On a dark package, a small round depression can share a material with the metal leads.
+The viewer checks that the rim belongs to the package roof and the pocket closes below
+it. Only those faces receive a matte copy of the case finish. Open holes, separate
+contacts and textured markings keep their materials. These estimates affect the
+interactive view. Exports keep the original geometry and colors.
+
+The first visible opaque component enables one filtered shadow map. Moving the camera on the
+same side reuses the map. A change of side, placement or visibility updates it. The two
+directional lights exchange sides at the board plane, so either face can use the same target.
+The generated board, copper, complete board assemblies and translucent parts receive shadows.
+Only opaque component bodies cast them. Cured ink receives light and shadows. Selection
+outlines stay unlit.
+
+## Board surfaces and printing
+
+The interactive view uses the substrate as its datum on each side. In order of increasing
+outward distance, the surfaces are bare substrate, mask on substrate, exposed copper and
+mask on copper. `PcbScene3dSurfaceStack` holds the display heights in mil. Under the
+mask, routes, arcs and pours use one plane and one finish on each face. This hides
+their internal boundaries while preserving the etched gaps between them. Explicit
+per-view track and pour colors still take precedence over the shared default.
+The viewer
+uses the original mask color to determine its hue. As the two strongest RGB channels
+approach the same value the shading shifts toward a neutral blend.
+
+At a positive pad clearance the mask tapers into the recess for up to 5 mil. Intentional windows
+remain open. Copper crossing a window is split at the actual mask boundary. Constant
+depth priority keeps internal walls of overlapping traces and pads below their top faces.
+
+Open via rings and plated pad sleeves use the finish of the exposed copper. The
+viewer records both pad heights at the drill position before combining instances.
+Each end of the sleeve meets its own pad face. Its outer facets are tangent to the
+drill circle so that differing pad rotations and polygon resolutions leave no gaps.
+At each exposed mouth a tangent quarter circle joins the copper face to the bore.
+The radius is at most 0.45 mil and decreases for narrow lands, small holes and short
+spans. The straight bore keeps its diameter. Buried ends retain a square edge.
+
+Covered vias have their own annular surface on each reached face. The trace ends flush
+against the outer contour. The lacquer curls into the bore over a small raised lip.
+Open faces retain the metal finish. The board edge is shaded in board coordinates, with
+layers and fine fibres that fade with distance. Each side contributes a local tint from
+its mask wherever that film reaches the cut. The effect leaves plated walls, source
+colors and board dimensions alone. The visible fibres and ridges are an illustration
+of surface texture and do not encode a manufactured layer count.
+
+The printed strokes have a rounded crown, irregular shoulders and a restrained satin
+finish. Filled areas have a raised edge. Raster glyphs use their own coverage for the
+surface normals. Once copper and artwork are ready, a temporary two-sided height field
+seats the print on the highest surface under each triangle, including via lips. Wide
+triangles can bridge narrow depressions. This conservative fit prevents copper or paste
+from breaking through the ink.
+
+## Component seating
+
+Near-surface models sit on exposed copper, independently of film and printing height.
+For an individual SMD package with three or more independent supports the viewer can
+correct a small tilt using the undersides of its own terminals. A rigid correction
+requires a consistent plane within two degrees, clearance for the body and no explicit
+tilt. Through pins, raised standoffs, shared geometry and placement adjustments retain
+their intended offsets.
+
+## Solder joints in the interactive view
+
+A placement can supply one indexed joint mesh in board coordinates. The copper group owns
+this mesh. The viewer hides it with the placement or the copper layer, and while the model
+has a manual offset, rotation or scale adjustment. Resetting that adjustment restores the
+joints. Picking and exports continue to use the original geometry.
+
+The viewer checks the geometry of opaque populated parts against exposed lands on the same
+face. A known component owner must agree with the placement. All joints use the same neutral
+tin finish. Pad coordinates determine a small variation in fill and wetting direction that
+survives camera motion, changes in load order and reloading the board.
+
+- A through lead supplies its section inside the barrel. Radial profiles approximate the
+  Young–Laplace equation without gravity. The viewer smooths neighboring profiles around
+  stamped or square leads and limits their rise to the exposed lead length. The nominal
+  contact angle of 22 degrees is a representative lead-free example from
+  [Krammer, Varga and Dušek](https://doi.org/10.1108/SSMT-11-2016-0032).
+- An SMD terminal provides its footprint at the copper surface, including a small clearance
+  for solder. Each profile is a circular arc. The local upper faces of the metal limit the
+  rise along a bent lead. Separate heights on opposing rows of the same mesh are supported.
+  A recessed edge contact supplies an open profile instead. Its front edge distinguishes a
+  half hole from a closed via farther into the module.
+- Static models can supply contacts through explicit pin sections or opposing rows of
+  owned pads along a body. Multiple pieces belonging to one component share the result.
+- When a terminal has no usable contact profile, a shallow deposit follows the exposed
+  footprint, including polygonal lands. A plated hole without a measured pin gets a
+  deposit on the solder side. The viewer never inserts a made-up pin.
+- Population and ownership come from the scene. The viewer excludes declared DNP,
+  mechanical features, test targets, registration marks and mask-only windows. Without
+  a model or population record, an assigned electrical terminal can still receive a
+  deposit. A standalone board cannot establish which variant was assembled.
+
+These are real-time visual estimates. For comparison, the
+[Surface Evolver gull-wing example](https://kenbrakke.com/evolver/gullwing/gullwing.html)
+solves a surface-energy problem with specified volume and contact conditions. The viewer
+does not measure deposited solder volume, simulate reflow or assess joint quality.

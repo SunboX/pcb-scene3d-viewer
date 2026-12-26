@@ -3,6 +3,7 @@ import test from 'node:test'
 import * as THREE from 'three'
 import { PcbScene3dCopperDetailGroupBuilder } from '../src/PcbScene3dCopperDetailGroupBuilder.mjs'
 import { PcbScene3dPadFactory } from '../src/PcbScene3dPadFactory.mjs'
+import { PcbScene3dPadOcclusions } from '../src/PcbScene3dPadOcclusions.mjs'
 import { PcbScene3dPadOutline } from '../src/PcbScene3dPadOutline.mjs'
 import { PcbScene3dPadOutlineResolver } from '../src/PcbScene3dPadOutlineResolver.mjs'
 import { PcbScene3dSilkscreenChunkedFactory } from '../src/PcbScene3dSilkscreenChunkedFactory.mjs'
@@ -206,7 +207,7 @@ test('small round shapes are drawn with fewer triangles than large ones', () => 
     assert.ok(via(10) < via(90))
 })
 
-test('covered copper only ends below a turned pad and not beside it', () => {
+test('covered copper ends at the rotated, offset pad edges', () => {
     // The copper of this pad lies above its hole, because the pad is turned.
     const pad = {
         x: 0,
@@ -247,9 +248,103 @@ test('covered copper only ends below a turned pad and not beside it', () => {
         [true, true, true, true, true, true]
     )
     assert.deepEqual(
-        [-60, -18, 0, 10, 18, 60].map((x) => isCovered(x, 101)),
-        [true, true, false, false, true, true]
+        [-60, -20.01, -19.99, 0, 19.99, 20.01, 60].map((x) =>
+            isCovered(x, 101)
+        ),
+        [true, true, false, false, false, true, true]
     )
+})
+
+test('narrow, rounded and drilled openings follow each vertex of the metal edge', () => {
+    for (const shape of [
+        { sizeTopX: 6, sizeTopY: 28, shapeTop: 2 },
+        { sizeTopX: 12, sizeTopY: 12, shapeTop: 1 },
+        { sizeTopX: 42, sizeTopY: 21, shapeTop: 1 },
+        { sizeTopX: 53, sizeTopY: 53, shapeTop: 1, holeDiameter: 24 }
+    ]) {
+        const pad = { x: 30, y: -16, rotation: 19, ...shape }
+        const [opening] = PcbScene3dPadOcclusions.resolve([pad], 'top')
+        const positions = positionsOf(buildPads([pad]))
+        const edge = []
+        for (let i = 0; i < positions.length; i += 3) {
+            const x = positions[i],
+                y = positions[i + 1]
+            const dist = Math.hypot(x - pad.x, y - pad.y)
+            if (dist > (pad.holeDiameter || 0) / 2 + 0.001) edge.push({ x, y })
+        }
+        for (const [source, other] of [
+            [opening, edge],
+            [edge, opening]
+        ]) {
+            for (const { x, y } of source) {
+                assert.ok(
+                    other.some((p) => Math.hypot(x - p.x, y - p.y) < 1e-4)
+                )
+            }
+        }
+    }
+})
+
+test('raised copper clears only open via annuli on the faces the drill reaches', () => {
+    const vias = [
+        { isTentingTop: false, isTentingBottom: true },
+        { isTentingTop: true, isTentingBottom: false },
+        { layers: ['inner1', 'bottom'] },
+        { layers: ['top', 'inner2'] },
+        { layers: ['inner1', 'inner2'] }
+    ].map((fields, i) => ({
+        x: i * 50,
+        y: 25,
+        diameter: 30,
+        holeDiameter: 10,
+        isTentingTop: false,
+        isTentingBottom: false,
+        ...fields
+    }))
+    const openings = PcbScene3dPadOcclusions.openings({ vias })
+    for (const [side, centers] of [
+        ['top', [0, 150]],
+        ['bottom', [50, 100]]
+    ]) {
+        const rings = openings[side]
+        assert.equal(rings.length, centers.length)
+        rings.forEach((ring, i) => {
+            for (const point of ring)
+                assert.ok(
+                    Math.abs(
+                        Math.hypot(point.x - centers[i], point.y - 25) - 15
+                    ) < 1e-6
+                )
+        })
+    }
+})
+
+test('mask-only apertures and inner layers cannot add a covered copper pad', () => {
+    const pad = {
+        x: 20,
+        y: 10,
+        sizeTopX: 4,
+        sizeTopY: 12,
+        shapeTop: 2,
+        sizeBottomX: 14,
+        sizeBottomY: 20,
+        shapeBottom: 2,
+        hasTopSolderMaskOpening: false,
+        hasBottomSolderMaskOpening: true
+    }
+    const pads = [
+        pad,
+        { ...pad, x: 50, isSolderMaskOnly: true },
+        { ...pad, x: 80, layerId: 2 }
+    ]
+    assert.deepEqual(PcbScene3dPadOcclusions.resolve(pads, 'bottom', true), [])
+    const closed = PcbScene3dPadOcclusions.resolve(pads, 'top', true)
+    assert.equal(closed.length, 1)
+    assert.deepEqual(
+        closed[0].map((p) => p.x),
+        [18, 22, 22, 18]
+    )
+    assert.deepEqual(PcbScene3dPadOcclusions.resolve(pads, 'top'), [])
 })
 
 test('silkscreen is found wherever one of its strokes or areas lies', () => {

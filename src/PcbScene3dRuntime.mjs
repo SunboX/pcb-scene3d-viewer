@@ -1,3 +1,4 @@
+import { PcbScene3dInkSupport } from './PcbScene3dInkSupport.mjs'
 import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
 import { PcbScene3dCameraGlide } from './PcbScene3dCameraGlide.mjs'
 import { PcbScene3dCameraRig } from './PcbScene3dCameraRig.mjs'
@@ -34,7 +35,9 @@ import { PcbScene3dRuntimeSurfaceArtworkLoader } from './PcbScene3dRuntimeSurfac
 import { PcbScene3dSelectionMarkerOverlay } from './PcbScene3dSelectionMarkerOverlay.mjs'
 import { PcbScene3dSelectionSource } from './PcbScene3dSelectionSource.mjs'
 import { PcbScene3dSelectionStyler } from './PcbScene3dSelectionStyler.mjs'
+import { PcbScene3dSolderLayer } from './PcbScene3dSolderLayer.mjs'
 import { PcbScene3dStaticBodyFactory } from './PcbScene3dStaticBodyFactory.mjs'
+import { PcbScene3dStudioLighting } from './PcbScene3dStudioLighting.mjs'
 import { PcbScene3dTriangleBlocks } from './PcbScene3dTriangleBlocks.mjs'
 import { PcbScene3dViewportResize } from './PcbScene3dViewportResize.mjs'
 import { PcbScene3dViewScale } from './PcbScene3dViewScale.mjs'
@@ -53,6 +56,8 @@ export class PcbScene3dRuntime {
     #listeners
     #three
     #renderer
+    #lighting
+    #solder
     #scene
     #camera
     #orbitControlsClass
@@ -249,6 +254,8 @@ export class PcbScene3dRuntime {
      */
     setComponentAdjustment(designator, adjustment) {
         if (this.#componentAdjustmentRegistry.set(designator, adjustment)) {
+            this.#lighting?.invalidate()
+            this.#solder?.invalidate()
             this.#render()
         }
     }
@@ -277,6 +284,9 @@ export class PcbScene3dRuntime {
         this.#listeners = []
         this.#controls?.dispose?.()
         this.#resizeObserver?.disconnect?.()
+        this.#lighting?.dispose()
+        this.#lighting = null
+        this.#solder = null
         this.#renderer?.dispose?.()
         if (this.#renderer?.domElement?.remove) {
             this.#renderer.domElement.remove()
@@ -362,10 +372,7 @@ export class PcbScene3dRuntime {
             this.#progress.start('error')
         }
     }
-    /**
-     * Creates the Three.js renderer, camera, and scene.
-     * @returns {void}
-     */
+    /** Creates the Three.js renderer, camera, and scene. */
     #createRenderer() {
         const THREE = this.#three
         const size = PcbScene3dViewportResize.resolveSize(this.#viewportNode)
@@ -403,19 +410,18 @@ export class PcbScene3dRuntime {
         this.#rootGroup = new THREE.Group()
         this.#viewOrientationGroup.add(this.#rootGroup)
         this.#applyViewScale(this.#presetState.get())
-        const ambientLight = new THREE.AmbientLight(0xffffff, 1.8)
-        const keyLight = new THREE.DirectionalLight(0xffffff, 1.6)
-        keyLight.position.set(0.8, 0.7, 1.3).multiplyScalar(this.#initialRadius)
-        const fillLight = new THREE.DirectionalLight(0xe8f3ff, 0.9)
-        fillLight.position
-            .set(-0.9, -0.4, 0.8)
-            .multiplyScalar(this.#initialRadius * 0.8)
-        this.#scene.add(ambientLight, keyLight, fillLight)
+        this.#lighting = new PcbScene3dStudioLighting(
+            THREE,
+            this.#scene,
+            this.#renderer,
+            board
+        )
         // Shows a board at once, until the one with all drills is computed.
         const boardGroup = PcbScene3dGeneratedGeometryBuilder.buildPlainBoard(
             THREE,
             this.#sceneDescription
         )
+        this.#lighting.register(boardGroup)
         this.#groups.set('board', boardGroup)
         PcbScene3dRuntimeBoardMeshes.applyBoardFaceSide(
             this.#three,
@@ -429,6 +435,7 @@ export class PcbScene3dRuntime {
             this.#groups.set(groupName, group)
             this.#rootGroup.add(group)
         })
+        this.#solder = new PcbScene3dSolderLayer(this.#groups.get('copper'))
         const fallbackBodiesGroup = new THREE.Group()
         const staticBodiesGroup = new THREE.Group()
         const externalModelsGroup = new THREE.Group()
@@ -465,10 +472,18 @@ export class PcbScene3dRuntime {
                 fallbackBody.adjustmentGroup
             )
         })
-        PcbScene3dStaticBodyFactory.buildMany(
+        const staticBodies = PcbScene3dStaticBodyFactory.buildMany(
             THREE,
-            this.#placementSceneDescription.staticBodyPlacements
-        ).forEach((staticBody) => {
+            this.#placementSceneDescription.staticBodyPlacements,
+            this.#placementSceneDescription
+        )
+        this.#solder.registerStatic(
+            THREE,
+            this.#placementSceneDescription,
+            staticBodies,
+            this.#fallbackBodyRoots
+        )
+        staticBodies.forEach((staticBody) => {
             const selectionKey =
                 PcbScene3dStaticBodyFactory.resolveSelectionKey(
                     staticBody.placement
@@ -496,17 +511,13 @@ export class PcbScene3dRuntime {
         this.#selectionMarkerOverlay = new PcbScene3dSelectionMarkerOverlay(
             selectionMarkerGroup
         )
+        this.#lighting.register(fallbackBodiesGroup, true)
+        this.#lighting.register(staticBodiesGroup, true)
         this.#rootGroup.add(fallbackBodiesGroup)
         this.#rootGroup.add(staticBodiesGroup)
         this.#rootGroup.add(externalModelsGroup)
         this.#rootGroup.add(selectionMarkerGroup)
         this.#updateSelectionMarker()
-        const boardSpan = Math.max(board.widthMil, board.heightMil, 1)
-        this.#scene.fog = new THREE.Fog(
-            0xf4f0ea,
-            boardSpan * 2.2,
-            boardSpan * 7
-        )
     }
     /**
      * Applies the active preset's scene-scale transform.
@@ -528,6 +539,9 @@ export class PcbScene3dRuntime {
                 scale
             )
         }
+        if (sceneScale.x !== scale.x || sceneScale.y !== scale.y) {
+            this.#lighting?.invalidate()
+        }
         sceneScale.set(scale.x, scale.y, scale.z)
         PcbScene3dRuntimeBoardMeshes.applyBoardFaceSide(
             this.#three,
@@ -546,7 +560,7 @@ export class PcbScene3dRuntime {
     /**
      * Loads silkscreen, copper, and external model detail after the initial
      * shell render and keeps readiness pending until settlement completes.
-     * @param {Promise<void> | null} copper Copper that already loads.
+     * @param {Promise<any> | null} copper Copper that already loads.
      * @returns {Promise<void>}
      */
     async #loadDeferredDetail(copper) {
@@ -578,7 +592,6 @@ export class PcbScene3dRuntime {
                 }
             )
             this.#progress.start('artwork')
-            // The copper always follows the artwork.
             await this.#loadDeferredSurfaceArtwork().finally(() =>
                 this.#stages?.allow('copper', this.#three)
             )
@@ -586,7 +599,16 @@ export class PcbScene3dRuntime {
             await PcbScene3dRuntimeHelpers.yieldToNextFrame(globalThis)
             if (this.#isDisposed) return
             this.#progress.start('copper')
-            await (copper ?? this.#loadGeneratedGeometry('copper'))
+            const metal = await (copper ??
+                this.#loadGeneratedGeometry('copper'))
+            if (this.#isDisposed) return
+            await PcbScene3dInkSupport.fit(
+                this.#three,
+                this.#groups,
+                metal,
+                this.#sceneDescription.board,
+                () => !this.#isDisposed
+            )
             if (this.#isDisposed) return
             this.#geometryWorker.dispose()
             this.#applyToggleVisibility()
@@ -632,7 +654,7 @@ export class PcbScene3dRuntime {
     /**
      * Attaches exact worker-built geometry only while its runtime is alive.
      * @param {'board' | 'copper'} kind Generated detail stage.
-     * @returns {Promise<void>}
+     * @returns {Promise<any>} Generated geometry without parts or solder.
      */
     async #loadGeneratedGeometry(kind) {
         const group = this.#groups.get(kind)
@@ -650,6 +672,7 @@ export class PcbScene3dRuntime {
             return
         }
         if (detailGroup.children.length) {
+            this.#lighting.register(detailGroup)
             if (kind === 'board') {
                 PcbScene3dGeometryTransfer.dispose(group)
                 group.clear()
@@ -660,6 +683,7 @@ export class PcbScene3dRuntime {
             this.#applyViewScale(this.#presetState.get())
             this.#applyToggleVisibility()
         }
+        return detailGroup
     }
     /**
      * Attempts to load any resolved external 3D models.
@@ -667,9 +691,7 @@ export class PcbScene3dRuntime {
      */
     async #loadExternalModels() {
         const externalModelsGroup = this.#groups.get('external-models')
-        if (!externalModelsGroup) {
-            return []
-        }
+        if (!externalModelsGroup) return []
 
         const meshJoiner = new PcbScene3dModelMeshJoiner()
         return PcbScene3dExternalModels.loadIntoScene({
@@ -686,9 +708,10 @@ export class PcbScene3dRuntime {
                 if (!this.#isDisposed)
                     this.#progress.countModels(completed, total, details)
             },
-            onPlacementGroup: (placement, placementGroup) => {
+            onPlacementGroup: (placement, placementGroup, solder) => {
                 const componentKey = PcbScene3dComponentKey.of(placement)
                 meshJoiner.join(this.#three, placementGroup)
+                this.#lighting.register(placementGroup, true)
                 PcbScene3dExternalModels.applyViewCompensation(
                     placementGroup,
                     PcbScene3dRuntime.resolveViewScale(
@@ -697,14 +720,15 @@ export class PcbScene3dRuntime {
                     )
                 )
                 this.#registerSelectionRoot(componentKey, placementGroup)
-                PcbScene3dComponentAdjustment.findTargets(
-                    placementGroup
-                ).forEach((target) => {
+                const targets =
+                    PcbScene3dComponentAdjustment.findTargets(placementGroup)
+                for (const target of targets) {
                     this.#componentAdjustmentRegistry.register(
                         componentKey,
                         target
                     )
-                })
+                }
+                this.#solder.register(placementGroup, targets, solder)
                 PcbScene3dModelSearchPlacement.registerRoot(
                     placement,
                     placementGroup,
@@ -819,6 +843,8 @@ export class PcbScene3dRuntime {
 
     /** @param {PropertyKey[][] | null} [changedPaths] @returns {void} */
     #applyToggleVisibility(changedPaths = null) {
+        this.#lighting?.invalidate()
+        if (changedPaths) this.#solder?.invalidate()
         this.#visibilityGraph.apply(
             {
                 groups: this.#groups,
@@ -837,10 +863,7 @@ export class PcbScene3dRuntime {
         )
     }
 
-    /**
-     * Rebuilds the flat selected-component marker overlay.
-     * @returns {void}
-     */
+    /** Rebuilds the flat selected-component marker overlay. */
     #updateSelectionMarker() {
         this.#selectionMarkerOverlay?.update(
             this.#three,
@@ -861,14 +884,18 @@ export class PcbScene3dRuntime {
             return
         }
 
+        this.#lighting.prepare(this.#camera)
+        this.#solder.prepare(
+            this.#hiddenComponentDesignators,
+            (this.#toggles['external-models'] &&
+                !this.#hasLoadedBoardAssemblyModel) ||
+                this.#groups.get('fallback-bodies').visible
+        )
         this.#renderer.render(this.#scene, this.#camera)
         this.#componentPointer?.refresh()
     }
 
-    /**
-     * Settles the runtime-ready promise exactly once.
-     * @returns {void}
-     */
+    /** Settles the runtime-ready promise exactly once. */
     #settleReady() {
         if (this.#hasSettledReady) {
             return
@@ -876,19 +903,6 @@ export class PcbScene3dRuntime {
         this.#hasSettledReady = true
         this.#resolveReadyPromise?.()
         this.#resolveReadyPromise = null
-    }
-
-    /**
-     * Normalizes one board coordinate into the scene's centered board plane.
-     * @param {number} x
-     * @param {number} y
-     * @returns {{ x: number, y: number }}
-     */
-    #normalizeBoardPoint(x, y) {
-        return {
-            x: Number(x || 0) - this.#sceneDescription.board.centerX,
-            y: Number(y || 0) - this.#sceneDescription.board.centerY
-        }
     }
 
     /**
@@ -926,6 +940,9 @@ export class PcbScene3dRuntime {
         )
 
         if (String(designator || '').trim() === this.#selectedDesignator) {
+            // A newly loaded selected variant can also hide earlier siblings.
+            if (rootObject.userData?.scene3dVariantGroupKey)
+                this.#solder?.invalidate()
             PcbScene3dSelectionStyler.applySelection(
                 this.#selectionRoots,
                 '',

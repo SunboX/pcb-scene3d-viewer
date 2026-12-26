@@ -19,7 +19,7 @@ export class PcbScene3dSilkscreenChunkedFactory {
      * @param {number} topZ
      * @param {number} bottomZ
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
-     * @param {{ yieldToMain?: () => Promise<void> | void, shouldContinue?: () => boolean }} [options]
+     * @param {{ profile?: typeof import('./PcbScene3dInkProfile.mjs').PcbScene3dInkProfile, yieldToMain?: () => Promise<void> | void, shouldContinue?: () => boolean }} [options]
      * @returns {Promise<any>}
      */
     static async buildGroup(
@@ -51,7 +51,9 @@ export class PcbScene3dSilkscreenChunkedFactory {
                 silkscreen,
                 topZ,
                 bottomZ,
-                normalizeBoardPoint
+                normalizeBoardPoint,
+                undefined,
+                options.profile
             )
             options.onProgress?.(total, total)
             return result
@@ -93,7 +95,7 @@ export class PcbScene3dSilkscreenChunkedFactory {
      * @param {number} topZ
      * @param {number} bottomZ
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
-     * @param {{ yieldToMain?: () => Promise<void> | void, shouldContinue?: () => boolean }} options
+     * @param {{ profile?: typeof import('./PcbScene3dInkProfile.mjs').PcbScene3dInkProfile, yieldToMain?: () => Promise<void> | void, shouldContinue?: () => boolean }} options
      * @param {object} cutoutContexts Build-scoped side preparations.
      * @returns {Promise<void>}
      */
@@ -141,7 +143,8 @@ export class PcbScene3dSilkscreenChunkedFactory {
                 topZ,
                 bottomZ,
                 normalizeBoardPoint,
-                cutoutContexts
+                cutoutContexts,
+                options.profile
             )
             if (chunkGroup.children.length) {
                 group.add(chunkGroup)
@@ -240,7 +243,7 @@ export class PcbScene3dSilkscreenChunkedFactory {
 
     /**
      * Yields through the caller-provided scheduler.
-     * @param {{ yieldToMain?: () => Promise<void> | void }} options
+     * @param {{ profile?: typeof import('./PcbScene3dInkProfile.mjs').PcbScene3dInkProfile, yieldToMain?: () => Promise<void> | void }} options
      * @returns {Promise<void>}
      */
     static async #yieldToMain(options) {

@@ -41,9 +41,9 @@ export class PcbScene3dCopperDetailFilter {
                 detail.copperTexts,
                 copperTextMaskMatcher
             ),
-            vias: PcbScene3dCopperDetailFilter.#filterExposedVias(
-                detail.vias,
-                sceneDescription
+            vias: PcbScene3dCopperDetailFilter.#filterVias(
+                sceneDescription,
+                'exposed'
             )
         }
     }
@@ -132,9 +132,9 @@ export class PcbScene3dCopperDetailFilter {
         const vias = PcbScene3dCopperDetailFilter.#usesRealisticMasking(
             sceneDescription
         )
-            ? PcbScene3dCopperDetailFilter.#filterExposedVias(
-                  detail.vias,
-                  sceneDescription
+            ? PcbScene3dCopperDetailFilter.#filterVias(
+                  sceneDescription,
+                  'exposed'
               )
             : detail.vias || []
 
@@ -151,8 +151,6 @@ export class PcbScene3dCopperDetailFilter {
      * @returns {any[]}
      */
     static resolveCoveredStandaloneVias(sceneDescription) {
-        const detail = sceneDescription?.detail || {}
-
         if (
             !PcbScene3dCopperDetailFilter.#usesRealisticMasking(
                 sceneDescription
@@ -161,9 +159,9 @@ export class PcbScene3dCopperDetailFilter {
             return []
         }
 
-        return PcbScene3dCopperDetailFilter.#filterMaskCoveredVias(
-            detail.vias,
-            sceneDescription
+        return PcbScene3dCopperDetailFilter.#filterVias(
+            sceneDescription,
+            'covered'
         )
     }
 
@@ -261,62 +259,28 @@ export class PcbScene3dCopperDetailFilter {
     }
 
     /**
-     * Keeps vias that should expose copper annuli in the 3D view.
-     * @param {any[] | undefined} vias Via list.
-     * @param {object} sceneDescription 3D scene description.
-     * @returns {any[]}
+     * Routes each via to one factory pass. The covered pass can draw an open
+     * half-barrel on the other side, so any explicit tenting takes precedence.
+     * A lone open flag retains the legacy exposed annulus.
+     * @param {object} sceneDescription Scene description.
+     * @param {'exposed' | 'covered'} pass Requested via group.
+     * @returns {any[]} Original via records with both face flags intact.
      */
-    static #filterExposedVias(vias, sceneDescription) {
-        if (PcbScene3dCopperDetailFilter.#isGerberScene(sceneDescription)) {
-            return (vias || []).filter(
-                (via) =>
-                    via?.isTentingTop === false &&
-                    via?.isTentingBottom === false
+    static #filterVias(sceneDescription, pass) {
+        const defaultCovered =
+            PcbScene3dCopperDetailFilter.#usesDefaultCoveredCopper(
+                sceneDescription
             )
-        }
-
-        return (vias || []).filter((via) =>
-            PcbScene3dCopperDetailFilter.#isViaExplicitlyOpen(via)
-        )
-    }
-
-    /**
-     * Keeps KiCad and Gerber via annuli that are covered by solder mask.
-     * @param {any[] | undefined} vias Via list.
-     * @param {object} sceneDescription 3D scene description.
-     * @returns {any[]}
-     */
-    static #filterMaskCoveredVias(vias, sceneDescription) {
-        if (
-            !PcbScene3dCopperDetailFilter.#isKiCadScene(sceneDescription) &&
-            !PcbScene3dCopperDetailFilter.#isGerberScene(sceneDescription)
-        ) {
-            return []
-        }
-
-        return (vias || []).filter((via) =>
-            PcbScene3dCopperDetailFilter.#isGerberScene(sceneDescription)
-                ? PcbScene3dCopperDetailFilter.#isViaExplicitlyTented(via)
-                : !PcbScene3dCopperDetailFilter.#isViaExplicitlyOpen(via)
-        )
-    }
-
-    /**
-     * Checks whether one via explicitly exposes copper on either side.
-     * @param {object} via Via primitive.
-     * @returns {boolean}
-     */
-    static #isViaExplicitlyOpen(via) {
-        return via?.isTentingTop === false || via?.isTentingBottom === false
-    }
-
-    /**
-     * Checks whether one via explicitly carries mask on either board side.
-     * @param {object} via Via primitive.
-     * @returns {boolean}
-     */
-    static #isViaExplicitlyTented(via) {
-        return via?.isTentingTop === true || via?.isTentingBottom === true
+        const vias = sceneDescription?.detail?.vias || []
+        return vias.filter((via) => {
+            if (via?.isTentingTop === true || via?.isTentingBottom === true) {
+                return pass === 'covered'
+            }
+            if (via?.isTentingTop === false || via?.isTentingBottom === false) {
+                return pass === 'exposed'
+            }
+            return defaultCovered && pass === 'covered'
+        })
     }
 
     /**
@@ -508,19 +472,6 @@ export class PcbScene3dCopperDetailFilter {
                 .trim()
                 .toLowerCase() === 'kicad' ||
             sceneDescription?.coordinateSystem === 'kicad-3d-y-up'
-        )
-    }
-
-    /**
-     * Checks whether one scene was built from Gerber fabrication artwork.
-     * @param {object} sceneDescription Scene description.
-     * @returns {boolean}
-     */
-    static #isGerberScene(sceneDescription) {
-        return (
-            String(sceneDescription?.sourceFormat || '')
-                .trim()
-                .toLowerCase() === 'gerber'
         )
     }
 

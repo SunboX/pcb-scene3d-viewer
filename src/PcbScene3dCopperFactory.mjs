@@ -1,3 +1,7 @@
+import { PcbScene3dBoardMaskOpenings } from './PcbScene3dBoardMaskOpenings.mjs'
+import { PcbScene3dTriangleBuffer } from './PcbScene3dTriangleBuffer.mjs'
+import { PcbScene3dPadOcclusions } from './PcbScene3dPadOcclusions.mjs'
+import { PcbScene3dMaterialFinish } from './PcbScene3dMaterialFinish.mjs'
 import { PcbScene3dStrokeBuilder } from './PcbScene3dStrokeBuilder.mjs'
 import { PcbScene3dStrokeJoints } from './PcbScene3dStrokeJoints.mjs'
 import { PcbScene3dWorkProgress } from './PcbScene3dWorkProgress.mjs'
@@ -20,8 +24,6 @@ import { PcbScene3dCopperFillLoopSetResolver } from './PcbScene3dCopperFillLoopS
  * Builds copper-detail meshes for the interactive 3D PCB scene.
  */
 export class PcbScene3dCopperFactory {
-    static #COPPER_COLOR = 0xd9a61d
-
     /**
      * Returns half the visual copper extrusion thickness.
      * @returns {number}
@@ -37,7 +39,7 @@ export class PcbScene3dCopperFactory {
      * @param {number} topZ
      * @param {number} bottomZ
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
-     * @param {{ coordinateSystem?: string, drillCutouts?: any[], drillDetail?: object }} [options]
+     * @param {{ coordinateSystem?: string, drillCutouts?: any[], drillDetail?: object, padFaces?: Map }} [options]
      * @returns {any}
      */
     static buildGroup(
@@ -105,7 +107,7 @@ export class PcbScene3dCopperFactory {
      * @param {number} topZ
      * @param {number} bottomZ
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
-     * @param {{ coveredTrackColor?: number, coveredFillColor?: number, solderMaskColor?: number, occlusionCutouts?: object, drillCutouts?: any[], drillDetail?: object, unionCoveredLayerPrimitives?: boolean }} [options]
+     * @param {{ coveredTrackColor?: number, coveredFillColor?: number, solderMaskColor?: number, occlusionCutouts?: object, occlusionCutoutsMatchMeshes?: boolean, drillCutouts?: any[], drillDetail?: object, unionCoveredLayerPrimitives?: boolean }} [options]
      * @returns {any}
      */
     static buildMaskCoveredGroup(
@@ -126,16 +128,9 @@ export class PcbScene3dCopperFactory {
             : PcbScene3dCopperDrillCutoutBuilder.resolve(
                   options?.drillDetail || detail
               )
-        const topCutouts = PcbScene3dCopperOcclusionClipper.normalizeCutouts(
-            [...(options?.occlusionCutouts?.top || []), ...drillCutouts],
-            normalizeBoardPoint,
-            false
-        )
-        const bottomCutouts = PcbScene3dCopperOcclusionClipper.normalizeCutouts(
-            [...(options?.occlusionCutouts?.bottom || []), ...drillCutouts],
-            normalizeBoardPoint,
-            true
-        )
+        const lands = options?.drillDetail || detail
+        const openings =
+            options?.occlusionCutouts ?? PcbScene3dPadOcclusions.openings(lands)
         const topGroup = PcbScene3dCopperFactory.#buildMaskCoveredSideGroup(
             THREE,
             {
@@ -148,13 +143,16 @@ export class PcbScene3dCopperFactory {
                     [...(detail?.fills || []), ...(detail?.polygons || [])],
                     'top'
                 ),
-                copperTexts: detail?.copperTexts || []
+                copperTexts: detail?.copperTexts || [],
+                pads: lands?.pads,
+                vias: lands?.vias
             },
             Math.abs(Number(topZ || 0)),
             normalizeBoardPoint,
             false,
             material,
-            topCutouts,
+            openings.top,
+            drillCutouts,
             options
         )
         const bottomGroup = PcbScene3dCopperFactory.#buildMaskCoveredSideGroup(
@@ -169,13 +167,16 @@ export class PcbScene3dCopperFactory {
                     [...(detail?.fills || []), ...(detail?.polygons || [])],
                     'bottom'
                 ),
-                copperTexts: detail?.copperTexts || []
+                copperTexts: detail?.copperTexts || [],
+                pads: lands?.pads,
+                vias: lands?.vias
             },
             Math.abs(Number(bottomZ || 0)),
             normalizeBoardPoint,
             true,
             material,
-            bottomCutouts,
+            openings.bottom,
+            drillCutouts,
             options
         )
 
@@ -192,7 +193,7 @@ export class PcbScene3dCopperFactory {
      * @param {number} z
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
      * @param {boolean} mirrorY
-     * @param {{ coordinateSystem?: string, drillCutouts?: any[], drillDetail?: object }} [options]
+     * @param {{ coordinateSystem?: string, drillCutouts?: any[], drillDetail?: object, padFaces?: Map }} [options]
      * @returns {any}
      */
     static #buildSideGroup(
@@ -227,7 +228,7 @@ export class PcbScene3dCopperFactory {
             PcbScene3dCopperPrismBuilder.thicknessMil(),
             normalizeBoardPoint,
             mirrorY,
-            PcbScene3dCopperFactory.#buildMaterial(THREE),
+            PcbScene3dMaterialFinish.buildExposedCopper(THREE),
             drillCutouts
         )
         const padGroup = PcbScene3dPadFactory.buildGroup(
@@ -238,13 +239,14 @@ export class PcbScene3dCopperFactory {
             {
                 side: mirrorY ? 'bottom' : 'top',
                 onProgress: options.onProgress,
+                padFaces: options.padFaces,
                 mirrorY
             }
         )
         const textGroup = PcbScene3dCopperTextFactory.buildGroup(
             THREE,
             PcbScene3dCopperTextFactory.strokeTexts(detail?.copperTexts),
-            z + 0.25,
+            z + PcbScene3dCopperPrismBuilder.halfThicknessMil(),
             normalizeBoardPoint,
             {
                 glyphYUp: PcbScene3dCopperFactory.#usesYUpGlyphs(options),
@@ -271,8 +273,9 @@ export class PcbScene3dCopperFactory {
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
      * @param {boolean} mirrorY
      * @param {any} material Shared covered-trace material.
-     * @param {{ x: number, y: number }[][]} occlusionCutouts Silkscreen ink polygons covering this copper.
-     * @param {{ coveredTrackColor?: number, coveredFillColor?: number, solderMaskColor?: number, unionCoveredLayerPrimitives?: boolean }} [options] Build options.
+     * @param {{ x: number, y: number }[][]} landCutouts Pad and via faces.
+     * @param {{ x: number, y: number }[][]} drillCutouts Drills and board cutouts.
+     * @param {{ coveredTrackColor?: number, coveredFillColor?: number, unionCoveredLayerPrimitives?: boolean }} [options] Build options.
      * @returns {any}
      */
     static #buildMaskCoveredSideGroup(
@@ -282,11 +285,21 @@ export class PcbScene3dCopperFactory {
         normalizeBoardPoint,
         mirrorY,
         material,
-        occlusionCutouts,
+        landCutouts,
+        drillCutouts,
         options = {}
     ) {
         const measure = PcbScene3dWorkProgress.forDetail(detail, options)
-        const fills = measure('fills')
+        // A pad with no opening is still a copper island under the mask.
+        // Passing it through the pour builder preserves exact drill cutouts.
+        const contours = PcbScene3dPadOcclusions.resolve(
+            detail.pads,
+            mirrorY ? 'bottom' : 'top',
+            true
+        )
+        const fills = contours.length
+            ? [...measure('fills'), ...contours.map((points) => ({ points }))]
+            : measure('fills')
         const shouldUnionCoveredLayerPrimitives =
             PcbScene3dCopperFactory.#shouldUnionCoveredLayerPrimitives(options)
         // Strokes are cut by all fills. Without that the fills are resolved
@@ -298,7 +311,26 @@ export class PcbScene3dCopperFactory {
                   mirrorY
               )
             : null
-        const cutter = new PcbScene3dPrismCutter(occlusionCutouts)
+        // Keep mesh boundaries exactly aligned. Drills and separately
+        // supplied circular apertures retain their tangent approximation.
+        const lands = PcbScene3dCopperOcclusionClipper.normalizeCutouts(
+            landCutouts,
+            normalizeBoardPoint,
+            mirrorY
+        )
+        const occlusionCutouts = lands.concat(
+            PcbScene3dCopperOcclusionClipper.normalizeCutouts(
+                drillCutouts,
+                normalizeBoardPoint,
+                mirrorY
+            )
+        )
+        const cutter = new PcbScene3dPrismCutter(occlusionCutouts, {
+            exactContourCount:
+                !options.occlusionCutouts || options.occlusionCutoutsMatchMeshes
+                    ? lands.length
+                    : 0
+        })
         let coverageContext = null
         // The side that faces the board never shows through the solder mask.
         let { trackMesh, arcMesh } = PcbScene3dCopperFactory.#buildStrokeMeshes(
@@ -345,6 +377,7 @@ export class PcbScene3dCopperFactory {
             occlusionCutouts,
             {
                 surfaceOnly: true,
+                keepSideWalls: true,
                 clipContainedFillOverlaps: shouldUnionCoveredLayerPrimitives,
                 loopSets,
                 coverageContext,
@@ -354,30 +387,109 @@ export class PcbScene3dCopperFactory {
         const textGroup = PcbScene3dCopperTextFactory.buildGroup(
             THREE,
             PcbScene3dCopperTextFactory.strokeTexts(detail?.copperTexts),
-            z,
+            z + PcbScene3dCopperPrismBuilder.halfThicknessMil(),
             normalizeBoardPoint,
             {
                 glyphYUp: PcbScene3dCopperFactory.#usesYUpGlyphs(options),
                 side: mirrorY ? 'bottom' : 'top',
                 mirrorY,
-                ...PcbScene3dMaskCoveredCopperMaterial.textOptions(
-                    options?.solderMaskColor
-                ),
+                material,
                 drillCutouts: occlusionCutouts,
                 cutter
             }
         )
-        const textMesh = textGroup.children[0] || null
-        return PcbScene3dMaskCoveredCopperSideGroupBuilder.build(THREE, {
+        const meshes = {
             trackMesh,
             arcMesh,
             fillMesh,
-            textMesh,
+            textMesh: textGroup.children[0] || null
+        }
+        const rims = {}
+        const exposedMesh = this.#separateOpenCopper(
+            THREE,
+            meshes,
+            rims,
+            detail,
+            normalizeBoardPoint,
+            mirrorY
+        )
+        return PcbScene3dMaskCoveredCopperSideGroupBuilder.build(THREE, {
+            ...meshes,
+            exposedMesh,
             coveredTrackColor: options.coveredTrackColor,
             coveredFillColor: options.coveredFillColor,
+            rims,
             z,
             mirrorY
         })
+    }
+
+    /**
+     * Split only the copper left after removing pad faces, holes and cutouts.
+     * The parts inside the film openings keep their original copper height.
+     * The remainder will receive the higher mask surface and its tint.
+     * @param {any} THREE Three.js namespace.
+     * @param {object} meshes Prepared, non-indexed meshes of one face.
+     * @param {object} rims Boundary segments to join the two surface levels.
+     * @param {object} detail Board features, including pad and via clearances.
+     * @param {Function} normalizeBoardPoint Board normalizer.
+     * @param {boolean} mirrorY Whether this face will be turned over.
+     * @returns {any | null} All the newly exposed copper of this face in one mesh.
+     */
+    static #separateOpenCopper(
+        THREE,
+        meshes,
+        rims,
+        detail,
+        normalizeBoardPoint,
+        mirrorY
+    ) {
+        if (!Object.values(meshes).some(Boolean)) return null
+        const openings = PcbScene3dBoardMaskOpenings.resolve(
+            detail,
+            mirrorY ? 'bottom' : 'top',
+            (x, y) => this.#normalizePoint(normalizeBoardPoint, x, y, mirrorY)
+        )
+        if (!openings.length) return null
+
+        const cutter = new PcbScene3dPrismCutter(
+            openings.map(({ points }) => points),
+            { exactContourCount: openings.length }
+        )
+        const exposed = new PcbScene3dTriangleBuffer()
+        for (const [key, mesh] of Object.entries(meshes)) {
+            if (!mesh) continue
+            const geometry = mesh.geometry
+            const edges = []
+            const remaining = cutter.cut(
+                geometry.attributes.position.array,
+                exposed,
+                (ax, ay, bx, by) => edges.push(ax, ay, bx, by)
+            )
+            if (!remaining) continue
+            if (!remaining.length) {
+                meshes[key] = null
+                continue
+            }
+            if (edges.length) rims[key] = edges
+            geometry.setAttribute(
+                'position',
+                new THREE.Float32BufferAttribute(remaining, 3)
+            )
+        }
+        if (!exposed.length) return null
+        const geometry = new THREE.BufferGeometry()
+        geometry.setAttribute(
+            'position',
+            new THREE.Float32BufferAttribute(exposed.values, 3)
+        )
+        PcbScene3dFlatNormals.compute(THREE, geometry)
+        const exposedMesh = new THREE.Mesh(
+            geometry,
+            PcbScene3dMaterialFinish.buildExposedCopper(THREE)
+        )
+        exposedMesh.name = 'exposed-copper-in-mask-openings'
+        return exposedMesh
     }
 
     /**
@@ -487,25 +599,8 @@ export class PcbScene3dCopperFactory {
 
         return new THREE.Mesh(
             geometry,
-            material || PcbScene3dCopperFactory.#buildMaterial(THREE)
+            material || PcbScene3dMaterialFinish.buildExposedCopper(THREE)
         )
-    }
-
-    /**
-     * Builds the shared copper material.
-     * @param {any} THREE
-     * @returns {any}
-     */
-    static #buildMaterial(THREE) {
-        return new THREE.MeshStandardMaterial({
-            color: PcbScene3dCopperFactory.#COPPER_COLOR,
-            roughness: 0.38,
-            metalness: 0.55,
-            side: THREE.DoubleSide,
-            polygonOffset: true,
-            polygonOffsetFactor: -2,
-            polygonOffsetUnits: -2
-        })
     }
 
     /**

@@ -20,7 +20,7 @@ class FakeGroup {
     }
 }
 
-test('PcbScene3dCopperDetailGroupBuilder passes silkscreen fill occlusions to covered copper', () => {
+test('silkscreen fills on either face leave the covered copper intact', () => {
     const originalBuildMaskCoveredGroup =
         PcbScene3dCopperFactory.buildMaskCoveredGroup
     const originalBuildGroup = PcbScene3dCopperFactory.buildGroup
@@ -93,10 +93,10 @@ test('PcbScene3dCopperDetailGroupBuilder passes silkscreen fill occlusions to co
             (x, y) => ({ x, y })
         )
 
-        assert.equal(captured.options.occlusionCutouts.top.length, 1)
-        assert.equal(captured.options.occlusionCutouts.top[0].length, 4)
-        assert.equal(captured.options.occlusionCutouts.bottom.length, 1)
-        assert.equal(captured.options.occlusionCutouts.bottom[0].length, 4)
+        assert.deepEqual(captured.options.occlusionCutouts, {
+            top: [],
+            bottom: []
+        })
     } finally {
         PcbScene3dCopperFactory.buildGroup = originalBuildGroup
         PcbScene3dCopperFactory.buildMaskCoveredGroup =
@@ -243,18 +243,11 @@ test('PcbScene3dCopperDetailGroupBuilder passes exposed pad occlusions to covere
             )
         )
 
-        assert.ok(
-            Math.min(...rectangularXs) > 30 && Math.max(...rectangularXs) < 70,
-            'Expected rectangular pad occlusion to be inset for copper underlap'
-        )
-        assert.ok(
-            Math.min(...rectangularYs) > 40 && Math.max(...rectangularYs) < 100,
-            'Expected rectangular pad occlusion to leave end underlap'
-        )
-        assert.ok(
-            circularRadius < 20,
-            'Expected circular pad occlusion to be inset for copper underlap'
-        )
+        assert.equal(Math.min(...rectangularXs), 30)
+        assert.equal(Math.max(...rectangularXs), 70)
+        assert.equal(Math.min(...rectangularYs), 40)
+        assert.equal(Math.max(...rectangularYs), 100)
+        assert.ok(Math.abs(circularRadius - 20) < 1e-6)
         assert.equal(captured.options.occlusionCutouts.bottom.length, 0)
     } finally {
         PcbScene3dViaFactory.buildGroup = originalBuildViaGroup
@@ -324,7 +317,7 @@ test('PcbScene3dCopperDetailGroupBuilder passes Altium mask color to covered cop
     }
 })
 
-test('PcbScene3dCopperDetailGroupBuilder omits large silkscreen artwork from covered copper occlusions', () => {
+test('large and small silkscreen polygons leave the same continuous copper beneath', () => {
     const originalBuildMaskCoveredGroup =
         PcbScene3dCopperFactory.buildMaskCoveredGroup
     const originalBuildGroup = PcbScene3dCopperFactory.buildGroup
@@ -393,13 +386,7 @@ test('PcbScene3dCopperDetailGroupBuilder omits large silkscreen artwork from cov
             (x, y) => ({ x, y })
         )
 
-        assert.equal(captured.options.occlusionCutouts.top.length, 1)
-        assert.deepEqual(captured.options.occlusionCutouts.top[0], [
-            { x: 0, y: 0 },
-            { x: 20, y: 0 },
-            { x: 20, y: 20 },
-            { x: 0, y: 20 }
-        ])
+        assert.deepEqual(captured.options.occlusionCutouts.top, [])
     } finally {
         PcbScene3dCopperFactory.buildGroup = originalBuildGroup
         PcbScene3dCopperFactory.buildMaskCoveredGroup =

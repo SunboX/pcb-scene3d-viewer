@@ -1,427 +1,323 @@
+import { PcbScene3dMaskEdge } from './PcbScene3dMaskEdge.mjs'
 import { PcbScene3dBoardMaterialPalette } from './PcbScene3dBoardMaterialPalette.mjs'
-import { PcbScene3dBoardCutoutPathFactory } from './PcbScene3dBoardCutoutPathFactory.mjs'
-import { PcbScene3dBoardPieces } from './PcbScene3dBoardPieces.mjs'
-import { PcbScene3dDrillPathFactory } from './PcbScene3dDrillPathFactory.mjs'
+import { PcbScene3dBoardMaskOpenings } from './PcbScene3dBoardMaskOpenings.mjs'
+import { PcbScene3dBoardShapeFactory } from './PcbScene3dBoardShapeFactory.mjs'
+import { PcbScene3dLaminateCoverage } from './PcbScene3dLaminateCoverage.mjs'
 import { PcbScene3dMaterialFinish } from './PcbScene3dMaterialFinish.mjs'
-import { PcbScene3dOutlineBuilder } from './PcbScene3dOutlineBuilder.mjs'
 import { PcbScene3dShapeGeometryFactory } from './PcbScene3dShapeGeometryFactory.mjs'
-import { PcbScene3dShapePathFactory } from './PcbScene3dShapePathFactory.mjs'
+import { PcbScene3dSurfaceStack } from './PcbScene3dSurfaceStack.mjs'
 
-/**
- * Builds separate solder-mask face sheets for board-assembly rendering.
- */
+/** Renders the solder mask as a thin film above the drilled laminate. */
 export class PcbScene3dBoardSolderMaskFactory {
-    static #CURVE_SEGMENTS = 8
-    static #OUTER_SAMPLE_POINTS = 160
-    static #DRILL_SAMPLE_POINTS = 72
-    static #EDGE_CLEARANCE_MIL = 0
-    static #FACE_Z_OFFSET_MIL = 0
+    /**
+     * Reuses the existing caps of a generated body when their footprint matches
+     * the film. Only sides with exposed substrate need a separate cap.
+     * @param {any} THREE Three.js namespace.
+     * @param {any} mesh Board extrusion with mask, core and plated wall materials.
+     * @param {object} scene Scene with one board contour.
+     * @param {Function} normalize Board coordinate transform.
+     */
+    static applyToBoard(THREE, mesh, scene, normalize) {
+        if (!mesh.geometry?.attributes?.position?.count) return
+        const separate = new Set()
+        let openings
+        if (scene.boardAssemblyModel) {
+            // Assembly films are separate even on faces without clearances.
+            openings = {
+                top: PcbScene3dBoardMaskOpenings.resolve(
+                    scene.detail,
+                    'top',
+                    normalize
+                ),
+                bottom: PcbScene3dBoardMaskOpenings.resolve(
+                    scene.detail,
+                    'bottom',
+                    normalize
+                )
+            }
+            if (!openings.top.length && !openings.bottom.length) return
+            separate.add('top')
+            separate.add('bottom')
+        } else {
+            const shapes = [mesh.geometry.parameters.shapes].flat()
+            openings = this.#addFilm(
+                THREE,
+                mesh,
+                shapes,
+                scene,
+                normalize,
+                '',
+                separate
+            )
+        }
+        const core = separate.size ? this.#addExposedCore(mesh) : 0
+        this.#liftCaps(mesh.geometry, separate, core)
+        PcbScene3dLaminateCoverage.apply(THREE, mesh.geometry, openings)
+    }
 
     /**
-     * Builds top and bottom solder-mask face meshes for generated board bodies.
-     * @param {any} THREE
-     * @param {{ board?: any, detail?: any, boardAssemblyModel?: any }} sceneDescription
-     * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
-     * @returns {any}
+     * A narrow recess receives less light than the open board edge. Attenuate
+     * only its matte floor, preserving the edge hue in linear color space.
+     * @param {any} mesh Generated substrate.
+     * @returns {number} Material index for the exposed laminate.
      */
-    static buildGroup(
-        THREE,
-        sceneDescription,
-        normalizeBoardPoint = (x, y) => ({ x, y })
-    ) {
+    static #addExposedCore(mesh) {
+        const material = mesh.material[1].clone()
+        material.color.multiplyScalar(0.3)
+        material.roughness = 0.82
+        return mesh.material.push(material) - 1
+    }
+
+    /**
+     * Board assemblies keep independent front and back materials.
+     * @param {any} THREE Three.js namespace.
+     * @param {object} scene Scene description.
+     * @param {(x:number, y:number) => {x:number, y:number}} [normalize] Scene transform.
+     * @returns {any} Assembly mask group.
+     */
+    static buildGroup(THREE, scene, normalize = (x, y) => ({ x, y })) {
         const group = new THREE.Group()
         group.name = 'board-solder-mask'
-        const board = sceneDescription?.board || {}
-        const hasBoardAssemblyModel = Boolean(
-            sceneDescription?.boardAssemblyModel
-        )
-        const visible = PcbScene3dBoardMaterialPalette.isGeneratedBodyVisible({
-            hasBoardAssemblyModel
-        })
-
-        if (!hasBoardAssemblyModel || !visible) {
+        const hasBoardAssemblyModel = Boolean(scene?.boardAssemblyModel)
+        if (
+            !hasBoardAssemblyModel ||
+            !PcbScene3dBoardMaterialPalette.isGeneratedBodyVisible({
+                hasBoardAssemblyModel
+            })
+        ) {
             return group
         }
-
-        const contours = PcbScene3dBoardSolderMaskFactory.#boardContours(board)
+        const board = scene?.board || {}
+        const contours = board.contours?.filter(Boolean) || []
+        if (!contours.length) contours.push(board)
         contours.forEach((contour, index) => {
-            const geometry =
-                PcbScene3dBoardSolderMaskFactory.#buildMaskGeometry(
-                    THREE,
-                    contour,
-                    sceneDescription?.detail || {},
-                    normalizeBoardPoint
-                )
-            const topMaterial = PcbScene3dBoardSolderMaskFactory.#buildMaterial(
+            const piece = { ...board, ...contour, contours: [] }
+            const shapes = PcbScene3dBoardShapeFactory.buildShapes(
                 THREE,
-                contour,
-                THREE.FrontSide,
-                sceneDescription?.sourceFormat
+                piece,
+                scene.detail,
+                normalize
             )
-            const bottomMaterial =
-                PcbScene3dBoardSolderMaskFactory.#buildMaterial(
-                    THREE,
-                    contour,
-                    THREE.BackSide,
-                    sceneDescription?.sourceFormat
-                )
-            const z = Number(contour?.thicknessMil || 0) / 2
             const suffix = contours.length === 1 ? '' : '-' + (index + 1)
-
-            group.add(
-                PcbScene3dBoardSolderMaskFactory.#buildSurfaceMesh(
-                    THREE,
-                    geometry,
-                    topMaterial,
-                    z + PcbScene3dBoardSolderMaskFactory.#FACE_Z_OFFSET_MIL,
-                    'board-solder-mask-top' + suffix
-                )
-            )
-            group.add(
-                PcbScene3dBoardSolderMaskFactory.#buildSurfaceMesh(
-                    THREE,
-                    geometry,
-                    bottomMaterial,
-                    -z - PcbScene3dBoardSolderMaskFactory.#FACE_Z_OFFSET_MIL,
-                    'board-solder-mask-bottom' + suffix
-                )
+            this.#addFilm(
+                THREE,
+                group,
+                shapes,
+                { ...scene, board: piece },
+                normalize,
+                suffix
             )
         })
-
         return group
     }
 
     /**
-     * Resolves independently renderable solder-mask contours.
-     * @param {object} board Aggregate board metadata.
-     * @returns {object[]}
+     * Builds each side from the same drilled contour as the board. The two
+     * films share their geometry unless the design opens one of the masks.
+     * @param {any} THREE Three.js namespace.
+     * @param {any} target Board mesh or assembly mask group.
+     * @param {any[]} shapes Substrate shapes.
+     * @param {object} scene Scene with one contour.
+     * @param {Function} normalize Scene transform.
+     * @param {string} suffix Contour name suffix.
+     * @param {Set<string>} [separate] Collect sides needing their own cap on generated boards.
+     * @returns {object} The same face openings in local board coordinates for the laminate edge.
      */
-    static #boardContours(board) {
-        const contours = Array.isArray(board?.contours)
-            ? board.contours.filter(Boolean)
-            : []
-        if (!contours.length) return [board]
-        return contours.map((contour) => ({
-            ...board,
-            ...contour,
-            contours: []
-        }))
-    }
-
-    /**
-     * Builds one flat solder-mask face mesh.
-     * @param {any} THREE
-     * @param {any} geometry Board face geometry.
-     * @param {any} material Surface material.
-     * @param {number} z Face z coordinate.
-     * @param {string} name Mesh name.
-     * @returns {any}
-     */
-    static #buildSurfaceMesh(THREE, geometry, material, z, name) {
-        const mesh = new THREE.Mesh(geometry, material)
-        mesh.name = name
-        mesh.position.z = z
-
-        return mesh
-    }
-
-    /**
-     * Builds the solder-mask face geometry of all pieces of the board.
-     * @param {any} THREE
-     * @param {{ widthMil?: number, heightMil?: number, segments?: Array<Record<string, number | string>> }} board
-     * @param {{ pads?: any[], vias?: any[] }} detail
-     * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
-     * @returns {any}
-     */
-    static #buildMaskGeometry(THREE, board, detail, normalizeBoardPoint) {
-        const outerShape =
-            PcbScene3dBoardSolderMaskFactory.#buildInsetOuterShape(THREE, board)
-        const contourPoints =
-            PcbScene3dBoardSolderMaskFactory.#resolveShapePoints(outerShape)
-        const cutouts = [
-            ...PcbScene3dBoardCutoutPathFactory.resolve(
-                THREE,
-                board,
-                normalizeBoardPoint
-            ),
-            ...PcbScene3dBoardSolderMaskFactory.#resolveDrillCutouts(
-                THREE,
-                detail,
-                normalizeBoardPoint
+    static #addFilm(THREE, target, shapes, scene, normalize, suffix, separate) {
+        const half = Number(scene.board?.thicknessMil || 0) / 2
+        const bySide = {}
+        let rimMaterial
+        let sharedRim
+        let sharedCap
+        for (const side of ['top', 'bottom']) {
+            const sign = side === 'top' ? 1 : -1
+            const name = 'board-solder-mask-' + side + suffix
+            const openings = PcbScene3dBoardMaskOpenings.resolve(
+                scene.detail,
+                side,
+                normalize
             )
-        ]
-        const shapes = PcbScene3dBoardPieces.resolve(
-            contourPoints,
-            cutouts
-        ).map(({ outline, holes }) => {
-            const shape =
-                outline === contourPoints
-                    ? outerShape
-                    : PcbScene3dBoardSolderMaskFactory.#buildShapeFromPoints(
-                          THREE,
-                          outline
-                      )
-            for (const { path, points } of holes) {
-                shape.holes.push(
-                    path || PcbScene3dShapePathFactory.buildPath(THREE, points)
-                )
-            }
-            return shape
-        })
-
-        return PcbScene3dShapeGeometryFactory.flat(
-            THREE,
-            shapes,
-            PcbScene3dBoardSolderMaskFactory.#CURVE_SEGMENTS
-        )
-    }
-
-    /**
-     * Builds the solder-mask outer boundary with only perimeter clearance.
-     * @param {any} THREE
-     * @param {{ widthMil?: number, heightMil?: number, segments?: Array<Record<string, number | string>> }} board
-     * @returns {any}
-     */
-    static #buildInsetOuterShape(THREE, board) {
-        const baseShape = PcbScene3dBoardSolderMaskFactory.#buildBaseOuterShape(
-            THREE,
-            board
-        )
-        const scale = PcbScene3dBoardSolderMaskFactory.#resolveOuterScale(board)
-
-        if (scale.x === 1 && scale.y === 1) {
-            return baseShape
-        }
-
-        const points = PcbScene3dBoardSolderMaskFactory.#resolveShapePoints(
-            baseShape
-        ).map((point) => ({
-            x: point.x * scale.x,
-            y: point.y * scale.y
-        }))
-
-        return PcbScene3dBoardSolderMaskFactory.#buildShapeFromPoints(
-            THREE,
-            points
-        )
-    }
-
-    /**
-     * Builds the original board outline without drill apertures.
-     * @param {any} THREE
-     * @param {{ widthMil?: number, heightMil?: number, segments?: Array<Record<string, number | string>> }} board
-     * @returns {any}
-     */
-    static #buildBaseOuterShape(THREE, board) {
-        const shape = new THREE.Shape()
-        const commands = PcbScene3dOutlineBuilder.buildCommands(board)
-
-        if (!commands.length) {
-            return PcbScene3dBoardSolderMaskFactory.#buildRectangleShape(
+            bySide[side] = openings
+            const surface = PcbScene3dBoardShapeFactory.maskShapes(
                 THREE,
-                board
+                shapes,
+                openings
             )
-        }
-
-        for (const command of commands) {
-            if (command.type === 'move') {
-                shape.moveTo(Number(command.x || 0), Number(command.y || 0))
-                continue
-            }
-
-            if (command.type === 'arc') {
-                shape.absarc(
-                    Number(command.cx || 0),
-                    Number(command.cy || 0),
-                    Number(command.radius || 0),
-                    Number(command.startAngleRad || 0),
-                    Number(command.endAngleRad || 0),
-                    Boolean(command.clockwise)
-                )
-                continue
-            }
-
-            shape.lineTo(Number(command.x || 0), Number(command.y || 0))
-        }
-
-        shape.closePath()
-        return shape
-    }
-
-    /**
-     * Builds a rectangular fallback shape.
-     * @param {any} THREE
-     * @param {{ widthMil?: number, heightMil?: number }} board
-     * @returns {any}
-     */
-    static #buildRectangleShape(THREE, board) {
-        const halfWidth = Number(board?.widthMil || 0) / 2
-        const halfHeight = Number(board?.heightMil || 0) / 2
-        const shape = new THREE.Shape()
-
-        shape.moveTo(-halfWidth, -halfHeight)
-        shape.lineTo(halfWidth, -halfHeight)
-        shape.lineTo(halfWidth, halfHeight)
-        shape.lineTo(-halfWidth, halfHeight)
-        shape.lineTo(-halfWidth, -halfHeight)
-        shape.closePath()
-        return shape
-    }
-
-    /**
-     * Resolves sampled points from one shape outline.
-     * @param {{ getPoints?: (segments: number) => { x: number, y: number }[] }} shape
-     * @returns {{ x: number, y: number }[]}
-     */
-    static #resolveShapePoints(shape) {
-        return (
-            shape?.getPoints?.(
-                PcbScene3dBoardSolderMaskFactory.#OUTER_SAMPLE_POINTS
-            ) || []
-        ).map((point) => ({
-            x: Number(point.x || 0),
-            y: Number(point.y || 0)
-        }))
-    }
-
-    /**
-     * Builds one closed shape from sampled outline points.
-     * @param {any} THREE
-     * @param {{ x: number, y: number }[]} points
-     * @returns {any}
-     */
-    static #buildShapeFromPoints(THREE, points) {
-        const shape = new THREE.Shape()
-
-        if (!points.length) {
-            return shape
-        }
-
-        shape.moveTo(points[0].x, points[0].y)
-        for (let index = 1; index < points.length; index += 1) {
-            shape.lineTo(points[index].x, points[index].y)
-        }
-
-        shape.closePath()
-        return shape
-    }
-
-    /**
-     * Resolves normalized drill cutout polygons.
-     * @param {any} THREE
-     * @param {{ pads?: any[], vias?: any[] }} detail
-     * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
-     * @returns {{ path: any, points: { x: number, y: number }[] }[]}
-     */
-    static #resolveDrillCutouts(THREE, detail, normalizeBoardPoint) {
-        return PcbScene3dDrillPathFactory.resolveBoardDrillSpecs(detail)
-            .map((drillSpec) => {
-                const point = normalizeBoardPoint(drillSpec.x, drillSpec.y)
-                const path = PcbScene3dDrillPathFactory.buildDrillPath(THREE, {
-                    ...drillSpec,
-                    x: point.x,
-                    y: point.y
-                })
-
-                return {
-                    path,
-                    points: PcbScene3dBoardSolderMaskFactory.#resolveDrillCutoutPoints(
-                        {
-                            ...drillSpec,
-                            x: point.x,
-                            y: point.y
-                        },
-                        path
+            const material = separate
+                ? target.material[0]
+                : this.#buildMaterial(
+                      THREE,
+                      scene.board,
+                      sign === 1 ? THREE.FrontSide : THREE.BackSide,
+                      scene.sourceFormat
+                  )
+            rimMaterial ??= material
+            let parent = target
+            if (!separate || openings.length) {
+                separate?.add(side)
+                if (!surface.length) continue
+                const geometry =
+                    (!openings.length && sharedCap) ||
+                    PcbScene3dShapeGeometryFactory.flat(
+                        THREE,
+                        surface,
+                        PcbScene3dBoardShapeFactory.curveSegments
                     )
-                }
-            })
-            .filter((cutout) => cutout.path && cutout.points.length >= 3)
-    }
+                if (!openings.length) sharedCap = geometry
+                parent = new THREE.Mesh(geometry, material)
+                parent.name = name
+                parent.position.z = sign * (half + PcbScene3dSurfaceStack.mask)
+                target.add(parent)
+            }
 
-    /**
-     * Resolves sampled points for drill cutout classification and clipping.
-     * @param {{ x: number, y: number, diameter?: number, slotLength?: number | null }} drillSpec
-     * @param {{ getPoints?: (segments: number) => { x: number, y: number }[] } | null} path
-     * @returns {{ x: number, y: number }[]}
-     */
-    static #resolveDrillCutoutPoints(drillSpec, path) {
-        const diameter = Number(drillSpec?.diameter || 0)
-        const slotLength = Number(drillSpec?.slotLength || 0)
-
-        if (diameter > 0 && slotLength <= diameter + 0.001) {
-            return PcbScene3dBoardSolderMaskFactory.#buildCircularCutoutPoints(
-                Number(drillSpec?.x || 0),
-                Number(drillSpec?.y || 0),
-                diameter / 2
+            const rim =
+                (!openings.length && sharedRim) ||
+                this.#rimGeometry(THREE, surface)
+            if (!openings.length) sharedRim = rim
+            const edge = new THREE.Mesh(rim, rimMaterial)
+            edge.name = name + '-rim'
+            // Wall normals face outwards on both sides. Only the cap needs
+            // a BackSide material when reflecting a lower assembly rim.
+            edge.scale.z = sign
+            edge.position.z =
+                sign * half - (parent === target ? 0 : parent.position.z)
+            parent.add(edge)
+            const taper = PcbScene3dMaskEdge.build(
+                THREE,
+                shapes,
+                openings,
+                material,
+                sign
             )
+            if (taper) {
+                taper.position.z = edge.position.z
+                parent.add(taper)
+            }
         }
-
-        return PcbScene3dBoardSolderMaskFactory.#resolvePathPoints(path)
+        return bySide
     }
 
     /**
-     * Builds uniformly sampled points for a circular drill cutout.
-     * @param {number} centerX Drill center X.
-     * @param {number} centerY Drill center Y.
-     * @param {number} radius Drill radius.
-     * @returns {{ x: number, y: number }[]}
+     * Both extrusion implementations store each cap pair as equal blocks of
+     * bottom then top triangles in group zero. Bare faces use the core finish.
+     * The separate wall groups keep their original height and plating.
+     * @param {any} geometry Fresh non-indexed board extrusion.
+     * @param {Set<string>} separate Faces with their own mask sheet.
+     * @param {number} core Material for the exposed laminate.
      */
-    static #buildCircularCutoutPoints(centerX, centerY, radius) {
-        return Array.from(
-            {
-                length: PcbScene3dBoardSolderMaskFactory.#DRILL_SAMPLE_POINTS
-            },
-            (_, index) => {
-                const angle =
-                    (Math.PI * 2 * index) /
-                    PcbScene3dBoardSolderMaskFactory.#DRILL_SAMPLE_POINTS
-                return {
-                    x: centerX + Math.cos(angle) * radius,
-                    y: centerY + Math.sin(angle) * radius
+    static #liftCaps(geometry, separate, core) {
+        const positions = geometry.attributes.position.array
+        const groups = geometry.groups
+        geometry.clearGroups()
+        for (const group of groups) {
+            if (group.materialIndex !== 0) {
+                geometry.addGroup(group.start, group.count, group.materialIndex)
+                continue
+            }
+            if (separate.size !== 1) {
+                geometry.addGroup(group.start, group.count, core)
+                if (separate.size === 2) continue
+            }
+            const count = group.count / 2
+            for (const side of ['bottom', 'top']) {
+                const sign = side === 'top' ? 1 : -1
+                const start = group.start + (sign > 0 ? count : 0)
+                const bare = separate.has(side)
+                if (separate.size === 1)
+                    geometry.addGroup(start, count, bare ? core : 0)
+                if (!bare) {
+                    const rise = sign * PcbScene3dSurfaceStack.mask
+                    for (
+                        let i = 3 * start + 2;
+                        i < (start + count) * 3;
+                        i += 3
+                    ) {
+                        positions[i] += rise
+                    }
                 }
             }
+        }
+        geometry.attributes.position.needsUpdate = true
+    }
+
+    /**
+     * Closes the outer edge, aperture edges and drill mouths without
+     * triangulating the board a second time. Winding is opposite for holes.
+     * @param {any} THREE Three.js namespace.
+     * @param {any[]} shapes Mask outlines and holes.
+     * @returns {any} One reusable strip of side walls.
+     */
+    static #rimGeometry(THREE, shapes) {
+        const rings = []
+        let edges = 0
+        for (const shape of shapes) {
+            for (const path of [shape, ...shape.holes]) {
+                const ring = path.getPoints(
+                    PcbScene3dBoardShapeFactory.curveSegments
+                )
+                if (ring.length < 3) continue
+                if (ring[0].equals(ring.at(-1))) ring.pop()
+                if (THREE.ShapeUtils.isClockWise(ring) === (path === shape))
+                    ring.reverse()
+                rings.push(ring)
+                edges += ring.length
+            }
+        }
+        const positions = new Float32Array(edges * 12)
+        const normals = new Float32Array(edges * 12)
+        const indices = new Uint32Array(edges * 6)
+        const h = PcbScene3dSurfaceStack.mask
+        let index = 0
+        for (const ring of rings) {
+            let a = ring.at(-1)
+            for (const b of ring) {
+                const dx = b.x - a.x
+                const dy = b.y - a.y
+                const length = Math.hypot(dx, dy)
+                if (length > 1e-8) {
+                    const first = index * 4
+                    positions.set(
+                        [a.x, a.y, 0, b.x, b.y, 0, b.x, b.y, h, a.x, a.y, h],
+                        index * 12
+                    )
+                    for (let vertex = first; vertex < first + 4; vertex++) {
+                        normals[3 * vertex] = dy / length
+                        normals[3 * vertex + 1] = -dx / length
+                    }
+                    indices.set(
+                        [
+                            first,
+                            first + 1,
+                            first + 2,
+                            first,
+                            first + 2,
+                            first + 3
+                        ],
+                        index * 6
+                    )
+                    index++
+                }
+                a = b
+            }
+        }
+        const geometry = new THREE.BufferGeometry()
+        geometry.setAttribute(
+            'position',
+            new THREE.BufferAttribute(positions.subarray(0, index * 12), 3)
         )
-    }
-
-    /**
-     * Resolves sampled points from one path.
-     * @param {{ getPoints?: (segments: number) => { x: number, y: number }[] } | null} path
-     * @returns {{ x: number, y: number }[]}
-     */
-    static #resolvePathPoints(path) {
-        return (
-            path?.getPoints?.(
-                PcbScene3dBoardSolderMaskFactory.#DRILL_SAMPLE_POINTS
-            ) || []
-        ).map((point) => ({
-            x: Number(point.x || 0),
-            y: Number(point.y || 0)
-        }))
-    }
-
-    /**
-     * Resolves the mask outer-boundary scale for edge clearance.
-     * @param {{ widthMil?: number, heightMil?: number }} board Board dimensions.
-     * @returns {{ x: number, y: number }}
-     */
-    static #resolveOuterScale(board) {
-        const width = Number(board?.widthMil || 0)
-        const height = Number(board?.heightMil || 0)
-
-        if (width <= 0 || height <= 0) {
-            return { x: 1, y: 1 }
-        }
-
-        const clearance = PcbScene3dBoardSolderMaskFactory.#EDGE_CLEARANCE_MIL
-        return {
-            x: Math.max((width - 2 * clearance) / width, 0.9),
-            y: Math.max((height - 2 * clearance) / height, 0.9)
-        }
+        geometry.setAttribute(
+            'normal',
+            new THREE.BufferAttribute(normals.subarray(0, index * 12), 3)
+        )
+        geometry.setIndex(
+            new THREE.BufferAttribute(indices.subarray(0, index * 6), 1)
+        )
+        return geometry
     }
 
     /**
      * Builds the solder-mask material.
-     * @param {any} THREE
+     * @param {any} THREE Three.js namespace.
      * @param {{ surfaceColor?: number }} board Board metadata.
      * @param {number} side Rendered material side.
      * @param {string | undefined} sourceFormat Scene source format.

@@ -1,19 +1,24 @@
+import { PcbScene3dSurfaceStack as Stack } from '../src/PcbScene3dSurfaceStack.mjs'
+import { PcbScene3dPadFactory } from '../src/PcbScene3dPadFactory.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
 import { PcbScene3dViaFactory } from '../src/PcbScene3dViaFactory.mjs'
 
-test('PcbScene3dViaFactory extrudes annular vias around drilled holes', () => {
+test('equal drilled vias share the same open annular geometry', () => {
     const group = PcbScene3dViaFactory.buildGroup(
         THREE,
-        [{ x: 20, y: 30, diameter: 24, holeDiameter: 10 }],
+        [
+            { x: 20, y: 30, diameter: 24, holeDiameter: 10 },
+            { x: 64, y: 45, diameter: 24, holeDiameter: 10 }
+        ],
         63,
         (x, y) => ({ x, y })
     )
 
-    assert.equal(group.children.length, 1)
-    assert.equal(group.children[0].geometry.type, 'ExtrudeGeometry')
-    assert.equal(group.children[0].geometry.parameters.shapes.holes.length, 1)
+    assert.equal(group.children.length, 2)
+    assert.equal(group.children[0].geometry, group.children[1].geometry)
+    assertOpenBarrel(group.children[1], 5, 12)
     assert.equal(group.children[0].position.x, 20)
     assert.equal(group.children[0].position.y, 30)
 })
@@ -26,15 +31,7 @@ test('PcbScene3dViaFactory keeps drilled via barrels without filling the apertur
         (x, y) => ({ x, y })
     )
 
-    assert.equal(
-        countCircularDrillFaceCapTriangles(group.children[0].geometry, 5),
-        0,
-        'Expected via hole center to stay uncapped'
-    )
-    assert.ok(
-        countCircularDrillWallTriangles(group.children[0].geometry, 5),
-        'Expected the drilled via to keep a visible copper barrel'
-    )
+    assertOpenBarrel(group.children[0], 5, 12)
     assert.equal(
         group.children[0].material.side,
         THREE.DoubleSide,
@@ -63,17 +60,7 @@ test('PcbScene3dViaFactory renders through-hole pad barrels as annular liners', 
     )
 
     assert.equal(group.children.length, 1)
-    assert.equal(group.children[0].geometry.type, 'ExtrudeGeometry')
-    assert.equal(group.children[0].geometry.parameters.shapes.holes.length, 1)
-    assert.equal(
-        countCircularDrillFaceCapTriangles(group.children[0].geometry, 16),
-        0,
-        'Expected through-hole pad center to stay round and open'
-    )
-    assert.ok(
-        countCircularDrillWallTriangles(group.children[0].geometry, 16),
-        'Expected through-hole pad to keep a visible copper liner wall'
-    )
+    assertOpenBarrel(group.children[0], 16, 20)
 })
 
 test('PcbScene3dViaFactory uses supplied material for masked via annuli', () => {
@@ -110,7 +97,7 @@ test('PcbScene3dViaFactory masks via faces while preserving copper drill walls',
         { material: copperMaterial, surfaceMaterial }
     )
     const barrelMesh = group.children.find(
-        (mesh) => mesh.geometry.type === 'ExtrudeGeometry'
+        (mesh) => mesh.material === copperMaterial
     )
     const surfaceMeshes = group.children.filter(
         (mesh) => mesh.geometry.type === 'ShapeGeometry'
@@ -155,6 +142,71 @@ test('PcbScene3dViaFactory hides copper barrels tented on both board sides', () 
 
     assert.equal(copperMeshes.length, 0)
     assert.equal(surfaceMeshes.length, 2)
+})
+
+test('via lips curve down to both walls, preserving the bore and the perimeter on both faces', () => {
+    const surfaceMaterial = new THREE.MeshStandardMaterial()
+    const group = PcbScene3dViaFactory.buildGroup(
+        THREE,
+        [
+            {
+                x: 20,
+                y: 30,
+                diameter: 24,
+                holeDiameter: 10,
+                isTentingTop: true,
+                isTentingBottom: true
+            }
+        ],
+        62,
+        (x, y) => ({ x, y }),
+        { surfaceMaterial }
+    )
+    group.updateMatrixWorld(true)
+    const faces = new Set()
+    for (const mesh of group.children.filter(
+        (child) => child.material === surfaceMaterial
+    )) {
+        const { position, normal } = mesh.geometry.attributes
+        const transform = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld)
+        const face = Math.sign(mesh.position.z)
+        faces.add(face)
+        let min = Infinity,
+            max = 0,
+            crest = 0
+        let outerWall = false,
+            innerWall = false
+        for (let i = 0; i < position.count; i++) {
+            const radial = new THREE.Vector3()
+                .fromBufferAttribute(position, i)
+                .applyMatrix4(mesh.matrixWorld)
+                .sub(mesh.position)
+            const height = face * radial.z
+            radial.z = 0
+            const radius = radial.length()
+            min = Math.min(min, radius)
+            max = Math.max(max, radius)
+            crest = Math.max(crest, height)
+            const direction = new THREE.Vector3()
+                .fromBufferAttribute(normal, i)
+                .applyMatrix3(transform)
+            assert.ok(Math.abs(direction.length() - 1) < 1e-5)
+            assert.ok(direction.z * face >= -1e-5)
+            const tilt = radial.normalize().dot(direction)
+            if (height < -1) {
+                if (radius < 8.5) innerWall ||= tilt < -0.99
+                else outerWall ||= tilt > 0.99
+            }
+            assert.ok(
+                Math.abs(radial.x * direction.y - radial.y * direction.x) < 1e-5
+            )
+        }
+        assert.ok(Math.abs(min - 5) < 1e-5)
+        assert.ok(Math.abs(max - 12) < 1e-5)
+        assert.ok(Math.abs(crest - Stack.viaLip) < 1e-5)
+        assert.ok(innerWall && outerWall)
+    }
+    assert.deepEqual(faces, new Set([-1, 1]))
 })
 
 test('PcbScene3dViaFactory respects blind, buried, and through via spans', () => {
@@ -209,12 +261,20 @@ test('PcbScene3dViaFactory respects blind, buried, and through via spans', () =>
     assert.ok(bottomBlind)
     assert.equal(buried, undefined)
     assert.ok(through)
-    assert.ok(topBounds.min >= boardThickness / 2 - 1.1)
-    assert.ok(topBounds.max <= boardThickness / 2 + 1.1)
-    assert.ok(bottomBounds.min >= -boardThickness / 2 - 1.1)
-    assert.ok(bottomBounds.max <= -boardThickness / 2 + 1.1)
-    assert.ok(throughBounds.min < -boardThickness / 2)
-    assert.ok(throughBounds.max > boardThickness / 2)
+    const copperZ = PcbScene3dPadFactory.surfaceZ(
+        { thicknessMil: boardThickness },
+        0
+    )
+    assert.ok(topBounds.min > boardThickness / 2 - 1.2)
+    assert.ok(bottomBounds.max < -boardThickness / 2 + 1.2)
+    for (const z of [
+        topBounds.max,
+        -bottomBounds.min,
+        -throughBounds.min,
+        throughBounds.max
+    ]) {
+        assert.ok(Math.abs(z - copperZ) < 0.001)
+    }
 })
 
 /**
@@ -229,96 +289,27 @@ function worldZBounds(mesh) {
 }
 
 /**
- * Counts side-wall triangles that lie on a circular drill contour.
- * @param {any} geometry
- * @param {number} radius
- * @returns {number}
+ * Cast through the bore and across its cylindrical wall. This also covers
+ * indexed meshes without assuming any material groups or triangle order.
  */
-function countCircularDrillWallTriangles(geometry, radius) {
-    const position = geometry.getAttribute('position')
-    let count = 0
-
-    for (const group of geometry.groups) {
-        if (Number(group.materialIndex) === 0) {
-            continue
+function assertOpenBarrel(mesh, inner, outer) {
+    mesh.updateMatrixWorld(true)
+    const center = mesh.position.clone()
+    const axial = new THREE.Vector3(0, 0, -1)
+    const ray = new THREE.Raycaster()
+    for (let i = 0; i < 16; ++i) {
+        const angle = (i * Math.PI) / 8
+        const radial = new THREE.Vector3(Math.cos(angle), Math.sin(angle), 0)
+        ray.set(center, radial)
+        const [wall] = ray.intersectObject(mesh)
+        assert.ok(Math.abs(wall.distance - inner) < 0.04)
+        assert.ok(wall.face.normal.dot(radial) < -0.98)
+        const origin = center.clone().addScaledVector(axial, -100)
+        for (const r of [0, inner / 2, inner - 0.1]) {
+            ray.set(origin.clone().addScaledVector(radial, r), axial)
+            assert.equal(ray.intersectObject(mesh).length, 0)
         }
-
-        const end = Number(group.start || 0) + Number(group.count || 0)
-        for (let index = Number(group.start || 0); index < end; index += 3) {
-            if (triangleMatchesCircularContour(position, index, radius)) {
-                count += 1
-            }
-        }
+        ray.set(origin.addScaledVector(radial, (inner + outer) / 2), axial)
+        assert.ok(ray.intersectObject(mesh).length >= 2)
     }
-
-    return count
-}
-
-/**
- * Counts face triangles whose centroid sits inside a circular drill.
- * @param {any} geometry
- * @param {number} radius
- * @returns {number}
- */
-function countCircularDrillFaceCapTriangles(geometry, radius) {
-    const position = geometry.getAttribute('position')
-    let count = 0
-
-    for (const group of geometry.groups) {
-        if (Number(group.materialIndex) !== 0) {
-            continue
-        }
-
-        const end = Number(group.start || 0) + Number(group.count || 0)
-        for (let index = Number(group.start || 0); index < end; index += 3) {
-            if (triangleCentroidRadius(position, index) < radius - 0.01) {
-                count += 1
-            }
-        }
-    }
-
-    return count
-}
-
-/**
- * Resolves the XY radius of one triangle centroid.
- * @param {any} position
- * @param {number} vertexIndex
- * @returns {number}
- */
-function triangleCentroidRadius(position, vertexIndex) {
-    let x = 0
-    let y = 0
-
-    for (let offset = 0; offset < 3; offset += 1) {
-        const index = vertexIndex + offset
-        x += position.getX(index)
-        y += position.getY(index)
-    }
-
-    return Math.hypot(x / 3, y / 3)
-}
-
-/**
- * Checks whether one triangle is part of a circular drill wall.
- * @param {any} position
- * @param {number} vertexIndex
- * @param {number} radius
- * @returns {boolean}
- */
-function triangleMatchesCircularContour(position, vertexIndex, radius) {
-    let matchedVertices = 0
-
-    for (let offset = 0; offset < 3; offset += 1) {
-        const index = vertexIndex + offset
-        const vertexRadius = Math.hypot(
-            position.getX(index),
-            position.getY(index)
-        )
-        if (Math.abs(vertexRadius - radius) < 0.01) {
-            matchedVertices += 1
-        }
-    }
-
-    return matchedVertices >= 2
 }

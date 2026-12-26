@@ -280,7 +280,7 @@ test('buildGroup preserves pad-specific geometry kinds and local offsets', () =>
     )
 })
 
-test('buildGroup offsets pad material above the solder mask surface', () => {
+test('pad depth priority stays constant on steep side walls', () => {
     const THREE = createFakeThree()
     const group = PcbScene3dPadFactory.buildGroup(
         THREE,
@@ -300,7 +300,7 @@ test('buildGroup offsets pad material above the solder mask surface', () => {
     const mesh = group.children[0].children[0]
 
     assert.equal(mesh.material.options.polygonOffset, true)
-    assert.equal(mesh.material.options.polygonOffsetFactor, -2)
+    assert.equal(mesh.material.options.polygonOffsetFactor, 0)
     assert.equal(mesh.material.options.polygonOffsetUnits, -2)
 })
 

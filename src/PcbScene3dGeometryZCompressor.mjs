@@ -1,5 +1,4 @@
-const MASK_COVERED_CENTER_OFFSET_MIL = 0.075
-const MASK_COVERED_THICKNESS_MIL = 0.45
+import { PcbScene3dSurfaceStack } from './PcbScene3dSurfaceStack.mjs'
 // Position buffers hold 32-bit numbers, so a flat mesh on the center lies
 // slightly above or below it, depending on the thickness of the board.
 const CENTER_TOLERANCE_MIL = 0.001
@@ -9,22 +8,18 @@ const CENTER_TOLERANCE_MIL = 0.001
  */
 export class PcbScene3dGeometryZCompressor {
     /**
-     * Rewrites mask-covered copper relief below exposed copper height.
-     * @param {any | null} mesh Mesh with a position attribute.
-     * @param {number} sourceCenterZ Original geometry center Z.
-     * @param {{ centerOffsetMil?: number, thicknessMil?: number }} [options] Compression options.
-     * @returns {void}
+     * Seat the visible walls in the mask over the substrate. Use the same
+     * outward top for flat meshes and the upper face of extruded ones.
      */
-    static compressMaskCoveredCopperMesh(mesh, sourceCenterZ, options = {}) {
-        PcbScene3dGeometryZCompressor.compressMesh(
+    static compressMaskCoveredCopperMesh(mesh, sourceCenterZ) {
+        const base = sourceCenterZ - PcbScene3dSurfaceStack.copperCenter
+        const height = PcbScene3dSurfaceStack.covered
+        const thickness = height - PcbScene3dSurfaceStack.mask
+        this.compressMesh(
             mesh,
             sourceCenterZ,
-            sourceCenterZ +
-                MASK_COVERED_CENTER_OFFSET_MIL +
-                Number(options?.centerOffsetMil || 0),
-            Number.isFinite(Number(options?.thicknessMil))
-                ? Math.max(Number(options.thicknessMil), 0)
-                : MASK_COVERED_THICKNESS_MIL
+            base + height - thickness / 2,
+            thickness
         )
     }
 

@@ -464,7 +464,7 @@ test('silkscreen is kept off the copper of an outline only', () => {
     assert.equal(covers(cutouts, 2, 2), false)
 })
 
-test('copper under the solder mask ends only below the copper of an outline', () => {
+test('the raised mask meets the full edge of a concave land and stays in the notch', () => {
     const scene = buildScene([
         outlinePad(ANGLE),
         {
@@ -485,7 +485,7 @@ test('copper under the solder mask ends only below the copper of an outline', ()
     group.updateMatrixWorld(true)
     const copper = []
     group.traverse((mesh) => {
-        if (!mesh.isMesh) return
+        if (mesh.name !== 'mask-covered-copper-tracks') return
         const geometry = mesh.geometry.index
             ? mesh.geometry.toNonIndexed()
             : mesh.geometry
@@ -502,15 +502,21 @@ test('copper under the solder mask ends only below the copper of an outline', ()
         }
     })
 
-    const ownCopper = viewTriangles(scene, 'top')
+    assert.equal(covers(copper, 3, -0.01), true)
+    assert.equal(covers(copper, 3, 0.01), false)
+    assert.equal(covers(copper, 3, 0.99), false)
+    assert.equal(covers(copper, 3, 1.01), true)
+    assert.equal(covers(copper, 3, 3), true)
+    assert.equal(covers(copper, 3, 5), true)
+})
+
+test('insetting a concave land preserves the area of its arms', () => {
+    const scene = buildScene([outlinePad(ANGLE)])
     const inner = PcbScene3dPadOutline.inset(
         PcbScene3dPadOutline.regions(scene.detail.pads[0]),
         1
     )
 
-    assert.equal(ownCopper.length > 0, true)
-    assert.equal(covers(copper, 3, 3), true)
-    assert.equal(covers(copper, 3, 5), true)
     // One mil on every edge of the angle, whose edges are 16 mm long. It has
     // four more outer corners than inner ones.
     assertNear(

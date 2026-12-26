@@ -1,3 +1,5 @@
+import { PcbAssemblyColor } from './PcbAssemblyColor.mjs'
+import { PcbScene3dMaterialFinish } from './PcbScene3dMaterialFinish.mjs'
 import { PcbAssemblyModelMeshLoader } from './PcbAssemblyModelMeshLoader.mjs'
 import { PcbAssemblyThreeMfReader } from './PcbAssemblyThreeMfReader.mjs'
 import { PcbScene3dBufferAttributeFactory } from './PcbScene3dBufferAttributeFactory.mjs'
@@ -644,8 +646,11 @@ export class PcbScene3dExternalModelGroupLoader {
     static #createStepMaterial(THREE, color) {
         const options = {
             color,
-            roughness: 0.56,
-            metalness: 0.14
+            ...PcbScene3dMaterialFinish.modelProperties(
+                color?.isColor
+                    ? PcbAssemblyColor.toDisplay(color.toArray())
+                    : undefined
+            )
         }
 
         if (THREE.DoubleSide !== undefined) {

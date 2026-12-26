@@ -1,4 +1,7 @@
+import { PcbScene3dSurfaceStack } from './PcbScene3dSurfaceStack.mjs'
+import { PcbScene3dMaterialFinish } from './PcbScene3dMaterialFinish.mjs'
 import { PcbScene3dAabbIndex } from './PcbScene3dAabbIndex.mjs'
+import { PcbScene3dCopperPrismBuilder } from './PcbScene3dCopperPrismBuilder.mjs'
 import { PcbScene3dCurveSegments } from './PcbScene3dCurveSegments.mjs'
 import { PcbScene3dWorkProgress } from './PcbScene3dWorkProgress.mjs'
 import { PcbScene3dDrillPathFactory } from './PcbScene3dDrillPathFactory.mjs'
@@ -15,11 +18,38 @@ import { PcbScene3dPadCopperSide } from './PcbScene3dPadCopperSide.mjs'
  * Builds copper pad meshes for the interactive 3D PCB scene.
  */
 export class PcbScene3dPadFactory {
-    static #PAD_THICKNESS_MIL = 2.2
+    static #PAD_THICKNESS_MIL = PcbScene3dCopperPrismBuilder.thicknessMil()
     static #DRILL_SAMPLE_POINTS = 72
     static #CUTOUT_MAX_EDGE_LENGTH = 1.5
     static #CUTOUT_FACE_MAX_EDGE_LENGTH = 8
     static #MAX_CURVE_SEGMENTS = 16
+    static #DISC_SEGMENTS = 28
+
+    /**
+     * Distance from the board midplane to the center of the outer copper.
+     * @param {{ thicknessMil?: number }} board Board dimensions.
+     * @returns {number} Distance in mils.
+     */
+    static copperCenterZ(board) {
+        return (
+            Number(board?.thicknessMil || 0) / 2 +
+            PcbScene3dSurfaceStack.copperCenter
+        )
+    }
+
+    /**
+     * Distance to the exposed face of a pad, including its stacking offset.
+     * @param {{ thicknessMil?: number }} board Board dimensions.
+     * @param {number} lift Additional separation from overlapping pads in mils.
+     * @returns {number} Positive distance in mils on either face.
+     */
+    static surfaceZ(board, lift) {
+        return (
+            PcbScene3dPadFactory.copperCenterZ(board) +
+            lift +
+            PcbScene3dPadFactory.#PAD_THICKNESS_MIL / 2
+        )
+    }
 
     /**
      * Builds the pad mesh group for one scene.
@@ -27,20 +57,12 @@ export class PcbScene3dPadFactory {
      * @param {any[]} pads
      * @param {number} z
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
-     * @param {{ side?: 'top' | 'bottom', mirrorY?: boolean }} [options]
+     * @param {{ side?: 'top' | 'bottom', mirrorY?: boolean, padFaces?: Map }} [options]
      * @returns {any}
      */
     static buildGroup(THREE, pads, z, normalizeBoardPoint, options = {}) {
         const group = new THREE.Group()
-        const material = new THREE.MeshStandardMaterial({
-            color: 0xd9a61d,
-            roughness: 0.38,
-            metalness: 0.55,
-            side: THREE.DoubleSide,
-            polygonOffset: true,
-            polygonOffsetFactor: -2,
-            polygonOffsetUnits: -2
-        })
+        const material = PcbScene3dMaterialFinish.buildExposedCopper(THREE)
         const geometryCache = new Map()
         const outlineNumbers = new Map()
         const side = PcbScene3dPadFactory.#normalizeSide(options?.side)
@@ -53,7 +75,7 @@ export class PcbScene3dPadFactory {
 
         const measure = PcbScene3dWorkProgress.forDetail(detail, options)
         for (const pad of measure('pads')) {
-            if (!PcbScene3dPadFactory.#hasVisibleSurface(pad, side)) {
+            if (!PcbScene3dPadFactory.hasVisibleSurface(pad, side)) {
                 continue
             }
 
@@ -85,6 +107,13 @@ export class PcbScene3dPadFactory {
                 mirrorY
             )
             const zOffset = surfaceStack.resolveLift(point, pad, spec, mirrorY)
+            if (spec.hasHole && options.padFaces) {
+                const key = PcbScene3dDrillPathFactory.circleKey(pad)
+                const faces = options.padFaces.get(key) || {}
+                const height = z + zOffset + this.#PAD_THICKNESS_MIL / 2
+                faces[side] = Math.max(faces[side] ?? 0, height)
+                options.padFaces.set(key, faces)
+            }
             const root = new THREE.Group()
             const mesh = new THREE.Mesh(geometry, material)
             root.position.set(point.x, point.y, 0)
@@ -178,12 +207,12 @@ export class PcbScene3dPadFactory {
      * @param {'top' | 'bottom'} side
      * @returns {boolean}
      */
-    static #hasVisibleSurface(pad, side) {
+    static hasVisibleSurface(pad, side) {
         const maskOpening = PcbScene3dPadFactory.#resolveSurfaceOpening(
             pad,
             side
         )
-        if (maskOpening === false) {
+        if (pad?.isSolderMaskOnly || maskOpening === false) {
             return false
         }
 
@@ -323,7 +352,7 @@ export class PcbScene3dPadFactory {
                 spec.radius,
                 spec.radius,
                 PcbScene3dPadFactory.#PAD_THICKNESS_MIL,
-                28
+                PcbScene3dPadFactory.#DISC_SEGMENTS
             )
         } else {
             const { shape, shapeHoleCutouts, clippingCutouts } =
@@ -379,6 +408,25 @@ export class PcbScene3dPadFactory {
         }
 
         return geometry
+    }
+
+    /**
+     * Match mask openings to the actual edge tessellation. Three doubles
+     * the segment count of each arc, including the two arcs of a circle.
+     * @param {object[]} pads Pads used to index nearby drills.
+     * @returns {(pad: object, spec: object) => number} Pieces per quarter turn.
+     */
+    static cornerSampler(pads) {
+        const index = this.#indexDrills(
+            PcbScene3dDrillPathFactory.resolveBoardDrillSpecs({ pads })
+        )
+        return (pad, spec) => {
+            if (spec.kind === 'polygon' || spec.kind === 'rect') return 0
+            const holes = this.#resolvePadDrillCutouts(pad, spec, index, false)
+            const circle = spec.kind === 'circle'
+            if (circle && !holes.length) return this.#DISC_SEGMENTS / 4
+            return this.#curveSegments(spec, holes) * (circle ? 1 : 2)
+        }
     }
 
     /**

@@ -325,9 +325,11 @@ test('covered texts in both fonts have the finish of covered tracks', (t) => {
         { x1: 100, y1: 100, x2: 200, y2: 100, width: 10, layerId: 1 }
     ]
     const looks = []
+    const colors = new Set()
     const collect = (object) => {
         if (!object.isMesh) return
         const { roughness, metalness } = object.material
+        colors.add(object.material.color.getHex())
         looks.push([object.name, roughness, metalness])
     }
     PcbScene3dCopperDetailGroupBuilder.build(THREE, scene, 30.05, (x, y) => ({
@@ -343,6 +345,7 @@ test('covered texts in both fonts have the finish of covered tracks', (t) => {
         ['mask-covered-copper-text', 0.56, 0],
         ['copper-outline-text', 0.56, 0]
     ])
+    assert.equal(colors.size, 1)
 })
 
 test('covered stroke texts lie above the board, however thick it is', () => {

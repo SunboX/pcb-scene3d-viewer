@@ -12,7 +12,7 @@ import { PcbScene3dShapePathFactory } from './PcbScene3dShapePathFactory.mjs'
  * Builds the board solid profile, including drilled holes.
  */
 export class PcbScene3dBoardShapeFactory {
-    static #CURVE_SEGMENTS = 8
+    static curveSegments = 8
 
     /**
      * Builds one board shape with drill holes. Of a board that milled ways cut
@@ -29,7 +29,7 @@ export class PcbScene3dBoardShapeFactory {
         detail = {},
         normalizeBoardPoint = (x, y) => ({ x, y })
     ) {
-        return PcbScene3dBoardShapeFactory.#buildShapes(
+        return PcbScene3dBoardShapeFactory.buildShapes(
             THREE,
             board,
             detail,
@@ -89,7 +89,12 @@ export class PcbScene3dBoardShapeFactory {
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
      * @returns {any[]} Shapes, the largest one first.
      */
-    static #buildShapes(THREE, board, detail, normalizeBoardPoint) {
+    static buildShapes(
+        THREE,
+        board,
+        detail = {},
+        normalizeBoardPoint = (x, y) => ({ x, y })
+    ) {
         return PcbScene3dBoardShapeFactory.#resolvePieces(
             THREE,
             board,
@@ -102,6 +107,40 @@ export class PcbScene3dBoardShapeFactory {
                 )
             }
             return shape
+        })
+    }
+
+    /**
+     * Cuts additional film apertures into already drilled pieces, combining
+     * overlapping paths so a drill inside a pad never adds back material.
+     * @param {any} THREE Three.js namespace.
+     * @param {any[]} shapes Drilled board shapes, left untouched.
+     * @param {{ points: { x:number, y:number }[] }[]} openings Mask openings.
+     * @returns {any[]} Remaining mask pieces.
+     */
+    static maskShapes(THREE, shapes, openings) {
+        if (!openings.length) return shapes
+        return shapes.flatMap((shape) => {
+            const contour = shape.getPoints(this.curveSegments)
+            const cutouts = [
+                ...shape.holes.map((path) => ({ path })),
+                ...openings
+            ]
+            return PcbScene3dBoardPieces.resolve(contour, cutouts, {
+                film: true
+            }).map(({ outline, holes }) => {
+                const mask = PcbScene3dShapePathFactory.buildShape(
+                    THREE,
+                    outline
+                )
+                for (const { path, points } of holes) {
+                    mask.holes.push(
+                        path ||
+                            PcbScene3dShapePathFactory.buildPath(THREE, points)
+                    )
+                }
+                return mask
+            })
         })
     }
 
@@ -338,7 +377,7 @@ export class PcbScene3dBoardShapeFactory {
         normalizeBoardPoint = (x, y) => ({ x, y })
     ) {
         const thicknessMil = Number(board?.thicknessMil || 0)
-        const shapes = PcbScene3dBoardShapeFactory.#buildShapes(
+        const shapes = PcbScene3dBoardShapeFactory.buildShapes(
             THREE,
             board,
             detail,
@@ -347,7 +386,7 @@ export class PcbScene3dBoardShapeFactory {
         const geometry = PcbScene3dShapeGeometryFactory.extrude(THREE, shapes, {
             depth: thicknessMil,
             bevelEnabled: false,
-            curveSegments: PcbScene3dBoardShapeFactory.#CURVE_SEGMENTS
+            curveSegments: PcbScene3dBoardShapeFactory.curveSegments
         })
 
         geometry.translate?.(0, 0, -thicknessMil / 2)

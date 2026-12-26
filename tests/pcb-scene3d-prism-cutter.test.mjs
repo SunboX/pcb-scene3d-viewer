@@ -4,6 +4,7 @@ import test from 'node:test'
 import * as THREE from 'three'
 import { PcbScene3dCopperOcclusionPlanes } from '../src/PcbScene3dCopperOcclusionPlanes.mjs'
 import { PcbScene3dPrismCutter } from '../src/PcbScene3dPrismCutter.mjs'
+import { PcbScene3dTriangleBuffer } from '../src/PcbScene3dTriangleBuffer.mjs'
 import { PolygonFixtures } from './helpers/PolygonFixtures.mjs'
 
 const { circle, coverCount, rectangle, ring, triangleArea } = PolygonFixtures
@@ -85,6 +86,23 @@ function assertClose(actual, expected, tolerance = 0.01) {
         actual + ' instead of ' + expected
     )
 }
+
+test('a prism can return both sides of a cut along exact aperture edges', () => {
+    const polygon = circle(20, 20, 10, 8)
+    const cutter = new PcbScene3dPrismCutter([polygon], {
+        exactContourCount: 1
+    })
+    const inside = new PcbScene3dTriangleBuffer()
+    const outside = cutter.cut(plate(0, 0, 40, 40), inside)
+    const apertureArea = PolygonFixtures.area(polygon)
+    assertClose(triangleArea(inside.values), apertureArea)
+    assertClose(triangleArea(outside), 1600 - apertureArea)
+
+    inside.clear()
+    const remainder = cutter.cut(wall(0, 20, 40, 20), inside)
+    assertClose(spaceArea(inside.values), 200)
+    assertClose(spaceArea(remainder), 200)
+})
 
 test('prism cutter returns lists that no prism touches as they are', () => {
     const cutter = new PcbScene3dPrismCutter([rectangle(200, 200, 220, 220)])

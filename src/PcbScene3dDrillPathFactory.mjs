@@ -80,11 +80,15 @@ export class PcbScene3dDrillPathFactory {
 
     /**
      * Builds a key that tells round drills apart.
-     * @param {{ x?: number, y?: number, holeDiameter?: number, diameter?: number }} drill Drill, or the pad or via that has it.
+     * @param {{ x?: number, y?: number, holeDiameter?: number, diameter?: number, holeOffsetX?: number, holeOffsetY?: number }} drill Drill, or the pad or via that has it.
      * @returns {string}
      */
     static circleKey(drill) {
-        return [drill?.x, drill?.y, drill?.holeDiameter || drill?.diameter]
+        return [
+            Number(drill?.x || 0) + Number(drill?.holeOffsetX || 0),
+            Number(drill?.y || 0) + Number(drill?.holeOffsetY || 0),
+            drill?.holeDiameter || drill?.diameter
+        ]
             .map(PcbScene3dDrillPathFactory.#steps)
             .join(':')
     }

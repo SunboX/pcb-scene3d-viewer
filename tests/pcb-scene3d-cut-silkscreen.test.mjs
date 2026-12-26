@@ -139,15 +139,17 @@ function silkscreen(artwork) {
     )
 }
 
-test('copper shows through the holes of silkscreen areas', () => {
+test('covered copper remains intact below ink and through the holes in it', () => {
     const area = { points: rectangle(50, 20, 150, 80) }
     const whole = copperBelow([area])
     assert.equal(covers(whole, 20, 50), true)
-    assert.equal(covers(whole, 100, 50), false)
+    assert.equal(covers(whole, 100, 50), true)
 
     const open = copperBelow([{ ...area, holes: [rectangle(80, 40, 120, 60)] }])
     assert.equal(covers(open, 20, 50), true)
     assert.equal(covers(open, 100, 50), true)
+    assert.deepEqual(whole, open)
+    assert.deepEqual(whole, copperBelow([]))
 })
 
 test('pieces of a silkscreen stroke hide no copper, like whole strokes', () => {

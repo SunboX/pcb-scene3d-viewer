@@ -76,9 +76,10 @@ export class PcbScene3dPadSurfaceShape {
      * @param {number} width Width in mils.
      * @param {number} height Height in mils.
      * @param {number} cornerRadius Corner radius in mils.
+     * @param {number} [pieces] Optional sampling of the matching copper mesh.
      * @returns {number[][]}
      */
-    static roundedLoop(width, height, cornerRadius) {
+    static roundedLoop(width, height, cornerRadius, pieces) {
         const halfWidth = width / 2
         const halfHeight = height / 2
         const radius = Math.min(
@@ -91,7 +92,7 @@ export class PcbScene3dPadSurfaceShape {
         const y = isSharp ? halfHeight : halfHeight - radius
         const segments = isSharp
             ? 0
-            : PcbScene3dPadSurfaceShape.#cornerSegments(radius)
+            : (pieces ?? PcbScene3dPadSurfaceShape.#cornerSegments(radius))
 
         return [
             [-x, -y, Math.PI],

@@ -56,7 +56,11 @@ export class PcbScene3dPadSurfaceStack {
             if (this.#cells.has(cell)) this.#cells.get(cell).push(face)
             else this.#cells.set(cell, [face])
         }
-        return zIndex * PcbScene3dPadSurfaceStack.#COPLANAR_PAD_LIFT_MIL
+        // Preserve the usual offsets but bound even long overlap chains
+        // below the mask. Contacts replay this exact same lift.
+        const level =
+            zIndex <= 4 ? zIndex : 4 + (3 * (zIndex - 4)) / (zIndex - 1)
+        return level * PcbScene3dPadSurfaceStack.#COPLANAR_PAD_LIFT_MIL
     }
 
     /**

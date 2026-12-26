@@ -20,7 +20,7 @@ export class PcbScene3dCopperFillMeshBuilder {
      * @param {boolean} mirrorY Whether to mirror underside Y coordinates.
      * @param {any} material Copper material.
      * @param {{ x: number, y: number }[][]} [cutouts] Optional normalized overlay cutouts.
-     * @param {{ surfaceOnly?: boolean, clipContainedFillOverlaps?: boolean, loopSets?: { outer: number[][], holes: number[][][], bounds: object }[], coverageContext?: object, cutter?: import('./PcbScene3dPrismCutter.mjs').PcbScene3dPrismCutter }} [options] Optional mesh options. `cutter` was prepared for the cutouts.
+     * @param {{ surfaceOnly?: boolean, keepSideWalls?: boolean, clipContainedFillOverlaps?: boolean, loopSets?: { outer: number[][], holes: number[][][], bounds: object }[], coverageContext?: object, cutter?: import('./PcbScene3dPrismCutter.mjs').PcbScene3dPrismCutter }} [options] Optional mesh options. `cutter` was prepared for the cutouts.
      * @returns {any | null}
      */
     static build(
@@ -123,7 +123,7 @@ export class PcbScene3dCopperFillMeshBuilder {
      * @param {{ outer: number[][], holes: number[][][], bounds: object }[]} loopSets Normalized fill islands.
      * @param {number} bottomZ Lower Z.
      * @param {number} topZ Upper Z.
-     * @param {{ surfaceOnly?: boolean, clipContainedFillOverlaps?: boolean, coverageContext?: object }} options Mesh options.
+     * @param {{ surfaceOnly?: boolean, keepSideWalls?: boolean, clipContainedFillOverlaps?: boolean, coverageContext?: object }} options Mesh options.
      * @returns {void}
      */
     static #appendClippedFillPositions(
@@ -203,7 +203,7 @@ export class PcbScene3dCopperFillMeshBuilder {
      * @param {object} coverageContext Prepared ordered fill coverage.
      * @param {number} bottomZ Lower Z.
      * @param {number} topZ Upper Z.
-     * @param {{ surfaceOnly?: boolean, clipContainedFillOverlaps?: boolean }} options Mesh options.
+     * @param {{ surfaceOnly?: boolean, keepSideWalls?: boolean, clipContainedFillOverlaps?: boolean }} options Mesh options.
      * @returns {void}
      */
     static #appendTriangleClippedLoopSet(
@@ -326,7 +326,7 @@ export class PcbScene3dCopperFillMeshBuilder {
      * @param {{ outer: number[][], holes: number[][][] }} loops Fill loop set.
      * @param {number} bottomZ Lower Z.
      * @param {number} topZ Upper Z.
-     * @param {{ surfaceOnly?: boolean, clipContainedFillOverlaps?: boolean }} options Mesh options.
+     * @param {{ surfaceOnly?: boolean, keepSideWalls?: boolean, clipContainedFillOverlaps?: boolean }} options Mesh options.
      * @returns {void}
      */
     static #appendNormalizedLoopSetPositions(
@@ -355,17 +355,17 @@ export class PcbScene3dCopperFillMeshBuilder {
             topZ,
             false
         )
-        if (PcbScene3dCopperFillMeshBuilder.#isSurfaceOnly(options)) {
+        if (!PcbScene3dCopperFillMeshBuilder.#isSurfaceOnly(options)) {
+            PcbScene3dCopperFillMeshBuilder.#appendSurfaceTriangles(
+                positions,
+                points,
+                triangles,
+                bottomZ,
+                true
+            )
+        } else if (!options.keepSideWalls) {
             return
         }
-
-        PcbScene3dCopperFillMeshBuilder.#appendSurfaceTriangles(
-            positions,
-            points,
-            triangles,
-            bottomZ,
-            true
-        )
         PcbScene3dCopperFillMeshBuilder.#appendLoopWalls(
             positions,
             outer,

@@ -1,4 +1,6 @@
+import { PcbScene3dMaterialFinish } from './PcbScene3dMaterialFinish.mjs'
 import { PcbAssemblySceneFrame } from './PcbAssemblySceneFrame.mjs'
+import { PcbScene3dCopperSeat } from './PcbScene3dCopperSeat.mjs'
 import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
 import { PcbScene3dBodyColor } from './PcbScene3dBodyColor.mjs'
 import { PcbScene3dComponentAdjustment } from './PcbScene3dComponentAdjustment.mjs'
@@ -20,15 +22,31 @@ export class PcbScene3dFallbackBodyFactory {
     static build(THREE, sceneComponent, options = {}) {
         const component = PcbScene3dMeasuredBodies.drawn(sceneComponent)
         const family = component.body.family
+        const color = PcbScene3dFallbackBodyFactory.#resolveColor(
+            family,
+            options
+        )
         const material = new THREE.MeshStandardMaterial({
-            color: PcbScene3dFallbackBodyFactory.#resolveColor(family, options),
-            roughness: 0.72,
-            metalness: family === 'chip' ? 0.12 : 0.08
+            color,
+            ...(family === 'test-point'
+                ? PcbScene3dMaterialFinish.terminalProperties()
+                : PcbScene3dMaterialFinish.bodyProperties(color))
         })
+        const accessories = PcbScene3dFootprintBodyBuilder.accessoryBoxes(
+            component.body
+        )
+        const lift = PcbScene3dCopperSeat.hasCopper(options.sceneDescription)
+            ? PcbScene3dFallbackBodyFactory.#seat(
+                  component,
+                  accessories,
+                  options.sceneDescription.board
+              )
+            : 0
         const mesh = PcbScene3dFallbackBodyFactory.#buildMesh(
             THREE,
             component.body,
-            material
+            material,
+            accessories
         )
         const mountRig = PcbScene3dMountRig.create(THREE, {
             ...component,
@@ -37,6 +55,7 @@ export class PcbScene3dFallbackBodyFactory {
                 PcbAssemblySceneFrame.resolve(options.sceneDescription)
             )
         })
+        mountRig.faceGroup.position.z += lift
         const adjustmentGroup =
             PcbScene3dFallbackBodyFactory.#buildAdjustmentGroup(
                 THREE,
@@ -69,13 +88,50 @@ export class PcbScene3dFallbackBodyFactory {
     }
 
     /**
+     * Terminal caps can stand a little proud of the generated case. Seat the
+     * lowest contact, keeping board-through pins out of the support plane.
+     * @param {object} component Component as drawn, including any measured body.
+     * @param {object[]} boxes Fresh accessory descriptors of this placement.
+     * @param {object} board Substrate dimensions.
+     * @returns {number} Outward shift along the local mount normal.
+     */
+    static #seat(component, boxes, board) {
+        const side =
+            String(component.mountSide).toLowerCase() === 'bottom'
+                ? 'bottom'
+                : 'top'
+        const sign = side === 'top' ? 1 : -1
+        const base = -Number(component.body.sizeMil.height) / 2
+        let support = base
+        for (const box of boxes) {
+            if (box.z > base)
+                support = Math.min(support, box.z - box.height / 2)
+        }
+        const clearance = Number(
+            component.body.standoffHeightMil ?? component.standoffHeightMil ?? 0
+        )
+        const z =
+            Number(component.positionMil?.z) + sign * (support - clearance)
+        const lift = sign * PcbScene3dCopperSeat.offset(board, z, side)
+        for (const box of boxes) {
+            if (box.z > base) continue
+            // A generated through pin is centred on the case bottom.
+            // Keep its free end fixed as the case is seated.
+            box.z -= lift / 2
+            box.height += lift
+        }
+        return lift
+    }
+
+    /**
      * Builds the body mesh for one package family.
      * @param {any} THREE Three.js namespace.
      * @param {{ family: string, sizeMil: { width: number, depth: number, height: number } }} body Body descriptor.
      * @param {any} material Mesh material.
+     * @param {object[]} accessoryBoxes Generated contacts and pins.
      * @returns {any}
      */
-    static #buildMesh(THREE, body, material) {
+    static #buildMesh(THREE, body, material, accessoryBoxes) {
         const family = body.family
         const size = body.sizeMil
         const mainMesh = PcbScene3dFallbackBodyFactory.#buildMainMesh(
@@ -84,9 +140,6 @@ export class PcbScene3dFallbackBodyFactory {
             size,
             material
         )
-        const accessoryBoxes =
-            PcbScene3dFootprintBodyBuilder.accessoryBoxes(body)
-
         if (!accessoryBoxes.length) {
             return mainMesh
         }
@@ -94,8 +147,7 @@ export class PcbScene3dFallbackBodyFactory {
         const group = new THREE.Group()
         const leadMaterial = new THREE.MeshStandardMaterial({
             color: 0xb8b5aa,
-            roughness: 0.48,
-            metalness: 0.42
+            ...PcbScene3dMaterialFinish.terminalProperties()
         })
 
         group.add(mainMesh)
@@ -126,7 +178,7 @@ export class PcbScene3dFallbackBodyFactory {
                     size.width / 2,
                     size.height,
                     28
-                ),
+                ).rotateX(Math.PI / 2),
                 material
             )
         }

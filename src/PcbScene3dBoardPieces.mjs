@@ -27,9 +27,10 @@ export class PcbScene3dBoardPieces {
      * Cuts holes out of an outline.
      * @param {Point[]} outline Outline of the board.
      * @param {Hole[]} holes Holes.
+     * @param {{ film?: boolean }} [options] Mask may cover narrow areas or be entirely absent.
      * @returns {Piece[]} Pieces, the largest one first. It has the given outline itself unless a hole changes it.
      */
-    static resolve(outline, holes) {
+    static resolve(outline, holes, { film = false } = {}) {
         const inner = []
         const cuts = []
         for (const group of PcbScene3dHoleUnion.groups(holes)) {
@@ -52,10 +53,11 @@ export class PcbScene3dBoardPieces {
         }
 
         const pieces = cuts.length
-            ? PcbScene3dBoardPieces.#cut(outline, cuts)
+            ? PcbScene3dBoardPieces.#cut(outline, cuts, film)
             : []
-        // Nothing changes when nothing would be left, or when it cannot be cut.
-        if (!pieces.length) return [{ outline, holes: inner }]
+        if (film && cuts.length && pieces?.length === 0) return []
+        // Keep the original board on failed cuts or when no solid would remain.
+        if (!pieces?.length) return [{ outline, holes: inner }]
 
         for (const hole of inner) {
             PcbScene3dBoardPieces.#pieceAround(pieces, hole)?.holes.push(hole)
@@ -83,14 +85,18 @@ export class PcbScene3dBoardPieces {
      * Cuts holes that reach the outline or go around an island.
      * @param {Point[]} outline Outline of the board.
      * @param {Hole[]} cuts Holes.
-     * @returns {Piece[]} Pieces, the largest one first.
+     * @param {boolean} film Preserve narrow areas of solder mask.
+     * @returns {Piece[] | null} Pieces, the largest one first.
      */
-    static #cut(outline, cuts) {
-        return (PcbScene3dHoleUnion.cut(outline, cuts) || [])
+    static #cut(outline, cuts, film) {
+        const result = PcbScene3dHoleUnion.cut(outline, cuts)
+        if (!result) return null
+        return result
             .map((rings) => ({ rings, ...PcbScene3dBoardPieces.#size(rings) }))
-            .filter(
-                ({ area, length }) =>
-                    2 * area > PcbScene3dBoardPieces.#MIN_WIDTH * length
+            .filter(({ area, length }) =>
+                film
+                    ? area > 0
+                    : 2 * area > PcbScene3dBoardPieces.#MIN_WIDTH * length
             )
             .sort((first, second) => second.area - first.area)
             .map(({ rings: [ring, ...others] }) => ({

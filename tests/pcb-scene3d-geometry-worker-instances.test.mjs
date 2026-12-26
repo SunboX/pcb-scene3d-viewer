@@ -240,7 +240,7 @@ test('nothing runs beside the caller when workers are not available', async () =
     assert.equal(client.isRunning, false)
 })
 
-test('a worker gets no artwork apart from the fills that hide copper', () => {
+test('a worker gets no artwork and copper stays intact below printed fills', () => {
     const scene = createScene()
     const fills = [{ x1: 0, y1: 0, x2: 50, y2: 20 }]
     const embeddedFonts = [{ name: 'Example', payload: new Uint8Array(9) }]
@@ -267,8 +267,7 @@ test('a worker gets no artwork apart from the fills that hide copper', () => {
     })
     assert.deepEqual(detail, {
         pads: scene.detail.pads,
-        vias: scene.detail.vias,
-        silkscreen: { top: { fills }, bottom: { fills: undefined } }
+        vias: scene.detail.vias
     })
     // The scene itself keeps everything.
     assert.equal(scene.detail.embeddedFonts, embeddedFonts)
