@@ -128,10 +128,6 @@ test('rejects holey point arrays without throwing or caching them', () => {
         assert.equal(context.isHoleInsideContour(source, []), false)
         assert.equal(context.preparedPolygonCache.has(source), false)
     }
-    assert.deepEqual(
-        context.applyCircularEdgeCutouts([], [emptySlots, deletedSlot]),
-        { points: [], appliedCutouts: [] }
-    )
     assert.equal(context.preparedPolygonCache.size, 0)
 })
 
@@ -200,7 +196,7 @@ test('leaves sparse polygons for geometry-compatible preparation', () => {
     assert.deepEqual(positionArray(freshGeometry), [])
 })
 
-test('handles invalid public containment and edge-cutout inputs safely', () => {
+test('handles invalid public containment inputs safely', () => {
     const context = new PcbScene3dSilkscreenCutoutContext()
     const contour = [
         { x: -10, y: -10 },
@@ -211,10 +207,6 @@ test('handles invalid public containment and edge-cutout inputs safely', () => {
     const invalid = stringSquare(-2, -2, 4)
 
     assert.equal(context.isHoleInsideContour(invalid, contour), false)
-    assert.deepEqual(
-        context.applyCircularEdgeCutouts(contour, [invalid, null, []]),
-        { points: contour, appliedCutouts: [] }
-    )
     assert.equal(context.preparedPolygonCache.size, 0)
 })
 
@@ -264,7 +256,7 @@ test('keeps one preparation through drill and geometry consumers', () => {
     assert.strictEqual(context.preparedPolygonCache.get(cutout), prepared)
 })
 
-test('applies circular edge cutouts and reuses resolved containment metadata', () => {
+test('tells that a circular cutout crosses the edge of a contour', () => {
     const contour = [
         { x: -10, y: -10 },
         { x: 10, y: -10 },
@@ -273,10 +265,7 @@ test('applies circular edge cutouts and reuses resolved containment metadata', (
     ]
     const edgeCutout = sampledCircle(32, 10, 0, 3)
     const context = new PcbScene3dSilkscreenCutoutContext([edgeCutout])
-    const result = context.applyCircularEdgeCutouts(contour, [edgeCutout])
 
-    assert.deepEqual(result.appliedCutouts, [edgeCutout])
-    assert.notDeepEqual(result.points, contour)
     assert.equal(context.isHoleInsideContour(edgeCutout, contour), false)
 })
 

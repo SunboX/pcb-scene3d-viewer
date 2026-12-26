@@ -1,5 +1,4 @@
 import { PcbScene3dCopperTextFactory } from './PcbScene3dCopperTextFactory.mjs'
-import { PcbScene3dCutoutGeometryFilter } from './PcbScene3dCutoutGeometryFilter.mjs'
 import { PcbScene3dDrillCutoutFilter } from './PcbScene3dDrillCutoutFilter.mjs'
 import { PcbScene3dFlatNormals } from './PcbScene3dFlatNormals.mjs'
 import { PcbScene3dMaterialFinish } from './PcbScene3dMaterialFinish.mjs'
@@ -23,7 +22,6 @@ export class PcbScene3dSilkscreenFactory {
     static #MIN_STROKE_WIDTH_MIL = 0.04
     static #TRACKS_PER_MESH = 1000
     static #STROKE_Z_OFFSET = 0.04
-    static #CUTOUT_MAX_EDGE_LENGTH = 1.5
 
     /**
      * Builds the combined top and bottom silkscreen group.
@@ -467,40 +465,21 @@ export class PcbScene3dSilkscreenFactory {
                 fillHoles,
                 { preparedPolygonCache: cutoutContext.preparedPolygonCache }
             )
-        const { points: contourPoints, appliedCutouts: edgeCutouts } =
-            cutoutContext.applyCircularEdgeCutouts(
-                points,
-                drillHoles.concat(uncoveredCutouts)
-            )
-        const edgeCutoutSet = new Set(edgeCutouts)
-        const remainingDrillHoles = drillHoles.filter(
-            (cutout) => !edgeCutoutSet.has(cutout)
-        )
-        const remainingUncoveredCutouts = uncoveredCutouts.filter(
-            (cutout) => !edgeCutoutSet.has(cutout)
-        )
-        const shape = PcbScene3dShapePathFactory.buildShape(
-            THREE,
-            contourPoints
-        )
-        const {
-            shapeHoles: copiedShapeHoles,
-            clippingHoles: copiedClippingHoles
-        } = PcbScene3dSilkscreenFactory.#partitionDrillCutouts(
-            remainingDrillHoles,
-            contourPoints,
+        const shape = PcbScene3dShapePathFactory.buildShape(THREE, points)
+        const cutouts = PcbScene3dSilkscreenFactory.#partitionDrillCutouts(
+            drillHoles.concat(uncoveredCutouts),
+            points,
             cutoutContext
         )
-        const { shapeHoles, clippingHoles } =
-            PcbScene3dSilkscreenFactory.#partitionDrillCutouts(
-                remainingUncoveredCutouts,
-                contourPoints,
-                cutoutContext
-            )
+        const authored = PcbScene3dSilkscreenFactory.#partitionDrillCutouts(
+            authoredHoles,
+            points,
+            cutoutContext
+        )
         const physicalShapeCutoutHoles =
             PcbScene3dShapeHoleMerger.mergeOverlapping(
                 PcbScene3dDrillCutoutFilter.removeNestedCutouts(
-                    copiedShapeHoles.concat(shapeHoles),
+                    cutouts.shapeHoles,
                     {
                         preparedPolygonCache: cutoutContext.preparedPolygonCache
                     }
@@ -508,42 +487,31 @@ export class PcbScene3dSilkscreenFactory {
             )
         const shapeCutoutHoles = PcbScene3dShapeHoleMerger.mergeOverlapping(
             PcbScene3dDrillCutoutFilter.removeNestedCutouts(
-                authoredHoles.concat(copiedShapeHoles, shapeHoles),
+                authored.shapeHoles.concat(cutouts.shapeHoles),
                 { preparedPolygonCache: cutoutContext.preparedPolygonCache }
             )
         )
-        const fallbackClippingHoles =
-            PcbScene3dDrillCutoutFilter.removeNestedCutouts(
-                copiedClippingHoles.concat(clippingHoles),
-                { preparedPolygonCache: cutoutContext.preparedPolygonCache }
-            )
-        PcbScene3dSilkscreenFactory.#appendShapeHoles(
-            THREE,
-            shape,
-            shapeCutoutHoles,
-            contourPoints,
-            cutoutContext
-        )
+        for (const hole of shapeCutoutHoles) {
+            shape.holes.push(PcbScene3dShapePathFactory.buildPath(THREE, hole))
+        }
 
-        const shapeFilterHoles =
-            PcbScene3dPolygonOverlap.filterOverlapping(shapeCutoutHoles)
-        const shapeGeometry =
+        const geometry = PcbScene3dSilkscreenFactory.#cutGeometry(
+            THREE,
             PcbScene3dShapeHoleGeometryCleaner.removeCoveredHoleCenters(
                 THREE,
                 PcbScene3dShapeGeometryFactory.flat(THREE, shape),
                 physicalShapeCutoutHoles,
                 { preparedPolygonCache: cutoutContext.preparedPolygonCache }
+            ),
+            // Whatever lies across the outline or across another hole is cut
+            // out of the triangles, so it cannot change the outline or drop a
+            // hole that it touches.
+            PcbScene3dPolygonOverlap.filterOverlapping(shapeCutoutHoles).concat(
+                PcbScene3dDrillCutoutFilter.removeNestedCutouts(
+                    authored.clippingHoles.concat(cutouts.clippingHoles),
+                    { preparedPolygonCache: cutoutContext.preparedPolygonCache }
+                )
             )
-        const geometry = PcbScene3dCutoutGeometryFilter.filter(
-            THREE,
-            shapeGeometry,
-            shapeFilterHoles.concat(fallbackClippingHoles),
-            {
-                maxDepth: 12,
-                maxEdgeLength:
-                    PcbScene3dSilkscreenFactory.#CUTOUT_MAX_EDGE_LENGTH,
-                ...cutoutContext.geometryFilterOptions
-            }
         )
         const mesh = new THREE.Mesh(geometry, material)
         mesh.position.set(0, 0, z)
@@ -574,34 +542,32 @@ export class PcbScene3dSilkscreenFactory {
     }
 
     /**
-     * Appends normalized cutout paths to one shape fill.
+     * Cuts outlines out of a flat geometry, exactly along their edges.
      * @param {any} THREE
-     * @param {{ holes: any[] }} shape
-     * @param {{ x: number, y: number }[][]} holes
-     * @param {{ x: number, y: number }[]} contourPoints
-     * @param {PcbScene3dSilkscreenCutoutContext} cutoutContext
-     * @returns {void}
+     * @param {any} geometry Flat geometry.
+     * @param {{ x: number, y: number }[][]} cutouts Outlines.
+     * @returns {any} The same geometry when no outline touches it.
      */
-    static #appendShapeHoles(
-        THREE,
-        shape,
-        holes,
-        contourPoints,
-        cutoutContext
-    ) {
-        if (!Array.isArray(holes) || !Array.isArray(shape.holes)) {
-            return
-        }
+    static #cutGeometry(THREE, geometry, cutouts) {
+        if (!cutouts.length || !geometry?.getAttribute) return geometry
 
-        for (const points of holes) {
-            if (!cutoutContext.isHoleInsideContour(points, contourPoints)) {
-                continue
-            }
-
-            shape.holes.push(
-                PcbScene3dShapePathFactory.buildPath(THREE, points)
+        const position = (
+            geometry.index ? geometry.toNonIndexed() : geometry
+        ).getAttribute('position')
+        const remaining =
+            position?.count &&
+            PcbScene3dSilkscreenCutoutContext.createCutter(cutouts).cut(
+                position.array
             )
-        }
+        if (!remaining) return geometry
+
+        const cut = new THREE.BufferGeometry()
+        cut.setAttribute(
+            'position',
+            new THREE.Float32BufferAttribute(remaining, 3)
+        )
+        cut.computeVertexNormals?.()
+        return cut
     }
 
     /**
