@@ -63,7 +63,8 @@ Three.js looks along the whole outline for each hole of a shape. That takes many
 board with thousands of drills. From 16 holes on, `PcbScene3dShapeGeometryFactory` builds the same
 buffers itself. `PcbScene3dPolygonTriangulator` finds the connections between the holes and the
 outline with an index. Its triangles are those of Three.js, except where holes reach outside of
-the bounds of the outline.
+the bounds of the outline. As in Three.js r188, the outline runs clockwise and every hole
+runs counterclockwise, so the walls face into the holes whichever way the board was drawn.
 
 Copper areas of the view, exported areas, and the bare copper that cuts the silkscreen are split in
 the same way.

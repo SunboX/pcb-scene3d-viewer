@@ -131,6 +131,29 @@ test('shape geometries with many holes have the buffers of three.js', () => {
     }
 })
 
+test('a ray inside a clockwise drill meets its wall on a clockwise board', () => {
+    // Cast from inside the first drill, short of the next one.
+    const ray = new THREE.Raycaster(
+        new THREE.Vector3(100, 103, 10),
+        new THREE.Vector3(1, 0, 0),
+        0,
+        25
+    )
+    for (const columns of [3, 4]) {
+        const { outline, drills } = PolygonFixtures.drillGrid(columns, 4)
+        const shape = polygonPath(outline.reverse(), true, new THREE.Shape())
+        shape.holes = drills.map((drill) => polygonPath(drill.reverse(), true))
+        const solid = PcbScene3dShapeGeometryFactory.extrude(
+            THREE,
+            shape,
+            OPTIONS
+        )
+        const hits = ray.intersectObject(new THREE.Mesh(solid))
+        assert.equal(hits.length, 1, drills.length + ' drills')
+        assert.ok(hits[0].face.normal.x < 0)
+    }
+})
+
 test('shape geometries merge repeated points like three.js', () => {
     const shape = withHoles(roundedOutline(1000, 800))
     const window = PolygonFixtures.rectangle(900, 700, 940, 740)

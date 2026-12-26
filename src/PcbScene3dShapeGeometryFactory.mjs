@@ -126,10 +126,8 @@ export class PcbScene3dShapeGeometryFactory {
         const { shape: outline, holes } = shape.extractPoints(
             options.curveSegments
         )
-        if (!THREE.ShapeUtils.isClockWise(outline)) {
-            outline.reverse()
-            PcbScene3dShapeGeometryFactory.#turnHoles(THREE, holes)
-        }
+        if (!THREE.ShapeUtils.isClockWise(outline)) outline.reverse()
+        PcbScene3dShapeGeometryFactory.#turnHoles(THREE, holes)
         const rings = [outline, ...holes]
         rings.forEach((ring) =>
             PcbScene3dShapeGeometryFactory.#mergeOverlappingPoints(ring)

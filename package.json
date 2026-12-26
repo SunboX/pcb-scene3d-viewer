@@ -99,7 +99,7 @@
         "earcut": "3.0.2",
         "fflate": "^0.8.2",
         "polygon-clipping": "^0.15.7",
-        "three": "^0.183.2",
+        "three": "0.188.0",
         "trislate": "^1.3.0"
     },
     "devDependencies": {
