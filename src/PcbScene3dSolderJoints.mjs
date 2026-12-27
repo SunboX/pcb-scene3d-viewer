@@ -8,6 +8,7 @@ import { PcbScene3dSurfaceGrain } from './PcbScene3dSurfaceGrain.mjs'
 /** Accumulates separate wetting footprints and draws one mesh per placement. */
 export class PcbScene3dSolderJoints {
     #feet = new Map()
+    #pins = new Map()
     #owner
 
     static #STEPS = 8
@@ -44,10 +45,11 @@ export class PcbScene3dSolderJoints {
      * @param {Map} feet Accumulated footprints at this height.
      * @param {object} land Indexed land.
      * @param {object[]} points Vertices in centered board coordinates.
+     * @param {object} [key] Optional source when multiple solids reach one land.
      * @returns {object} Accumulated footprint.
      */
-    static include(feet, land, points) {
-        let foot = feet.get(land)
+    static include(feet, land, points, key = land) {
+        let foot = feet.get(key)
         if (!foot) {
             foot = {
                 minX: Infinity,
@@ -55,7 +57,7 @@ export class PcbScene3dSolderJoints {
                 minY: Infinity,
                 maxY: -Infinity
             }
-            feet.set(land, foot)
+            feet.set(key, foot)
         }
         for (const point of points) {
             const dx = point.x - land.x
@@ -83,8 +85,9 @@ export class PcbScene3dSolderJoints {
      * @param {object} land One exposed plated pad.
      * @param {object[]} points Endpoints in centered board coordinates.
      * @param {number} height Available pin height above the copper face.
+     * @param {object} [source] Mesh whose material groups form one solid.
      */
-    addPin(land, points, height) {
+    addPin(land, points, height, source) {
         const { spec, drill, pad } = land
         if (
             !this.#accepts(land) ||
@@ -92,7 +95,13 @@ export class PcbScene3dSolderJoints {
             Math.min(spec.width, spec.height) <= drill.diameter
         )
             return
-        const foot = PcbScene3dSolderJoints.include(this.#feet, land, points)
+        if (!this.#pins.has(land)) this.#pins.set(land, new Map())
+        const foot = PcbScene3dSolderJoints.include(
+            this.#pins.get(land),
+            land,
+            points,
+            source
+        )
         const edge = []
         for (const { x, y } of points) {
             edge.push(
@@ -102,7 +111,7 @@ export class PcbScene3dSolderJoints {
         }
         if (!foot.edges) foot.edges = []
         foot.edges.push(edge)
-        foot.height = height
+        foot.height = Math.min(foot.height ?? Infinity, height)
     }
 
     /**
@@ -184,6 +193,25 @@ export class PcbScene3dSolderJoints {
             PcbScene3dSolderJoints.#append(land, foot, positions, indices)
             if (indices.length > before) missing.delete(land.pad)
         }
+        for (const [land, sections] of this.#pins) {
+            // A second solid grazing a slot must not move the measured
+            // center of its lead. Draw at most one fillet per copper face.
+            const before = indices.length
+            for (const foot of sections.values()) {
+                PcbScene3dSolderJoints.#append(land, foot, positions, indices)
+                if (indices.length > before) break
+            }
+            // Some models split a single closed pin across separate meshes.
+            if (sections.size > 1 && indices.length === before) {
+                const combined = PcbScene3dSolderJoints.#combine(sections)
+                PcbScene3dSolderJoints.#append(
+                    land,
+                    combined,
+                    positions,
+                    indices
+                )
+            }
+        }
         for (const land of missing.values()) {
             const variation = PcbScene3dSolderJoints.#variation(land.pad)
             const margin = PcbScene3dSolderJoints.#margin(land, variation)
@@ -215,6 +243,20 @@ export class PcbScene3dSolderJoints {
         const mesh = new THREE.Mesh(geometry, material)
         mesh.name = 'solder-joints'
         return mesh
+    }
+
+    /** Join partial contours without extending the shortest exposed segment. */
+    static #combine(sections) {
+        const merged = { ...sections.values().next().value, edges: [] }
+        for (const foot of sections.values()) {
+            merged.minX = Math.min(merged.minX, foot.minX)
+            merged.minY = Math.min(merged.minY, foot.minY)
+            merged.maxX = Math.max(merged.maxX, foot.maxX)
+            merged.maxY = Math.max(merged.maxY, foot.maxY)
+            merged.height = Math.min(merged.height, foot.height)
+            for (const edge of foot.edges) merged.edges.push(edge)
+        }
+        return merged
     }
 
     /**

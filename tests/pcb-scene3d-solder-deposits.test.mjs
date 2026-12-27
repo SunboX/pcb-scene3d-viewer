@@ -299,3 +299,31 @@ test('only a complete pin section produces a through-hole fillet', () => {
     const fillet = surface(joints.build(THREE, lands), 'bottom')
     assert.ok(!fillet(19, -22) && fillet(31, -22))
 })
+
+test('two meshes that supply complementary halves of a pin still form one joint', () => {
+    const pads = new PcbScene3dContactPads(through('top'))
+    const land = pads.owned(5).find((face) => face.side === 'bottom')
+    const joints = new PcbScene3dSolderJoints(5)
+    const halves = [{}, {}]
+    const corners = [
+        [-4, -4],
+        [4, -4],
+        [4, 4],
+        [-4, 4]
+    ].map(([x, y]) => ({
+        x: land.x + x,
+        y: land.y + y
+    }))
+    for (let i = 0; i < 4; i++) {
+        joints.addPin(
+            land,
+            [corners[i], corners[(i + 1) % 4]],
+            16,
+            halves[i >> 1]
+        )
+    }
+    const mesh = joints.build(THREE)
+    assert.ok(mesh?.isMesh)
+    const hit = surface(mesh, 'bottom')
+    assert.ok(!hit(19, -22) && hit(31, -22))
+})

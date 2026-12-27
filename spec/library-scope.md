@@ -13,6 +13,8 @@ scene descriptions.
   Closed, recessed orientation marks in dark cases retain the matte case finish.
 - Interactive solder on matching exposed lands of populated components.
   Through pins, surface contacts and open edge recesses use the same alloy.
+  A lead can end inside the plated barrel. Check each exposed end independently
+  and keep the opposite opening free when no pin protrudes there.
   Shape variation is reproducible and limited by the actual lead and pad.
   Solder follows visibility and stays out of exports and component picking.
 - Only exposed SMD terminals can receive an outline-based deposit without a

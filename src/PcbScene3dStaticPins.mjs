@@ -17,6 +17,7 @@ export class PcbScene3dStaticPins {
     static collect(THREE, bodies, lands, joints) {
         if (!lands.length) return
         const index = new PcbScene3dAabbIndex(lands)
+        const depth = lands[0].z / 2
         for (const { adjustmentGroup, placement } of bodies) {
             const mesh = adjustmentGroup.children[0]
             const material = mesh?.material
@@ -32,7 +33,7 @@ export class PcbScene3dStaticPins {
             mesh.updateWorldMatrix(true, false)
             const half = placement.geometry.heightMil / 2
             const middle = mesh.matrixWorld.elements[14]
-            if (!(Math.abs(middle) < half)) continue
+            if (Math.abs(middle) - half >= depth) continue
             const points = this.#section(THREE, mesh, placement.geometry)
             if (points.length < 3) continue
 
@@ -44,7 +45,8 @@ export class PcbScene3dStaticPins {
                 maxY: max.y
             })
             for (const land of candidates) {
-                const tip = half + (land.side === 'bottom' ? -middle : middle)
+                const z = land.side === 'bottom' ? -middle : middle
+                const tip = half + z
                 if (
                     !(tip > land.z) ||
                     !land.drill ||
@@ -60,7 +62,7 @@ export class PcbScene3dStaticPins {
 
                 for (const [i, point] of points.entries()) {
                     const next = points[(i + 1) % points.length]
-                    joints.addPin(land, [point, next], tip - land.z)
+                    joints.addPin(land, [point, next], tip - land.z, mesh)
                 }
                 this.#plate(material)
             }

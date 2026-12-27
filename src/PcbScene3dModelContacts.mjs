@@ -195,11 +195,24 @@ export class PcbScene3dModelContacts {
                 const top =
                     (bottom ? -box.min.z : box.max.z) - this.#halfThickness
                 const tolerance = PcbScene3dModelContacts.#SEAT
-                if (
-                    seat > tolerance + this.#padSurface - this.#halfThickness ||
-                    top < -tolerance
-                )
+                if (seat > tolerance + this.#padSurface - this.#halfThickness)
                     continue
+
+                const solder =
+                    joints &&
+                    !transmissive &&
+                    material.visible &&
+                    !material.transparent &&
+                    material.opacity >= 1 &&
+                    PcbScene3dModelContacts.#visible(mesh, root)
+                        ? joints
+                        : null
+                // A model can split a pin from the rest of the connector
+                // inside the barrel. Its exposed end still wets the far pad,
+                // but cannot establish a mounting seat or an SMD deposit.
+                const atMount = top >= -tolerance
+                if (!atMount && !solder) continue
+                if (atMount && solder) seatBounds?.union(box)
 
                 const span = Math.max(
                     box.max.x - box.min.x,
@@ -212,18 +225,8 @@ export class PcbScene3dModelContacts {
                 // because its only low triangles are the feet of its leads.
                 const separate = parts.size > 1 || meshes.length > 1
                 const row = separate || top - seat <= tolerance
-                const matched = this.#pads?.match(box, side)
+                const matched = atMount && this.#pads?.match(box, side)
                 const direct = Boolean(matched)
-                const solder =
-                    joints &&
-                    !transmissive &&
-                    material.visible &&
-                    !material.transparent &&
-                    material.opacity >= 1 &&
-                    PcbScene3dModelContacts.#visible(mesh, root)
-                        ? joints
-                        : null
-                if (solder) seatBounds?.union(box)
                 // A translucent cover may overlap many unrelated lands. Only
                 // suppress inferred deposits under identifiable hidden feet.
                 const omitted = seatBounds && !solder ? hidden : null
@@ -233,10 +236,10 @@ export class PcbScene3dModelContacts {
                 let plated = pin || direct
                 if (this.#pads && (solder || (row && !pin))) {
                     const supported = this.#landsOnPads(
-                        mesh.geometry,
+                        mesh,
                         part,
                         transform,
-                        side,
+                        atMount ? side : null,
                         box,
                         solder,
                         row || direct,
@@ -246,6 +249,7 @@ export class PcbScene3dModelContacts {
                         plated = (row || direct) && supported
                 }
                 if (
+                    atMount &&
                     !transmissive &&
                     !material.metalnessMap &&
                     !material.roughnessMap &&
@@ -352,10 +356,10 @@ export class PcbScene3dModelContacts {
      * A row of leads can share a material and span the entire package.
      * Compare the projected area of its feet with the lands. Weighting by
      * area avoids giving small bevel triangles more votes than a wide base.
-     * @param {any} geometry Model geometry.
+     * @param {any} mesh Source mesh.
      * @param {object} part Material ranges.
      * @param {any} transform Mesh to board transform.
-     * @param {'top'|'bottom'} side Mounted face.
+     * @param {'top'|'bottom'|null} side Mounted face, or null for a shank below it.
      * @param {any} bounds Material bounds in centered board coordinates.
      * @param {PcbScene3dSolderJoints|null} joints Optional joint accumulator.
      * @param {boolean} separate Whether these contacts are separate from the case.
@@ -363,7 +367,7 @@ export class PcbScene3dModelContacts {
      * @returns {boolean|null} Null if the footprint has no low facets.
      */
     #landsOnPads(
-        geometry,
+        mesh,
         part,
         transform,
         side,
@@ -380,15 +384,21 @@ export class PcbScene3dModelContacts {
             new THREE.Vector3()
         ]
         const plane = (side === 'bottom' ? -1 : 1) * this.#padSurface
-        const { index, attributes } = geometry
-        const crosses = joints && bounds.min.z < 0 && bounds.max.z > 0
+        const { index, attributes } = mesh.geometry
+        // Measure each end separately, halfway from the copper to the
+        // board center. This also catches short tabs seated in a slot.
+        const depth = this.#padSurface / 2
+        const above =
+            joints && bounds.min.z < depth && bounds.max.z > this.#padSurface
+        const below =
+            joints && bounds.max.z > -depth && bounds.min.z < -this.#padSurface
+        if (!side && !above && !below) return null
         const feet = new Map()
-        const roofs = joints ? new Map() : null
+        const roofs = joints && side ? new Map() : null
         const sign = side === 'top' ? 1 : -1
         const orientation = sign * Math.sign(transform.determinant())
-        const section = crosses
-            ? [new THREE.Vector3(), new THREE.Vector3()]
-            : null
+        const section =
+            above || below ? [new THREE.Vector3(), new THREE.Vector3()] : null
         let total = 0
         let supported = 0
         for (const { start, end } of part.ranges) {
@@ -411,13 +421,31 @@ export class PcbScene3dModelContacts {
                         if (!section && !roofs) break
                     }
                 }
-                if (!onFace && !roofs && !crosses) continue
                 if (
-                    crosses &&
-                    PcbScene3dModelContacts.#slice(points, section, 0)
-                ) {
-                    this.#throughPin(section, bounds, box, joints)
-                }
+                    above &&
+                    PcbScene3dModelContacts.#slice(points, section, depth)
+                )
+                    this.#throughPin(
+                        section,
+                        'top',
+                        bounds.max.z,
+                        box,
+                        joints,
+                        mesh
+                    )
+                if (
+                    below &&
+                    PcbScene3dModelContacts.#slice(points, section, -depth)
+                )
+                    this.#throughPin(
+                        section,
+                        'bottom',
+                        -bounds.min.z,
+                        box,
+                        joints,
+                        mesh
+                    )
+                if (!side || (!onFace && !roofs)) continue
                 const [a, b, c] = points
                 const projected =
                     (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
@@ -500,21 +528,19 @@ export class PcbScene3dModelContacts {
     }
 
     /**
-     * A through pin can span the whole board without a single vertex
-     * near either face. Use its section inside the barrel for both sides.
-     * @param {any[]} section Mid-plane intersection.
-     * @param {any} bounds Part bounds.
+     * Collect one segment only for the face where it was measured.
+     * @param {any[]} section Intersection inside the barrel.
+     * @param {'top' | 'bottom'} side Exposed face.
+     * @param {number} height Outermost extent from the center plane.
      * @param {any} box Reusable search box.
      * @param {PcbScene3dSolderJoints} joints Joint accumulator.
+     * @param {any} mesh Source of this section.
      */
-    #throughPin(section, bounds, box, joints) {
+    #throughPin(section, side, height, box, joints, mesh) {
         box.setFromPoints(section)
-        for (const side of ['top', 'bottom']) {
-            const height = side === 'bottom' ? -bounds.min.z : bounds.max.z
-            for (const land of this.#pads.query(box, side)) {
-                if (land.drill && height > land.z)
-                    joints.addPin(land, section, height - land.z)
-            }
+        for (const land of this.#pads.query(box, side)) {
+            if (land.drill && height > land.z)
+                joints.addPin(land, section, height - land.z, mesh)
         }
     }
 

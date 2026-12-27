@@ -254,7 +254,11 @@ face. A known component owner must agree with the placement. All joints use the 
 tin finish. Pad coordinates determine a small variation in fill and wetting direction that
 survives camera motion, changes in load order and reloading the board.
 
-- A through lead supplies its section inside the barrel. Radial profiles approximate the
+- The viewer measures a through lead separately for each exposed face. The section lies
+  halfway between that copper face and the center of the board. A lead that ends inside
+  the barrel can supply a joint where it protrudes. A nearby solid cannot displace a
+  complete pin section. If a lead consists of several open pieces, the viewer checks
+  whether their combined edges form a usable section. Radial profiles approximate the
   Young–Laplace equation without gravity. The viewer smooths neighboring profiles around
   stamped or square leads and limits their rise to the exposed lead length. The nominal
   contact angle of 22 degrees is a representative lead-free example from

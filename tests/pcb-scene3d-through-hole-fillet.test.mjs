@@ -165,3 +165,80 @@ test('non-plated holes, holes without copper, and empty holes have no fillet', (
     // A pin intersecting the pad's bounds beside the bore is not in the hole.
     assert.equal(joint(wire(), { offset: 21 }), null)
 })
+
+for (const mountSide of ['top', 'bottom']) {
+    test(`a ${mountSide} pin ending inside the board wets only the opposite exposed face`, () => {
+        const sign = mountSide === 'top' ? -1 : 1
+        // The modeled shank spans the center of the barrel but stops
+        // inside it on the mounting side, before the housing starts.
+        const shank = new THREE.CylinderGeometry(8, 8, tip + 10, 32)
+            .rotateX(Math.PI / 2)
+            .translate(0, 0, (sign * (tip - 10)) / 2)
+        const mesh = joint(shank, { mountSide })
+        assert.ok(mesh?.isMesh)
+        assert.ok(rise(mesh, 10, 0, sign) > rise(mesh, 19, 0, sign))
+        assert.ok(rise(mesh, 19, 0, sign) > 0)
+        assert.equal(rise(mesh, 0, 0, sign), null)
+        const bounds = new THREE.Box3().setFromObject(mesh)
+        assert.ok(sign * bounds.min.z > board.thicknessMil / 2)
+        assert.ok(sign * bounds.max.z > board.thicknessMil / 2)
+        const opening =
+            sign > 0 ? 'hasTopSolderMaskOpening' : 'hasBottomSolderMaskOpening'
+        assert.equal(
+            joint(shank, { mountSide, pad: { [opening]: false } }),
+            null
+        )
+    })
+}
+
+test('recessed shanks need both a section inside the barrel and an exposed tip', () => {
+    const buried = new THREE.BoxGeometry(10, 10, 36).translate(0, 0, -8)
+    const outside = new THREE.BoxGeometry(10, 10, 18).translate(0, 0, -44)
+    assert.equal(joint(buried), null)
+    assert.equal(joint(outside), null)
+})
+
+test('a short tab in a slot keeps its own section beside a separate projection', () => {
+    const scene = {
+        board,
+        detail: {
+            pads: [
+                {
+                    x: board.centerX + center.x,
+                    y: board.centerY + center.y,
+                    holeShape: 2,
+                    holeDiameter: 18,
+                    holeSlotLength: 28,
+                    isPlated: true,
+                    sizeMidX: 48,
+                    sizeMidY: 42,
+                    shapeMid: 2
+                }
+            ]
+        }
+    }
+    const root = new THREE.Group()
+    new THREE.Group().add(root)
+    root.position.set(center.x, center.y, 0)
+    // Two solids intersect the land's bounding box. Only the stamped tab
+    // sits in the slot. Neither solid reaches the bottom of the board.
+    for (const [x, y, width] of [
+        [17, 15, 6],
+        [0, 0, 18]
+    ]) {
+        const part = new THREE.Mesh(
+            new THREE.BoxGeometry(width, 6, 48),
+            new THREE.MeshStandardMaterial()
+        )
+        part.position.set(x, y, 31)
+        root.add(part)
+    }
+    const contacts = new PcbScene3dModelContacts(THREE, scene)
+    const solder = contacts.apply({ mountSide: 'top' }, root, true)
+    assert.ok(solder?.isMesh)
+    assert.ok(rise(solder, 0, 10) > 0)
+    assert.equal(rise(solder, 0, 0), null)
+    assert.ok(new THREE.Box3().setFromObject(solder).min.z > 30)
+    root.children[1].visible = false
+    assert.equal(contacts.apply({ mountSide: 'top' }, root, true), null)
+})

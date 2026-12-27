@@ -170,3 +170,13 @@ test('a multipart placement solders only the two occupied holes in its row', () 
     layer.prepare()
     assert.equal(mesh.visible, false)
 })
+
+test('a short static pin wets just the face that it enters', () => {
+    for (const sign of [-1, 1]) {
+        const { mesh } = draw([pin(0, 8, sign * 52)], [pad(0)])
+        assert.ok(mesh?.isMesh)
+        assert.ok(probe(mesh, 12, 0, sign) > 30)
+        const box = new THREE.Box3().setFromObject(mesh)
+        assert.ok(sign * box.min.z > 30 && sign * box.max.z > 30)
+    }
+})
