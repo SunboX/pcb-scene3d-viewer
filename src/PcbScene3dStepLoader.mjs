@@ -1,3 +1,4 @@
+import { PcbScene3dGitLfsPointer } from './PcbScene3dGitLfsPointer.mjs'
 import { PcbScene3dModelContent } from './PcbScene3dModelContent.mjs'
 import { PcbScene3dStepImporterLoader } from './PcbScene3dStepImporterLoader.mjs'
 
@@ -160,9 +161,9 @@ export class PcbScene3dStepLoader {
      * @returns {Promise<{ meshPayloads: { name: string, color: number[] | null, positions: Float32Array, normals: Float32Array, indices: Uint32Array, faceColors: { first: number, last: number, color: number[] | null }[] }[] }>}
      */
     async #read(content, isRecentered) {
-        const result = await this.#readImporterResult(
-            await PcbScene3dStepLoader.#contentBytes(content)
-        )
+        const bytes = await PcbScene3dStepLoader.#contentBytes(content)
+        PcbScene3dGitLfsPointer.assertContent(bytes)
+        const result = await this.#readImporterResult(bytes)
         if (result?.success === false && result.error) {
             throw new Error(String(result.error))
         }

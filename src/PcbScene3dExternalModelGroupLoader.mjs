@@ -5,6 +5,7 @@ import { PcbAssemblyThreeMfReader } from './PcbAssemblyThreeMfReader.mjs'
 import { PcbScene3dBufferAttributeFactory } from './PcbScene3dBufferAttributeFactory.mjs'
 import { PcbScene3dDescriptorSafeRecord } from './PcbScene3dDescriptorSafeRecord.mjs'
 import { PcbScene3dFacetedModelGroupBuilder } from './PcbScene3dFacetedModelGroupBuilder.mjs'
+import { PcbScene3dGitLfsPointer } from './PcbScene3dGitLfsPointer.mjs'
 import { PcbScene3dModelBounds } from './PcbScene3dModelBounds.mjs'
 import { PcbScene3dModelContent } from './PcbScene3dModelContent.mjs'
 import { PcbScene3dModelIdentity } from './PcbScene3dModelIdentity.mjs'
@@ -79,6 +80,7 @@ export class PcbScene3dExternalModelGroupLoader {
         if (!sourceText) {
             throw new Error('Resolved WRL model content is unavailable.')
         }
+        PcbScene3dGitLfsPointer.assertModelContent(model, sourceText)
         const loader = await PcbScene3dExternalModelGroupLoader.#vrmlLoader(
             versionKey,
             runtime
@@ -433,6 +435,7 @@ export class PcbScene3dExternalModelGroupLoader {
      */
     static async #loadThreeMfModel(model, versionKey, runtime) {
         const bytes = await PcbScene3dModelContent.bytes(model, runtime, '3MF')
+        PcbScene3dGitLfsPointer.assertModelContent(model, bytes)
         const loader = await PcbScene3dExternalModelGroupLoader.#threeMfLoader(
             versionKey,
             runtime
