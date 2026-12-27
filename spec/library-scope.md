@@ -15,8 +15,9 @@ scene descriptions.
   Through pins, surface contacts and open edge recesses use the same alloy.
   Shape variation is reproducible and limited by the actual lead and pad.
   Solder follows visibility and stays out of exports and component picking.
-- Owned populated terminals without a usable pin profile receive a deposit
-  based on their outline. Exclude declared unplaced parts and mechanical
+- Only exposed SMD terminals can receive an outline-based deposit without a
+  measured contact. Keep empty through holes open on both faces, even where
+  an SMD land overlaps the drill. Exclude declared unplaced parts and mechanical
   features. Seat small, consistent SMD support-plane offsets rigidly on copper.
 - Outward surface order on both sides is substrate, substrate with mask, bare
   copper, masked copper and raised print conforming to the local relief.

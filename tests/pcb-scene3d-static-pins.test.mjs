@@ -136,12 +136,12 @@ test('an oversized or displaced body, unplated drill or missing pin has no measu
     }
 })
 
-test('the placement shares one measured mesh across its solids and preserves the pin openings', () => {
+test('a multipart placement solders only the two occupied holes in its row', () => {
     const owner = { componentKey: 'fixture', componentIndex: 0 }
     const scene = {
         board,
         components: [owner],
-        detail: { pads: [pad(-40), pad(40)] }
+        detail: { pads: [pad(-40), pad(40), pad(120)] }
     }
     const placements = [pin(0, 90, 76), pin(40), pin(-40)].map((part) => ({
         ...part,
@@ -158,6 +158,8 @@ test('the placement shares one measured mesh across its solids and preserves the
     const [mesh] = copper.children
     assert.ok(mesh.visible)
     for (const sign of [-1, 1]) {
+        assert.equal(probe(mesh, 120, 0, sign), null)
+        assert.equal(probe(mesh, 120, 13, sign), null)
         for (const x of [-40, 40]) {
             assert.equal(probe(mesh, x, 0, sign), null)
             assert.ok(probe(mesh, x, 13, sign) > 30)

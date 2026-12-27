@@ -8,6 +8,7 @@ import { PcbScene3dPreparedPolygon } from './PcbScene3dPreparedPolygon.mjs'
 /** Finds exposed lands beneath model terminals in the centered board frame. */
 export class PcbScene3dContactPads {
     #scene
+    #drillLookup
     #faces = new Map()
     #owners = new Map()
 
@@ -118,6 +119,7 @@ export class PcbScene3dContactPads {
         )
         const entries = []
         const pads = this.#scene?.detail?.pads
+        this.#drillLookup ??= PcbScene3dPadFactory.drillLookup(pads)
         const stack = new PcbScene3dPadSurfaceStack()
         for (const pad of Array.isArray(pads) ? pads : []) {
             if (!PcbScene3dPadFactory.hasVisibleSurface(pad, side)) continue
@@ -160,6 +162,7 @@ export class PcbScene3dContactPads {
             entries.push({
                 pad,
                 spec,
+                drillLookup: this.#drillLookup,
                 side,
                 z: PcbScene3dPadFactory.surfaceZ(this.#scene.board, lift),
                 drill: drill

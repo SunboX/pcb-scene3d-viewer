@@ -68,9 +68,7 @@ export class PcbScene3dPadFactory {
         const side = PcbScene3dPadFactory.#normalizeSide(options?.side)
         const mirrorY = Boolean(options?.mirrorY)
         const detail = { pads: pads || [] }
-        const boardDrills = PcbScene3dPadFactory.#indexDrills(
-            PcbScene3dDrillPathFactory.resolveBoardDrillSpecs(detail)
-        )
+        const cutoutsFor = this.drillLookup(detail.pads, mirrorY)
         const surfaceStack = new PcbScene3dPadSurfaceStack()
 
         const measure = PcbScene3dWorkProgress.forDetail(detail, options)
@@ -80,12 +78,7 @@ export class PcbScene3dPadFactory {
             }
 
             const spec = PcbScene3dPadFactory.resolvePadSurfaceSpec(pad, side)
-            const drillCutouts = PcbScene3dPadFactory.#resolvePadDrillCutouts(
-                pad,
-                spec,
-                boardDrills,
-                mirrorY
-            )
+            const drillCutouts = cutoutsFor(pad, spec)
             const geometryKey = PcbScene3dPadFactory.#buildGeometryCacheKey(
                 spec,
                 drillCutouts,
@@ -410,6 +403,15 @@ export class PcbScene3dPadFactory {
         return geometry
     }
 
+    /** Index the board's pad drills once and return cutouts in each land's axes. */
+    static drillLookup(pads, mirrorY = false) {
+        const index = this.#indexDrills(
+            PcbScene3dDrillPathFactory.resolveBoardDrillSpecs({ pads })
+        )
+        return (pad, spec) =>
+            this.#resolvePadDrillCutouts(pad, spec, index, mirrorY)
+    }
+
     /**
      * Match mask openings to the actual edge tessellation. Three doubles
      * the segment count of each arc, including the two arcs of a circle.
@@ -417,12 +419,10 @@ export class PcbScene3dPadFactory {
      * @returns {(pad: object, spec: object) => number} Pieces per quarter turn.
      */
     static cornerSampler(pads) {
-        const index = this.#indexDrills(
-            PcbScene3dDrillPathFactory.resolveBoardDrillSpecs({ pads })
-        )
+        const cutoutsFor = this.drillLookup(pads)
         return (pad, spec) => {
             if (spec.kind === 'polygon' || spec.kind === 'rect') return 0
-            const holes = this.#resolvePadDrillCutouts(pad, spec, index, false)
+            const holes = cutoutsFor(pad, spec)
             const circle = spec.kind === 'circle'
             if (circle && !holes.length) return this.#DISC_SEGMENTS / 4
             return this.#curveSegments(spec, holes) * (circle ? 1 : 2)

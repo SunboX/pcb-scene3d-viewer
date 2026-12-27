@@ -244,16 +244,40 @@ function through(side) {
     return scene
 }
 
-test('an omitted through pin receives a filled deposit on the solder side only', () => {
+test('a plated terminal without a pin stays open on both faces', () => {
     for (const side of ['top', 'bottom']) {
-        const mesh = render(through(side)).mesh
-        const hit = surface(mesh, side === 'top' ? 'bottom' : 'top')
-        assert.ok(hit(19, -22) && hit(31, -22))
-        assert.ok(!hit(40, -22))
+        const scene = through(side)
+        const [pad] = scene.detail.pads
+        pad.netIndex = 0
+        assert.equal(render(scene).mesh, undefined)
+        Object.assign(pad, { holeShape: 2, holeSlotLength: 30, rotation: 45 })
+        assert.equal(render(scene).mesh, undefined)
     }
 })
 
-test('an open pin section cannot suppress the deposit, while a complete section keeps the real fillet', () => {
+test('an empty mixed footprint gets deposits only on exposed surface pads', () => {
+    for (const side of ['top', 'bottom']) {
+        const scene = through(side)
+        const [smd] = sample(side).detail.pads
+        scene.detail.pads.push({ ...smd, x: smd.x + 60 })
+        const hit = surface(render(scene).mesh, side)
+        assert.ok(hit(79, -22))
+        assert.ok(!hit(19, -22) && !hit(31, -22))
+    }
+})
+
+test('a surface deposit follows the remaining copper around a separate drill', () => {
+    for (const side of ['top', 'bottom']) {
+        const scene = through(side)
+        const [smd] = sample(side).detail.pads
+        scene.detail.pads.push({ ...smd, y: smd.y + 14, rotation: 90 })
+        const hit = surface(render(scene).mesh, side)
+        assert.ok(!hit(19, -22) && !hit(19, -15))
+        assert.ok(hit(19, -8) && hit(19, 3))
+    }
+})
+
+test('only a complete pin section produces a through-hole fillet', () => {
     const pads = new PcbScene3dContactPads(through('top'))
     const lands = pads.owned(5)
     const land = lands.find((face) => face.side === 'bottom')
@@ -270,8 +294,7 @@ test('an open pin section cannot suppress the deposit, while a complete section 
     for (let i = 0; i < 3; i++)
         joints.addPin(land, [section[i], section[i + 1]], 16)
     assert.equal(joints.build(THREE), null)
-    const filled = surface(joints.build(THREE, lands), 'bottom')
-    assert.ok(filled(19, -22) && filled(31, -22))
+    assert.equal(joints.build(THREE, lands), null)
     joints.addPin(land, [section[3], section[0]], 16)
     const fillet = surface(joints.build(THREE, lands), 'bottom')
     assert.ok(!fillet(19, -22) && fillet(31, -22))

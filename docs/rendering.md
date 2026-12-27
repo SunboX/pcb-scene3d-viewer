@@ -239,12 +239,13 @@ survives camera motion, changes in load order and reloading the board.
   half hole from a closed via farther into the module.
 - Static models can supply contacts through explicit pin sections or opposing rows of
   owned pads along a body. Multiple pieces belonging to one component share the result.
-- When a terminal has no usable contact profile, a shallow deposit follows the exposed
-  footprint, including polygonal lands. A plated hole without a measured pin gets a
-  deposit on the solder side. The viewer never inserts a made-up pin.
+- A shallow deposit follows an exposed SMD land without a usable contact profile,
+  including polygonal lands. A separate drill that overlaps the land cuts through the
+  deposit. A plated hole stays open on both faces unless the viewer finds a matching
+  pin with a closed cross section. This decision is independent for each hole.
 - Population and ownership come from the scene. The viewer excludes declared DNP,
   mechanical features, test targets, registration marks and mask-only windows. Without
-  a model or population record, an assigned electrical terminal can still receive a
+  a model or population record, an assigned SMD terminal can still receive a
   deposit. A standalone board cannot establish which variant was assembled.
 
 These are real-time visual estimates. For comparison, the

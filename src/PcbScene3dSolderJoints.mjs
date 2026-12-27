@@ -172,12 +172,11 @@ export class PcbScene3dSolderJoints {
     build(THREE, terminals = [], side = 'top') {
         const positions = []
         const indices = []
-        // Count only profiles that actually produced triangles. For example,
-        // an open pin section can be rejected by the through-hole solver.
+        // Only surface pads can carry solder without a lead. A through hole
+        // needs a measured pin section that the fillet solver can close.
         const missing = new Map()
         for (const land of terminals) {
-            if (!this.#accepts(land)) continue
-            if (!missing.has(land.pad) || land.side !== side)
+            if (!land.spec.hasHole && land.side === side && this.#accepts(land))
                 missing.set(land.pad, land)
         }
         for (const [land, foot] of this.#feet) {
@@ -185,7 +184,6 @@ export class PcbScene3dSolderJoints {
             PcbScene3dSolderJoints.#append(land, foot, positions, indices)
             if (indices.length > before) missing.delete(land.pad)
         }
-        // Without a measured pin, close the barrel once on the solder side.
         for (const land of missing.values()) {
             const variation = PcbScene3dSolderJoints.#variation(land.pad)
             const margin = PcbScene3dSolderJoints.#margin(land, variation)

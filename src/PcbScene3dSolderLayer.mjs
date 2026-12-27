@@ -85,8 +85,7 @@ export class PcbScene3dSolderLayer {
                 const roots = fallbackRoots?.get(key)
                 if (roots?.size !== 1 || !terminals.length) continue
                 const [root] = roots
-                // A populated footprint without a model still carries solder.
-                // Its optional placeholder box has a separate display switch.
+                // Surface deposits are independent of the placeholder box.
                 this.register(
                     [],
                     PcbScene3dComponentAdjustment.findTargets(root),

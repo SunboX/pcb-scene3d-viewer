@@ -1,7 +1,8 @@
 import earcut from 'earcut'
+import { PcbScene3dCopperDrillCutoutBuilder } from './PcbScene3dCopperDrillCutoutBuilder.mjs'
 import { PcbScene3dPadOutline } from './PcbScene3dPadOutline.mjs'
 
-/** A pad-confined deposit where a component model omits the terminal. */
+/** A pad-confined surface deposit where a component model omits the terminal. */
 export class PcbScene3dSolderDeposit {
     /**
      * Sample a rounded rectangle by perimeter distance. This gives capsules
@@ -31,8 +32,7 @@ export class PcbScene3dSolderDeposit {
     }
 
     /**
-     * Place a low rounded meniscus without manufacturing a fictitious lead.
-     * A filled barrel rises towards the bore instead of spanning to the case.
+     * Place a low rounded meniscus on an exposed SMD land.
      * @param {object} land One exposed electrode in board coordinates.
      * @param {number} margin Edge inset in mils.
      * @param {object} variation Per-pad fill and wetting direction.
@@ -40,45 +40,53 @@ export class PcbScene3dSolderDeposit {
      * @param {number[]} indices Triangle corners.
      */
     static append(land, margin, variation, positions, indices) {
-        const { spec, drill } = land
+        const { spec } = land
         const w = spec.width / 2 - margin
         const h = spec.height / 2 - margin
         const span = Math.min(w, h)
         if (!(span > 0)) return
-        const rise = drill
-            ? Math.min(drill.diameter * 0.39, span * 0.56)
-            : Math.min(4.6, span * 0.38)
-        if (spec.regions) {
+        const rise = Math.min(4.6, span * 0.38)
+        const radius = Math.min(
+            span,
+            Math.max(land.radius - margin, span * 0.34)
+        )
+        const count = 40
+        // A composite terminal can have separate SMD and drilled copper
+        // records. Keep the deposit on the copper left around each bore.
+        const drills = land.drillLookup(land.pad, spec)
+        if (spec.regions || drills.length) {
+            const outline = spec.regions
+                ? PcbScene3dPadOutline.inset(spec.regions, margin)
+                : [
+                      [
+                          Array.from({ length: count }, (_, k) =>
+                              this.contour(k / count, w, h, radius)
+                          )
+                      ]
+                  ]
+            const cutouts = drills.map((drill) =>
+                PcbScene3dCopperDrillCutoutBuilder.cutout({
+                    ...drill,
+                    diameter: drill.diameter + 2 * margin,
+                    slotLength:
+                        drill.slotLength && drill.slotLength + 2 * margin
+                }).map(({ x, y }) => [x, y])
+            )
+            const regions = PcbScene3dPadOutline.subtract(outline, cutouts)
             this.#islands(
                 land,
-                margin,
+                regions,
                 rise * variation.amount,
                 positions,
                 indices
             )
             return
         }
-        const radius = Math.min(
-            span,
-            Math.max(land.radius - margin, span * 0.34)
-        )
-        const count = 40
         const first = positions.length / 3
-        // Smooth a slightly skewed crown into the perimeter. The offset is
-        // bounded by the land even for eccentric holes and slotted pins.
-        const dx = drill ? drill.x - land.x : 0
-        const dy = drill ? drill.y - land.y : 0
-        const cx = Math.max(-w / 2, Math.min(w / 2, dx * land.c + dy * land.s))
-        const cy = Math.max(-h / 2, Math.min(h / 2, dy * land.c - dx * land.s))
         const rings = 7
         for (let i = 0; i < rings; i++) {
-            const t = i / rings
-            const scale = 1 - t
-            // SMD solder rolls off near its perimeter. The filled via has
-            // a shallow toe, a steeper shoulder and a rounded crown.
-            const profile = drill
-                ? t * t * (3 - 2 * t)
-                : Math.sqrt(1 - scale * scale)
+            const scale = 1 - i / rings
+            const profile = Math.sqrt(1 - scale * scale)
             for (let k = 0; k < count; k++) {
                 const [x, y] = this.contour(k / count, w, h, radius)
                 const amount =
@@ -86,8 +94,8 @@ export class PcbScene3dSolderDeposit {
                     scale * ((variation.dx * x) / w + (variation.dy * y) / h)
                 this.#vertex(
                     land,
-                    x * scale + cx * t,
-                    y * scale + cy * t,
+                    x * scale,
+                    y * scale,
                     i === 0 ? -0.035 : rise * profile * amount,
                     positions
                 )
@@ -101,12 +109,11 @@ export class PcbScene3dSolderDeposit {
                 }
             }
         }
-        this.#vertex(land, cx, cy, rise * variation.amount, positions)
+        this.#vertex(land, 0, 0, rise * variation.amount, positions)
     }
 
     /** Respect concavities, islands and inner cutouts of custom copper. */
-    static #islands(land, margin, rise, positions, indices) {
-        const regions = PcbScene3dPadOutline.inset(land.spec.regions, margin)
+    static #islands(land, regions, rise, positions, indices) {
         for (const loops of regions) {
             const points = loops.flat()
             let offset = 0
