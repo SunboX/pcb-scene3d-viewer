@@ -376,6 +376,11 @@ export class PcbScene3dExternalModels {
             PcbScene3dExternalModels.#resolveSourceFrameScale(placement)
         viewCompensationGroup.userData.scene3dViewCompensationAxes =
             PcbScene3dExternalModels.#resolveViewCompensationAxes(placement)
+        // The frame of a model differs from a mirrored board in y alone, no
+        // matter on which axis the active view mirrors the scene.
+        viewCompensationGroup.userData.scene3dViewCompensationAxisSources = {
+            y: 'board-mirror'
+        }
         PcbScene3dViewCompensation.applyToGroup(
             viewCompensationGroup,
             modelViewScale
@@ -577,7 +582,7 @@ export class PcbScene3dExternalModels {
     static #resolveViewCompensationAxes(placement) {
         if (placement?.sourceFrameScale) return { x: false, y: false, z: false }
         if (!PcbScene3dExternalModels.#isEmbeddedExternalModel(placement)) {
-            return {}
+            return { x: false, y: true, z: false }
         }
 
         return { x: false, y: false, z: false }

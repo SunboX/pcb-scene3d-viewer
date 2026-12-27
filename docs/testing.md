@@ -21,6 +21,8 @@ The test suite covers:
   meets, and every place is drawn once;
 - strokes that name holes: open in bare copper, with walls, and in exported boards, and cut exactly
   as in a general comparison of polygons;
+- models from separate files: an unsymmetric model keeps its place on the board in every view, on
+  both sides, turned, and after each change of the view;
 - walls of slots: copper for pads that are larger than their slot or that are only its barrel;
 - pads with equal outlines and their common shape, copper below turned pads, silkscreen that
   is only cut near its own lines, and the rows of a model that its scene is built from;

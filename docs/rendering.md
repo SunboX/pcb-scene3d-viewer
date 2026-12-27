@@ -51,6 +51,14 @@ sheets of at most 2048 by 2048 pixels, and one mesh shows all texts of a sheet.
   a second geometry for that, and `PcbScene3dViewCompensation` takes the one that fits.
 - Inverted texts and texts that are larger than a sheet keep their own picture.
 
+## Models in mirrored views
+
+A scene that counts `y` down is mirrored for the view, on `y` from the top and on `x` from the
+bottom. Model files have right-handed axes of their own. Their frame therefore always differs from
+such a board in `y`, whichever axis the view mirrors, and `PcbScene3dViewCompensation` turns only
+that axis over. Models that are embedded in a board file and scenes that count `y` up do not
+change with the view.
+
 ## Picking
 
 A click and every move of the pointer send a ray through the view. `PcbScene3dTriangleBlocks`
