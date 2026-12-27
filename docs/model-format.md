@@ -310,14 +310,39 @@ silkscreen and on copper. `hAlign` (`left`, `center`, `right`) and `vAlign` (`ce
 `top`, anything else for the first baseline) say how they lie around `x` and `y`. Copper
 texts below the solder mask have the color of covered copper.
 
+An outline text with `isInverted` is a filled area with the letters cut out of it. The
+scene states both in `invertedArea`, because every format has its own rules for them:
+
+```js
+{
+    x: 0, y: -200, width: 400, height: 200, // Upper left corner and size
+    fontSize: 100,
+    lines: [{ text: 'A1', x: 118, y: -65, width: 164 }]
+}
+```
+
+All lengths are in mils. The places count from `x` and `y` of the text, to the right and
+down, before it is mirrored and turned. In a line, `x` is the left edge of what is visible
+of the letters, `width` its width, and `y` the baseline. The letters are stretched to this
+width, so they fit even if the browser lacks their font. An area without a finite number
+in every field, or without `lines`, is not used.
+
+Without `invertedArea`, the viewer measures the letters. The area then reaches
+`marginBorderWidth` around them. With `useInvertedRectangle`, it has the size
+`textboxRectWidth` by `textboxRectHeight`, and its lower left corner is the place of the
+text. `textboxRectJustification` says at which of nine points it holds the letters, by
+columns from the upper left (1) to the lower right (9), and `textOffsetMil` how far they
+stay away from the edges that they are aligned to.
+
 `sizeX` is the width of stroke letters and `sizeY` their height.
 
 Assembly exports write texts with the same strokes as the 3D view. Every connected shape
 of a text is a body of its own, named `silkscreen-top-text-1` or
 `silkscreen-top-text-1-island-2`. Texts in an outline font are written in the stroke font
-at the size of their own, inverted ones as a rectangle with the letters cut out, because
-their shapes are not available. `PcbAssemblyBoardArtwork.apply()` leaves the bodies of texts
-out on a side that gets a picture, since the picture shows them.
+at the size of their own, because their shapes are not available. Inverted ones are the
+filled area of the view, and their letters keep to the room that they have there.
+`PcbAssemblyBoardArtwork.apply()` leaves the bodies of texts out on a side that gets a
+picture, since the picture shows them.
 
 Fills of the silkscreen state their outline in `points` and their openings in `holes`. In
 the view, an edge of 0.75 mil around every outline closes gaps between neighbors. A fill

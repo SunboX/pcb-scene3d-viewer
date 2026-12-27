@@ -110,6 +110,9 @@ Version 2.2.11 makes GLB files of exported boards about two to twelve times smal
 Version 2.2.12 clips exported silkscreen to each board piece on both faces. See the
 [2.2.12 release notes](docs/release-notes-v2.2.12.md).
 
+Version 2.2.13 puts the filled areas of inverted texts where the source has them, in the view and
+in exported boards. See the [2.2.13 release notes](docs/release-notes-v2.2.13.md).
+
 Version 2.1.8 uses Three.js 0.188.0 and keeps drill walls facing into each hole regardless of
 the direction of the outline. See the [2.1.8 release notes](docs/release-notes-v2.1.8.md).
 

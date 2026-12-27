@@ -20,7 +20,8 @@ const OUTLINE_BOLD_STEM = 0.14
  *
  * Texts have the strokes and the place they have in the 3D view. Outline fonts
  * are not available as shapes, so their texts are written in the stroke font at
- * the size of the outline font.
+ * the size of the outline font. The filled area of an inverted text is the one
+ * of the 3D view, and its letters fill the place that they have there.
  */
 export class PcbAssemblyTextMeshBuilder {
     /**
@@ -66,13 +67,32 @@ export class PcbAssemblyTextMeshBuilder {
             )
         }
 
-        const outline = PcbAssemblyTextMeshBuilder.#outlineText(text)
-        const letters = PcbAssemblyTextMeshBuilder.#union(
-            PcbAssemblyTextMeshBuilder.#strokePolygons(outline)
-        )
-        if (!text.isInverted) return letters
+        if (!text.isInverted) {
+            return PcbAssemblyTextMeshBuilder.#union(
+                PcbAssemblyTextMeshBuilder.#strokePolygons(
+                    PcbAssemblyTextMeshBuilder.#outlineText(
+                        text,
+                        PcbScene3dTrueTypeTextFactory.emSize(text)
+                    )
+                )
+            )
+        }
 
-        const plate = PcbAssemblyTextMeshBuilder.#plate(text, outline)
+        const area = PcbScene3dTrueTypeTextFactory.invertedArea(text, (em) =>
+            PcbAssemblyTextMeshBuilder.#measureLines(text, em)
+        )
+        const letters = PcbAssemblyTextMeshBuilder.#union(
+            area.lines.flatMap((line) =>
+                PcbAssemblyTextMeshBuilder.#strokePolygons(
+                    PcbAssemblyTextMeshBuilder.#cutLine(
+                        text,
+                        line,
+                        area.fontSize
+                    )
+                )
+            )
+        )
+        const plate = PcbAssemblyTextMeshBuilder.#plate(text, area)
         try {
             return letters.length
                 ? polygonClipping.difference(plate, letters)
@@ -123,10 +143,10 @@ export class PcbAssemblyTextMeshBuilder {
     /**
      * States an outline text as a stroke text of the same size.
      * @param {object} text Outline text.
+     * @param {number} em Size of the font em.
      * @returns {object}
      */
-    static #outlineText(text) {
-        const em = PcbScene3dTrueTypeTextFactory.emSize(text)
+    static #outlineText(text, em) {
         const value = String(text.value ?? text.text ?? '').replaceAll('\r', '')
 
         return {
@@ -165,27 +185,70 @@ export class PcbAssemblyTextMeshBuilder {
     }
 
     /**
-     * Builds the filled rectangle around an inverted text.
+     * States one line of an inverted text as a stroke text at its place in the
+     * filled area. When the scene knows how wide the visible letters of the
+     * outline font are, the pen stays within them.
+     * @param {object} text Inverted text.
+     * @param {{ text: string, x: number, y: number, width?: number }} line Line of its area.
+     * @param {number} em Size of the font em.
+     * @returns {object}
+     */
+    static #cutLine(text, line, em) {
+        const outline = PcbAssemblyTextMeshBuilder.#outlineText(
+            { ...text, value: line.text, hAlign: 'left', vAlign: 'baseline' },
+            em
+        )
+        const pen = line.width ? Math.min(outline.thickness, line.width) : 0
+
+        return {
+            ...outline,
+            ...PcbScene3dCopperTextFactory.placePoint(text, {
+                x: Number(text.x || 0) + line.x + pen / 2,
+                y: Number(text.y || 0) + line.y - pen / 2
+            }),
+            ...(pen > 0 && {
+                thickness: pen,
+                sizeY: outline.sizeY - pen,
+                strokeSpanMil: line.width - pen
+            })
+        }
+    }
+
+    /**
+     * Measures the lines of an outline text in the stroke font.
      * @param {object} text Outline text.
-     * @param {object} outline The same text, stated as a stroke text.
+     * @param {number} em Size of the font em.
+     * @returns {import('./PcbScene3dInvertedTextArea.mjs').PcbScene3dMeasuredLines}
+     */
+    static #measureLines(text, em) {
+        const { value, sizeX, sizeY, lineSpacing } =
+            PcbAssemblyTextMeshBuilder.#outlineText(text, em)
+        const lines = value.split('\n')
+        const lineWidths = lines.map((line) =>
+            PcbScene3dStrokeFont.measureLine(line, sizeX)
+        )
+
+        return {
+            lines,
+            lineWidths,
+            width: Math.max(...lineWidths),
+            height:
+                lineSpacing / OUTLINE_LINE_HEIGHT +
+                lineSpacing * (lines.length - 1),
+            ascent: sizeY,
+            lineHeight: lineSpacing
+        }
+    }
+
+    /**
+     * Builds the outline of a filled area.
+     * @param {object} text Inverted text.
+     * @param {import('./PcbScene3dInvertedTextArea.mjs').PcbScene3dInvertedArea} area Filled area.
      * @returns {number[][][]}
      */
-    static #plate(text, outline) {
-        const lines = outline.value.split('\n')
-        const { width, height, anchorX, anchorY } =
-            PcbScene3dTrueTypeTextFactory.invertedPlate(text, {
-                width: Math.max(
-                    ...lines.map((line) =>
-                        PcbScene3dStrokeFont.measureLine(line, outline.sizeX)
-                    )
-                ),
-                height:
-                    outline.lineSpacing / OUTLINE_LINE_HEIGHT +
-                    outline.lineSpacing * (lines.length - 1),
-                ascent: outline.sizeY
-            })
-        const left = Number(text.x || 0) - anchorX
-        const top = Number(text.y || 0) - anchorY
+    static #plate(text, { x, y, width, height }) {
+        const left = Number(text.x || 0) + x
+        const top = Number(text.y || 0) + y
 
         return [
             [
@@ -193,10 +256,10 @@ export class PcbAssemblyTextMeshBuilder {
                 [left + width, top],
                 [left + width, top + height],
                 [left, top + height]
-            ].map(([x, y]) => {
+            ].map(([cornerX, cornerY]) => {
                 const point = PcbScene3dCopperTextFactory.placePoint(text, {
-                    x,
-                    y
+                    x: cornerX,
+                    y: cornerY
                 })
                 return [point.x, point.y]
             })

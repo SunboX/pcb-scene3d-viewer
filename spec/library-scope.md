@@ -34,6 +34,9 @@ scene descriptions.
 - The interactive view and assembly exports clip silkscreen strokes, fills
   and text to each board piece on both sides, including routed cutouts.
   Exported ink forms closed bodies at cut edges. Source graphics stay intact.
+- Inverted texts in outline fonts as filled areas with their letters cut out. The
+  scene states the area and the place of the letters. The view and assembly
+  exports show the same area.
 - Exported boards with every hole and cutout open on each face that it reaches,
   below all copper, silkscreen, solder paste, and texts. The bodies are closed,
   so that CAD programs read them as solids. Tracks whose ends meet are one body.

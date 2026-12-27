@@ -1,3 +1,4 @@
+import { PcbScene3dInvertedTextArea } from './PcbScene3dInvertedTextArea.mjs'
 import { PcbScene3dOutlineTextAlignment } from './PcbScene3dOutlineTextAlignment.mjs'
 import { PcbScene3dMaterialFinish } from './PcbScene3dMaterialFinish.mjs'
 import { PcbScene3dTextSheets } from './PcbScene3dTextSheets.mjs'
@@ -71,27 +72,24 @@ export class PcbScene3dTrueTypeTextFactory {
     }
 
     /**
-     * Resolves the filled rectangle behind an inverted text. It starts on the
-     * left above the anchor of the text, which lies on the first baseline.
+     * Resolves the filled area of an inverted text and the lines that are cut
+     * out of it.
      * @param {object} text
-     * @param {{ width: number, height: number, ascent: number }} metrics Size of the written lines.
-     * @returns {{ width: number, height: number, anchorX: number, anchorY: number }}
+     * @param {(fontSize: number) => import('./PcbScene3dInvertedTextArea.mjs').PcbScene3dMeasuredLines} measure Measures the lines when the scene does not state the area.
+     * @returns {import('./PcbScene3dInvertedTextArea.mjs').PcbScene3dInvertedArea}
      */
-    static invertedPlate(text, metrics) {
-        const padding = PcbScene3dTrueTypeTextFactory.#resolveTexturePadding(
-            text,
-            PcbScene3dTrueTypeTextFactory.#textHeight(text),
-            true
-        )
-        const { width, height, anchorX, anchorY } =
-            PcbScene3dTrueTypeTextFactory.#resolveTextureLayout(
-                text,
-                metrics,
-                padding,
-                true
-            )
+    static invertedArea(text, measure) {
+        const fontSize = PcbScene3dTrueTypeTextFactory.#textHeight(text)
+        const margin = Number(text.marginBorderWidth)
 
-        return { width, height, anchorX, anchorY }
+        return PcbScene3dInvertedTextArea.resolve(
+            text,
+            fontSize,
+            Number.isFinite(margin) && margin >= 0
+                ? margin
+                : PcbScene3dTrueTypeTextFactory.#texturePadding(fontSize),
+            () => measure(fontSize)
+        )
     }
 
     /**
@@ -291,53 +289,84 @@ export class PcbScene3dTrueTypeTextFactory {
      * picture that belongs to it.
      * @param {CanvasRenderingContext2D} context Context that measures letters.
      * @param {object} text
-     * @returns {{ layout: { width: number, height: number, baselineX: number, baselineY: number, anchorX: number, anchorY: number }, picture: { width: number, height: number, paint: (canvas: HTMLCanvasElement, x: number, y: number) => void } }}
+     * @returns {{ layout: { width: number, height: number, anchorX: number, anchorY: number }, picture: import('./PcbScene3dTextSheets.mjs').PcbScene3dTextPlane['picture'] }}
      */
     static #buildPicture(context, text) {
-        const knockout = Boolean(text?.isInverted)
-        const scale = PcbScene3dTrueTypeTextFactory.#CANVAS_SCALE
-        const lines = PcbScene3dTrueTypeTextFactory.#textLines(text)
+        if (text?.isInverted) {
+            return PcbScene3dTrueTypeTextFactory.#buildInvertedPicture(
+                context,
+                text
+            )
+        }
         const fontSize = PcbScene3dTrueTypeTextFactory.#textHeight(text)
-        const font = PcbScene3dTrueTypeTextFactory.#buildCanvasFont(
-            text,
-            fontSize
-        )
         const metrics = PcbScene3dTrueTypeTextFactory.#measureLines(
             context,
-            lines,
-            font,
-            fontSize
-        )
-        const padding = PcbScene3dTrueTypeTextFactory.#resolveTexturePadding(
             text,
-            fontSize,
-            knockout
+            fontSize
         )
         const layout = PcbScene3dTrueTypeTextFactory.#resolveTextureLayout(
             text,
             metrics,
-            padding,
-            knockout
+            PcbScene3dTrueTypeTextFactory.#texturePadding(fontSize)
         )
 
         return {
             layout,
-            picture: {
-                width: Math.ceil(layout.width * scale),
-                height: Math.ceil(layout.height * scale),
-                paint: (canvas, x, y) =>
-                    PcbScene3dTrueTypeTextFactory.#drawText(
-                        canvas,
-                        text,
-                        lines,
-                        font,
-                        knockout,
-                        metrics,
-                        layout,
-                        x,
-                        y
-                    )
-            }
+            picture: PcbScene3dTrueTypeTextFactory.#picture(
+                layout,
+                metrics.font,
+                false,
+                (canvas) =>
+                    metrics.lines.forEach((line, index) => {
+                        canvas.fillText(
+                            line,
+                            layout.baselineX +
+                                PcbScene3dOutlineTextAlignment.indent(
+                                    text,
+                                    metrics.width,
+                                    metrics.lineWidths[index]
+                                ),
+                            layout.baselineY + metrics.lineHeight * index
+                        )
+                    })
+            )
+        }
+    }
+
+    /**
+     * Resolves the dimensions and the coverage picture of a filled area whose
+     * letters are cut out.
+     * @param {CanvasRenderingContext2D} context Context that measures letters.
+     * @param {object} text Inverted text.
+     * @returns {ReturnType<typeof PcbScene3dTrueTypeTextFactory.#buildPicture>}
+     */
+    static #buildInvertedPicture(context, text) {
+        const area = PcbScene3dTrueTypeTextFactory.invertedArea(
+            text,
+            (fontSize) =>
+                PcbScene3dTrueTypeTextFactory.#measureLines(
+                    context,
+                    text,
+                    fontSize
+                )
+        )
+
+        return {
+            layout: {
+                width: area.width,
+                height: area.height,
+                anchorX: -area.x,
+                anchorY: -area.y
+            },
+            picture: PcbScene3dTrueTypeTextFactory.#picture(
+                area,
+                PcbScene3dTrueTypeTextFactory.#buildCanvasFont(
+                    text,
+                    area.fontSize
+                ),
+                true,
+                (canvas) => PcbScene3dInvertedTextArea.write(canvas, area)
+            )
         }
     }
 
@@ -558,27 +587,15 @@ export class PcbScene3dTrueTypeTextFactory {
     }
 
     /**
-     * Resolves transparent texture padding around one text run.
-     * @param {object} text
+     * Resolves the room around one text run.
      * @param {number} fontSize
-     * @param {boolean} knockout
      * @returns {number}
      */
-    static #resolveTexturePadding(text, fontSize, knockout) {
-        const basePadding = Math.max(
+    static #texturePadding(fontSize) {
+        return Math.max(
             fontSize * PcbScene3dTrueTypeTextFactory.#TEXTURE_PADDING_RATIO,
             PcbScene3dTrueTypeTextFactory.#MIN_CANVAS_PADDING
         )
-
-        if (!knockout) {
-            return basePadding
-        }
-
-        const marginBorderWidth = Number(text?.marginBorderWidth)
-
-        return Number.isFinite(marginBorderWidth) && marginBorderWidth >= 0
-            ? marginBorderWidth
-            : basePadding
     }
 
     /**
@@ -662,12 +679,16 @@ export class PcbScene3dTrueTypeTextFactory {
     /**
      * Measures text lines with browser font metrics and stable fallbacks.
      * @param {CanvasRenderingContext2D} context
-     * @param {string[]} lines
-     * @param {string} font
+     * @param {object} text
      * @param {number} fontSize
-     * @returns {{ width: number, lineWidths: number[], height: number, ascent: number, descent: number, lineHeight: number }}
+     * @returns {import('./PcbScene3dInvertedTextArea.mjs').PcbScene3dMeasuredLines & { font: string }}
      */
-    static #measureLines(context, lines, font, fontSize) {
+    static #measureLines(context, text, fontSize) {
+        const lines = PcbScene3dTrueTypeTextFactory.#textLines(text)
+        const font = PcbScene3dTrueTypeTextFactory.#buildCanvasFont(
+            text,
+            fontSize
+        )
         context.font = font
 
         const measured = lines.map((line) => context.measureText(line || ' '))
@@ -690,11 +711,12 @@ export class PcbScene3dTrueTypeTextFactory {
         const lineWidths = measured.map((metric) => Number(metric.width))
 
         return {
+            font,
+            lines,
             width: Math.max(...lineWidths),
             lineWidths,
             height: glyphHeight + lineHeight * (lines.length - 1),
             ascent,
-            descent,
             lineHeight
         }
     }
@@ -708,207 +730,63 @@ export class PcbScene3dTrueTypeTextFactory {
         return values.length ? Math.max(...values) : fallback
     }
 
-    /** @param {object} text @param {{ width: number, height: number, ascent: number }} metrics @param {number} padding @param {boolean} knockout @returns {{ width: number, height: number, baselineX: number, baselineY: number, anchorX: number, anchorY: number }} */
-    static #resolveTextureLayout(text, metrics, padding, knockout) {
-        const authoredRectangle =
-            PcbScene3dTrueTypeTextFactory.#resolveAuthoredRectangle(
-                text,
-                knockout
-            )
-        const width =
-            authoredRectangle?.width || Math.max(metrics.width, 1) + padding * 2
-        const height =
-            authoredRectangle?.height ||
-            Math.max(metrics.height, 1) + padding * 2
-
-        if (!authoredRectangle) {
-            return {
-                width,
-                height,
-                baselineX: padding,
-                baselineY: padding + Number(metrics.ascent || 0),
-                ...PcbScene3dOutlineTextAlignment.anchor(
-                    text,
-                    { width, height, margin: padding },
-                    padding,
-                    padding + Number(metrics.ascent || 0)
-                )
-            }
-        }
-        const baselineX = PcbScene3dTrueTypeTextFactory.#authoredBaselineX(
-            text,
-            metrics,
-            authoredRectangle.width,
-            padding
-        )
-        const baselineY = PcbScene3dTrueTypeTextFactory.#authoredBaselineY(
-            text,
-            metrics,
-            authoredRectangle.height,
-            padding
-        )
+    /** @param {object} text @param {{ width: number, height: number, ascent: number }} metrics @param {number} padding @returns {{ width: number, height: number, baselineX: number, baselineY: number, anchorX: number, anchorY: number }} */
+    static #resolveTextureLayout(text, metrics, padding) {
+        const width = Math.max(metrics.width, 1) + padding * 2
+        const height = Math.max(metrics.height, 1) + padding * 2
+        const baselineY = padding + Number(metrics.ascent || 0)
 
         return {
             width,
             height,
-            baselineX,
+            baselineX: padding,
             baselineY,
             ...PcbScene3dOutlineTextAlignment.anchor(
                 text,
-                { width, height, margin: 0 },
-                baselineX,
+                { width, height, margin: padding },
+                padding,
                 baselineY
             )
         }
     }
 
     /**
-     * Resolves authored inverted rectangle dimensions from source metadata.
-     * @param {object} text
-     * @param {boolean} knockout
-     * @returns {{ width: number, height: number } | null}
-     */
-    static #resolveAuthoredRectangle(text, knockout) {
-        const width = Number(text?.textboxRectWidth)
-        const height = Number(text?.textboxRectHeight)
-
-        if (
-            !knockout ||
-            !Boolean(text?.useInvertedRectangle) ||
-            !Number.isFinite(width) ||
-            !Number.isFinite(height) ||
-            width <= 0 ||
-            height <= 0
-        ) {
-            return null
-        }
-
-        return { width, height }
-    }
-
-    /**
-     * Resolves horizontal baseline inside an authored rectangle.
-     * @param {object} text
-     * @param {{ width: number }} metrics
-     * @param {number} width
-     * @param {number} padding
-     * @returns {number}
-     */
-    static #authoredBaselineX(text, metrics, width, padding) {
-        const column = PcbScene3dTrueTypeTextFactory.#justificationColumn(text)
-        const remainingWidth = Math.max(width - Number(metrics.width || 0), 0)
-
-        if (column === 1) {
-            return remainingWidth / 2
-        }
-
-        if (column === 2) {
-            return remainingWidth
-        }
-
-        return Math.min(padding, remainingWidth)
-    }
-
-    /**
-     * Resolves vertical baseline inside an authored rectangle.
-     * @param {object} text
-     * @param {{ height: number, ascent: number }} metrics
-     * @param {number} height
-     * @param {number} padding
-     * @returns {number}
-     */
-    static #authoredBaselineY(text, metrics, height, padding) {
-        const row = PcbScene3dTrueTypeTextFactory.#justificationRow(text)
-        const remainingHeight = Math.max(
-            height - Number(metrics.height || 0),
-            0
-        )
-
-        if (row === 1) {
-            return remainingHeight / 2 + Number(metrics.ascent || 0)
-        }
-
-        if (row === 2) {
-            return remainingHeight + Number(metrics.ascent || 0)
-        }
-
-        return Math.min(padding, remainingHeight) + Number(metrics.ascent || 0)
-    }
-
-    /** @param {object} text @returns {0 | 1 | 2 | null} */
-    static #justificationColumn(text) {
-        const justification = Number(text?.textboxRectJustification)
-
-        return Number.isInteger(justification) && justification > 0
-            ? Math.max(0, Math.min(2, Math.floor((justification - 1) / 3)))
-            : null
-    }
-
-    /** @param {object} text @returns {0 | 1 | 2 | null} */
-    static #justificationRow(text) {
-        const justification = Number(text?.textboxRectJustification)
-
-        return Number.isInteger(justification) && justification > 0
-            ? (justification - 1) % 3
-            : null
-    }
-
-    /**
-     * Draws the coverage of one text: white where its color is, black elsewhere.
+     * States the size of a coverage picture and what paints it: white where the
+     * color of the text is, black elsewhere.
      * The picture has neither the color nor transparent pixels, because those
      * are black and would darken the edges when the graphics card averages.
-     * @param {HTMLCanvasElement} canvas
-     * @param {object} text
-     * @param {string[]} lines
+     * @param {{ width: number, height: number }} size Size in mil.
      * @param {string} font
-     * @param {boolean} knockout Whether the letters are cut out of a rectangle.
-     * @param {{ width: number, lineWidths: number[], lineHeight: number }} metrics
-     * @param {{ width: number, height: number, baselineX: number, baselineY: number }} layout
-     * @param {number} x First column of the picture on the canvas.
-     * @param {number} y First row of the picture on the canvas.
-     * @returns {void}
+     * @param {boolean} isInverted Whether the letters are cut out of a filled area.
+     * @param {(context: CanvasRenderingContext2D) => void} write Writes the letters, counted in mil from the upper left corner.
+     * @returns {import('./PcbScene3dTextSheets.mjs').PcbScene3dTextPlane['picture']}
      */
-    static #drawText(
-        canvas,
-        text,
-        lines,
-        font,
-        knockout,
-        metrics,
-        layout,
-        x,
-        y
-    ) {
-        const context = canvas.getContext('2d')
+    static #picture({ width, height }, font, isInverted, write) {
         const scale = PcbScene3dTrueTypeTextFactory.#CANVAS_SCALE
-        const { width, height, baselineX, baselineY } = layout
 
-        // Letters that reach beyond their picture must not touch the next one.
-        context.setTransform?.(scale, 0, 0, scale, x, y)
-        context.save?.()
-        context.beginPath?.()
-        context.rect?.(0, 0, width, height)
-        context.clip?.()
-        context.fillStyle = knockout ? COVERED : UNCOVERED
-        context.fillRect?.(0, 0, width, height)
-        context.font = font
-        context.textAlign = 'left'
-        context.textBaseline = 'alphabetic'
+        return {
+            width: Math.ceil(width * scale),
+            height: Math.ceil(height * scale),
+            paint(canvas, x, y) {
+                const context = canvas.getContext('2d')
 
-        context.fillStyle = knockout ? UNCOVERED : COVERED
-        lines.forEach((line, index) => {
-            context.fillText(
-                line,
-                baselineX +
-                    PcbScene3dOutlineTextAlignment.indent(
-                        text,
-                        metrics.width,
-                        metrics.lineWidths[index]
-                    ),
-                baselineY + metrics.lineHeight * index
-            )
-        })
-        context.restore?.()
+                // Letters that reach beyond their picture must not touch the
+                // next one.
+                context.setTransform?.(scale, 0, 0, scale, x, y)
+                context.save?.()
+                context.beginPath?.()
+                context.rect?.(0, 0, width, height)
+                context.clip?.()
+                context.fillStyle = isInverted ? COVERED : UNCOVERED
+                context.fillRect?.(0, 0, width, height)
+                context.font = font
+                context.textAlign = 'left'
+                context.textBaseline = 'alphabetic'
+                context.fillStyle = isInverted ? UNCOVERED : COVERED
+                write(context)
+                context.restore?.()
+            }
+        }
     }
 
     /**

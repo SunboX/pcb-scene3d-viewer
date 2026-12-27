@@ -51,6 +51,10 @@ sheets of at most 2048 by 2048 pixels, and one mesh shows all texts of a sheet.
   a second geometry for that, and `PcbScene3dViewCompensation` takes the one that fits.
 - Inverted texts and texts that are larger than a sheet keep their own picture.
 
+`PcbScene3dInvertedTextArea` resolves the filled area of an inverted text for the view and for
+exported boards, so both have it at the same place. It takes the area that the scene states and
+measures the letters only if there is none.
+
 ## Models in mirrored views
 
 A scene that counts `y` down is mirrored for the view, on `y` from the top and on `x` from the
