@@ -86,6 +86,9 @@ Version 2.2.3 shows separate model files the right way round in the bottom view.
 Version 2.2.4 keeps empty through holes open on both faces. Surface pads still receive solder
 around overlapping drills. See the [2.2.4 release notes](docs/release-notes-v2.2.4.md).
 
+Version 2.2.5 tells when a 3D model is only a Git LFS pointer. See the
+[2.2.5 release notes](docs/release-notes-v2.2.5.md).
+
 Version 2.1.8 uses Three.js 0.188.0 and keeps drill walls facing into each hole regardless of
 the direction of the outline. See the [2.1.8 release notes](docs/release-notes-v2.1.8.md).
 
