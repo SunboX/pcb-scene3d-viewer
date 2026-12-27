@@ -3,6 +3,7 @@ import { PcbAssemblyTextModelMeshParser } from './PcbAssemblyTextModelMeshParser
 import { PcbAssemblyThreeMfModelMeshParser } from './PcbAssemblyThreeMfModelMeshParser.mjs'
 import { PcbAssemblyVrmlModelMeshParser } from './PcbAssemblyVrmlModelMeshParser.mjs'
 import { PcbScene3dDescriptorSafeRecord } from './PcbScene3dDescriptorSafeRecord.mjs'
+import { PcbScene3dGitLfsPointer } from './PcbScene3dGitLfsPointer.mjs'
 import { PcbScene3dModelContent } from './PcbScene3dModelContent.mjs'
 import { PcbScene3dStepLoader } from './PcbScene3dStepLoader.mjs'
 
@@ -49,6 +50,8 @@ export class PcbAssemblyModelMeshLoader {
             return this.#loadStepMeshes(model)
         }
 
+        // The STEP loader checks its content itself.
+        await PcbScene3dGitLfsPointer.assertModel(model)
         if (format === 'wrl' || format === 'vrml') {
             return this.#loadWrlMeshes(model)
         }
