@@ -92,6 +92,18 @@ An area without such a side lies either beside an earlier one or completely in i
 whole or not at all. Most covered vias lie in a ground plane like this, and a comparison with
 thousands of its corners would take milliseconds for each of them.
 
+## Silkscreen at the board edge
+
+The interactive 3D view clips the finished print on both faces. `PcbScene3dInkClipper` uses the
+same contours and routed cutouts as the board body. Spatial indexes for the boundaries and the
+triangulated board face are shared across batches. Ink away from an edge can be kept or dropped
+as a whole. At an edge, the clipper intersects the ink triangles with the nearby board faces and
+interpolates heights, normals and texture coordinates. Both orientations of a font sheet are
+clipped in board coordinates before the camera moves.
+
+The clipper runs before merging and fitting the ink to the surface. It leaves solder paste,
+the source artwork and assembly exports unchanged.
+
 ## Drills in artwork and copper
 
 `PcbScene3dPrismCutter` takes drills, pads, and other openings out of tracks, texts, and fills. It

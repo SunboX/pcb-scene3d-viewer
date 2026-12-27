@@ -15,6 +15,24 @@ export class PcbScene3dBoardShapeFactory {
     static curveSegments = 8
 
     /**
+     * Resolves independently renderable contours while preserving legacy boards.
+     * @param {object} board Aggregate board metadata.
+     * @returns {object[]}
+     */
+    static boardContours(board) {
+        const contours = Array.isArray(board?.contours)
+            ? board.contours.filter(Boolean)
+            : []
+        if (!contours.length) return [board || {}]
+
+        return contours.map((contour) => ({
+            ...board,
+            ...contour,
+            contours: []
+        }))
+    }
+
+    /**
      * Builds one board shape with drill holes. Of a board that milled ways cut
      * into pieces it is the largest one.
      * @param {any} THREE
@@ -87,19 +105,22 @@ export class PcbScene3dBoardShapeFactory {
      * @param {{ widthMil?: number, heightMil?: number, segments?: Array<Record<string, number | string>> }} board
      * @param {{ pads?: any[], vias?: any[] }} detail
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
+     * @param {{ omitInnerCircles?: boolean }} [options] Skip interior round drills already handled by a separate cutter.
      * @returns {any[]} Shapes, the largest one first.
      */
     static buildShapes(
         THREE,
         board,
         detail = {},
-        normalizeBoardPoint = (x, y) => ({ x, y })
+        normalizeBoardPoint = (x, y) => ({ x, y }),
+        options = {}
     ) {
         return PcbScene3dBoardShapeFactory.#resolvePieces(
             THREE,
             board,
             detail,
-            normalizeBoardPoint
+            normalizeBoardPoint,
+            options
         ).pieces.map(({ shape, holes }) => {
             for (const { path, points } of holes) {
                 shape.holes.push(
@@ -150,9 +171,16 @@ export class PcbScene3dBoardShapeFactory {
      * @param {{ widthMil?: number, heightMil?: number, segments?: Array<Record<string, number | string>> }} board
      * @param {{ pads?: any[], vias?: any[] }} detail
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
+     * @param {{ omitInnerCircles?: boolean }} [options] Skip interior round drills.
      * @returns {{ pieces: { shape: any, holes: import('./PcbScene3dHoleUnion.mjs').Hole[] }[], edgeCutouts: object[], innerCutouts: object[] }} Pieces, the largest one first, and the drills on the edge and all others.
      */
-    static #resolvePieces(THREE, board, detail, normalizeBoardPoint) {
+    static #resolvePieces(
+        THREE,
+        board,
+        detail,
+        normalizeBoardPoint,
+        { omitInnerCircles = false } = {}
+    ) {
         const { shape, contourPoints, edgeCutouts, innerCutouts } =
             PcbScene3dBoardShapeFactory.#resolveOutline(
                 THREE,
@@ -167,7 +195,9 @@ export class PcbScene3dBoardShapeFactory {
         )
         const pieces = PcbScene3dBoardPieces.resolve(contourPoints, [
             ...boardCutouts,
-            ...innerCutouts
+            ...(omitInnerCircles
+                ? innerCutouts.filter((drill) => !drill.isCircular)
+                : innerCutouts)
         ]).map(({ outline, holes }) => ({
             shape:
                 outline === contourPoints

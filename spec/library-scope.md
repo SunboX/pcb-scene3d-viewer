@@ -31,6 +31,8 @@ scene descriptions.
   portions of the laminate edge receive the adjacent face's color.
 - Board, copper, via, drill, silkscreen, solder-mask, and fallback package mesh
   factories.
+- The interactive view clips silkscreen strokes, fills and text to each board
+  piece on both sides, including routed cutouts. Source graphics stay intact.
 - Exported boards with every hole and cutout open on each face that it reaches,
   below all copper, silkscreen, solder paste, and texts. The bodies are closed,
   so that CAD programs read them as solids.

@@ -69,7 +69,7 @@ export class PcbScene3dRuntimeBoardMeshes {
      * @returns {any}
      */
     static buildBoardMesh(THREE, sceneDescription, normalizeDetailPoint) {
-        const contours = PcbScene3dRuntimeBoardMeshes.#boardContours(
+        const contours = PcbScene3dBoardShapeFactory.boardContours(
             sceneDescription.board
         )
         if (contours.length === 1) {
@@ -186,7 +186,7 @@ export class PcbScene3dRuntimeBoardMeshes {
      * @returns {any}
      */
     static buildBoardOutline(THREE, sceneDescription, normalizeDetailPoint) {
-        const outlines = PcbScene3dRuntimeBoardMeshes.#boardContours(
+        const outlines = PcbScene3dBoardShapeFactory.boardContours(
             sceneDescription.board
         ).flatMap((board) =>
             PcbScene3dBoardShapeFactory.buildOutlineShapes(
@@ -244,24 +244,6 @@ export class PcbScene3dRuntimeBoardMeshes {
                 transparent: true
             })
         )
-    }
-
-    /**
-     * Resolves independently renderable contours while preserving legacy boards.
-     * @param {object} board Aggregate board metadata.
-     * @returns {object[]}
-     */
-    static #boardContours(board) {
-        const contours = Array.isArray(board?.contours)
-            ? board.contours.filter(Boolean)
-            : []
-        if (!contours.length) return [board || {}]
-
-        return contours.map((contour) => ({
-            ...board,
-            ...contour,
-            contours: []
-        }))
     }
 
     /**

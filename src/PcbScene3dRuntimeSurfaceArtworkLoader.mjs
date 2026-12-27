@@ -1,4 +1,5 @@
 import { PcbScene3dSurfaceStack } from './PcbScene3dSurfaceStack.mjs'
+import { PcbScene3dInkClipper } from './PcbScene3dInkClipper.mjs'
 import { PcbScene3dInkProfile } from './PcbScene3dInkProfile.mjs'
 import { PcbScene3dInkFinish } from './PcbScene3dInkFinish.mjs'
 import { PcbScene3dFrameBudget } from './PcbScene3dFrameBudget.mjs'
@@ -42,6 +43,8 @@ export class PcbScene3dRuntimeSurfaceArtworkLoader {
                 ...options,
                 stage,
                 artwork,
+                board: sceneDescription.board,
+                detail: sceneDescription.detail,
                 embeddedFonts,
                 group: groups.get(stage),
                 topZ: z,
@@ -59,6 +62,8 @@ export class PcbScene3dRuntimeSurfaceArtworkLoader {
      * @param {object} options Loader options.
      * @param {any} options.three Three.js namespace.
      * @param {any} options.group Target group.
+     * @param {object} [options.detail] Drills that can notch the outline.
+     * @param {object} [options.board] Board contours for the print.
      * @param {object} options.artwork Side-specific artwork detail.
      * @param {number} options.topZ Top-side center Z.
      * @param {number} options.bottomZ Bottom-side center Z.
@@ -127,6 +132,18 @@ export class PcbScene3dRuntimeSurfaceArtworkLoader {
             options.bottomZ,
             options.normalizePoint,
             {
+                clipper:
+                    options.stage === 'silkscreen' &&
+                    PcbScene3dRuntimeSurfaceArtworkLoader.#hasArtwork(
+                        options.artwork
+                    )
+                        ? PcbScene3dInkClipper.prepare(
+                              options.three,
+                              options.board,
+                              options.detail,
+                              options.normalizePoint
+                          )
+                        : undefined,
                 profile:
                     options.stage === 'silkscreen' &&
                     options.three.MeshStandardMaterial &&
