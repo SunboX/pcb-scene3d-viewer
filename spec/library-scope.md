@@ -35,7 +35,7 @@ scene descriptions.
   piece on both sides, including routed cutouts. Source graphics stay intact.
 - Exported boards with every hole and cutout open on each face that it reaches,
   below all copper, silkscreen, solder paste, and texts. The bodies are closed,
-  so that CAD programs read them as solids.
+  so that CAD programs read them as solids. Tracks whose ends meet are one body.
 - STEP/STP, WRL/VRML, 3MF, GLB/GLTF, STL, and OBJ model loading and placement
   from canonical bytes, session files, or explicitly enabled URLs.
 - Camera presets, centering of selected components, view compensation, selection

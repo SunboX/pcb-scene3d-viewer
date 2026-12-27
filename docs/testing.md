@@ -32,6 +32,11 @@ The test suite covers:
 - pads with equal outlines and their common shape, copper below turned pads, silkscreen that
   is only cut near its own lines, and the rows of a model that its scene is built from;
 - equal meshes that share their corners in GLTF and GLB files, each at its exact place;
+- equal corners within a body of GLTF and GLB files: written once, with the place, direction, and
+  color of every triangle, also for bodies with more than 65,535 corners;
+- tracks whose ends meet as one body of an exported board, in any order and direction, and
+  outlines of open, closed, crossing, and very long lines: every sampled point is covered exactly
+  where a track lies;
 - holes of silkscreen areas in the export and over copper, and the width of cut lines beside
   whole ones;
 - round ends of arcs in exported boards, also where they meet each other;

@@ -424,7 +424,8 @@ Stages run in table order and lists without items report nothing. The four
 silkscreen stages run for the top side and then for the bottom side; `paste`
 does the same. Their counts restart at 1 for the bottom side. `models` is
 reported only when `options.modelMeshLoader` is supplied and
-`options.includeModels` is not `false`.
+`options.includeModels` is not `false`. Tracks count one by one, although those
+whose ends meet become one body.
 
 Hosts can also drive a tracker directly with `advance(units, message, detail?)`
 and `finish(message, detail?)`. The optional `detail` object takes `stage`,
@@ -455,6 +456,10 @@ Meshes of equal shape and look, such as the pads of a board, are written once. E
 node with its own name. The first one of a shape contains its place in the coordinates of its
 corners, the others refer to it with a `translation`. Corners may differ by 0.001 mil. A mesh with
 a board `texture` only shares its corners with one at the same place.
+
+Triangles share corners that have the same place, direction, color, and place in a picture. Flat
+faces therefore still have sharp edges. The indexes of a mesh take two bytes each up to 65,535
+corners, and four beyond that.
 
 Meshes count in mils. The files count in meters with `y` up, as glTF defines it.
 Returns a GLTF JSON object for `gltf` and a `Uint8Array` for `glb`. RGBA colors

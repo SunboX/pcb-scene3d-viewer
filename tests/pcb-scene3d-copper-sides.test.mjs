@@ -179,7 +179,7 @@ test('exported pads with one plain size follow their layer or their hole', async
 })
 
 test('exported copper lies on the face of its layer and leaves out inner layers', async () => {
-    const line = { x1: 50, y1: 50, x2: 150, y2: 50, width: 10 }
+    const line = { x1: 50, x2: 150, width: 10 }
     const arc = {
         x: 200,
         y: 100,
@@ -199,7 +199,12 @@ test('exported copper lies on the face of its layer and leaves out inner layers'
     const steps = []
     const names = await exportedCopper(
         {
-            tracks: layers.map((layer) => ({ ...line, ...layer })),
+            tracks: layers.map((layer, index) => ({
+                ...line,
+                y1: 20 * index,
+                y2: 20 * index,
+                ...layer
+            })),
             arcs: layers.map((layer) => ({ ...arc, ...layer })),
             fills: layers.map((layer) => ({ ...area, ...layer }))
         },

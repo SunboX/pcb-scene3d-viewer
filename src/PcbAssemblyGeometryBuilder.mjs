@@ -9,6 +9,7 @@ import { PcbAssemblyPadMeshBuilder } from './PcbAssemblyPadMeshBuilder.mjs'
 import { PcbScene3dCopperLayerFilter } from './PcbScene3dCopperLayerFilter.mjs'
 import { PcbAssemblySceneFrame } from './PcbAssemblySceneFrame.mjs'
 import { PcbAssemblyTextMeshBuilder } from './PcbAssemblyTextMeshBuilder.mjs'
+import { PcbAssemblyTrackLines } from './PcbAssemblyTrackLines.mjs'
 import { PcbAssemblyViaMeshBuilder } from './PcbAssemblyViaMeshBuilder.mjs'
 import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlacementDefaults.mjs'
 
@@ -207,18 +208,20 @@ export class PcbAssemblyGeometryBuilder {
         const meshes = []
 
         const tracks = PcbAssemblyGeometryBuilder.#array(detail.tracks)
+        const lines = new PcbAssemblyTrackLines(
+            tracks,
+            PcbAssemblyGeometryBuilder.#copperSide
+        )
         for (let index = 0; index < tracks.length; index += 1) {
-            const track = tracks[index]
-            const side = PcbAssemblyGeometryBuilder.#copperSide(track)
+            const side = PcbAssemblyGeometryBuilder.#copperSide(tracks[index])
             if (side) {
                 meshes.push(
-                    ...PcbAssemblyGeometryBuilder.#trackMeshes(
+                    ...PcbAssemblyMeshUtils.areaPrisms(
                         'copper-' + side + '-track-' + (index + 1),
-                        track,
+                        openings[side].cut(lines.take(index)),
                         side === 'bottom' ? bottomZ : topZ,
                         COPPER_THICKNESS_MIL,
-                        COPPER_COLOR,
-                        openings[side]
+                        COPPER_COLOR
                     )
                 )
             }
@@ -400,15 +403,15 @@ export class PcbAssemblyGeometryBuilder {
 
         for (const [side, silkscreen, z] of sides) {
             const tracks = PcbAssemblyGeometryBuilder.#array(silkscreen.tracks)
+            const lines = new PcbAssemblyTrackLines(tracks)
             for (let index = 0; index < tracks.length; index += 1) {
                 meshes.push(
-                    ...PcbAssemblyGeometryBuilder.#trackMeshes(
+                    ...PcbAssemblyMeshUtils.areaPrisms(
                         'silkscreen-' + side + '-track-' + (index + 1),
-                        tracks[index],
+                        openings[side].cut(lines.take(index)),
                         z,
                         SILKSCREEN_THICKNESS_MIL,
-                        SILKSCREEN_COLOR,
-                        openings[side]
+                        SILKSCREEN_COLOR
                     )
                 )
                 await PcbAssemblyGeometryBuilder.#advanceItem(
@@ -615,52 +618,6 @@ export class PcbAssemblyGeometryBuilder {
                 ]
             )
         }
-    }
-
-    /**
-     * Builds the meshes of one widened track beside all holes.
-     * @param {string} name Mesh name.
-     * @param {object} track Track primitive.
-     * @param {number} z Center Z.
-     * @param {number} thickness Extrusion thickness.
-     * @param {number[]} color Mesh color.
-     * @param {PcbAssemblyOpenings} openings Holes of the board face.
-     * @returns {object[]}
-     */
-    static #trackMeshes(name, track, z, thickness, color, openings) {
-        const x1 = Number(track?.x1 ?? track?.startX ?? 0)
-        const y1 = Number(track?.y1 ?? track?.startY ?? 0)
-        const x2 = Number(track?.x2 ?? track?.endX ?? x1)
-        const y2 = Number(track?.y2 ?? track?.endY ?? y1)
-        const width = Math.max(Number(track?.width || 1), 0.001)
-        const areas = PcbAssemblyDrilledStrokeOutline.hasHoles(track)
-            ? PcbAssemblyDrilledStrokeOutline.track({
-                  x1,
-                  y1,
-                  x2,
-                  y2,
-                  width,
-                  holes: track.holes
-              })
-            : [
-                  {
-                      outer: PcbAssemblyMeshUtils.capsulePoints(
-                          x1,
-                          y1,
-                          x2,
-                          y2,
-                          width / 2
-                      ),
-                      holes: []
-                  }
-              ]
-        return PcbAssemblyMeshUtils.areaPrisms(
-            name,
-            openings.cut(areas),
-            z,
-            thickness,
-            color
-        )
     }
 
     /**

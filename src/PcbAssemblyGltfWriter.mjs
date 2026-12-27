@@ -1,5 +1,6 @@
 import { PcbAssemblyColor } from './PcbAssemblyColor.mjs'
 import { PcbAssemblyExportCoordinateFrame } from './PcbAssemblyExportCoordinateFrame.mjs'
+import { PcbAssemblyGltfCorners } from './PcbAssemblyGltfCorners.mjs'
 import { PcbAssemblyGltfImageDataUri } from './PcbAssemblyGltfImageDataUri.mjs'
 import { PcbAssemblyGltfSceneCamera } from './PcbAssemblyGltfSceneCamera.mjs'
 import { PcbAssemblyGltfSharedShapes } from './PcbAssemblyGltfSharedShapes.mjs'
@@ -8,7 +9,10 @@ import { PcbAssemblyGltfTextures } from './PcbAssemblyGltfTextures.mjs'
 import { PcbAssemblyPolygonTriangulator } from './PcbAssemblyPolygonTriangulator.mjs'
 
 const FLOAT_COMPONENT = 5126
+const UNSIGNED_SHORT_COMPONENT = 5123
 const UNSIGNED_INT_COMPONENT = 5125
+// The largest number of a short index has a meaning of its own.
+const MAX_SHORT_CORNERS = 65535
 const ARRAY_BUFFER_TARGET = 34962
 const ELEMENT_ARRAY_BUFFER_TARGET = 34963
 const TRIANGLES_MODE = 4
@@ -275,7 +279,11 @@ export class PcbAssemblyGltfWriter {
             const groupKey = String(materialIndex) + ':' + textureKind
             const group =
                 groups.get(groupKey) ||
-                PcbAssemblyGltfWriter.#createPrimitiveGroup(materialIndex)
+                PcbAssemblyGltfWriter.#createPrimitiveGroup(
+                    materialIndex,
+                    textureKind !== 'solid',
+                    vertexColors.length > 0
+                )
             groups.set(groupKey, group)
 
             triangles.forEach((triangle) => {
@@ -297,7 +305,7 @@ export class PcbAssemblyGltfWriter {
         })
 
         return Array.from(groups.values())
-            .filter((group) => group.positions.length)
+            .filter((group) => group.corners.count)
             .map((group) => PcbAssemblyGltfWriter.#writePrimitive(state, group))
     }
 
@@ -319,22 +327,23 @@ export class PcbAssemblyGltfWriter {
     /**
      * Creates a primitive accumulator.
      * @param {number} materialIndex Material index.
-     * @returns {object}
+     * @param {boolean} hasPicture Whether the corners have a place in a picture.
+     * @param {boolean} hasColors Whether the corners have a color each.
+     * @returns {{ materialIndex: number, corners: PcbAssemblyGltfCorners }}
      */
-    static #createPrimitiveGroup(materialIndex) {
+    static #createPrimitiveGroup(materialIndex, hasPicture, hasColors) {
         return {
             materialIndex,
-            positions: [],
-            normals: [],
-            texcoords: [],
-            colors: [],
-            indexes: []
+            corners: new PcbAssemblyGltfCorners({
+                textureSize: hasPicture ? 2 : 0,
+                colorSize: hasColors ? 4 : 0
+            })
         }
     }
 
     /**
      * Appends one flat-shaded triangle.
-     * @param {object} group Primitive group.
+     * @param {{ corners: PcbAssemblyGltfCorners }} group Primitive group.
      * @param {number[][]} vertices Source vertices.
      * @param {number[]} triangle Source vertex indexes.
      * @param {((index: number) => number[]) | null} texcoordOf Resolves the place of a vertex in the picture, `null` without a picture.
@@ -352,53 +361,53 @@ export class PcbAssemblyGltfWriter {
             PcbAssemblyGltfWriter.#exportedVertex(vertices[index])
         )
         const normal = PcbAssemblyGltfWriter.#triangleNormal(points)
-        const firstIndex = group.positions.length / 3
 
-        points.forEach((point, index) => {
-            group.positions.push(point[0], point[1], point[2])
-            group.normals.push(normal[0], normal[1], normal[2])
-            if (texcoordOf) {
-                const uv = texcoordOf(triangle[index])
-                group.texcoords.push(uv[0], uv[1])
-            }
-            if (vertexColors.length) {
-                const color = vertexColors[triangle[index]] || [1, 1, 1, 1]
-                group.colors.push(color[0], color[1], color[2], color[3])
-            }
-        })
-        group.indexes.push(firstIndex, firstIndex + 1, firstIndex + 2)
+        points.forEach((point, index) =>
+            group.corners.add(
+                point,
+                normal,
+                texcoordOf?.(triangle[index]),
+                vertexColors.length
+                    ? vertexColors[triangle[index]] || [1, 1, 1, 1]
+                    : undefined
+            )
+        )
     }
 
     /**
      * Serializes one primitive group into GLTF accessors.
      * @param {object} state Writer state.
-     * @param {object} group Primitive group.
+     * @param {{ materialIndex: number, corners: PcbAssemblyGltfCorners }} group Primitive group.
      * @returns {object}
      */
     static #writePrimitive(state, group) {
+        const { positions, normals, indexes, textureCoordinates, colors } =
+            group.corners
+        const { count } = group.corners
         const positionAccessor = PcbAssemblyGltfWriter.#appendAccessor(
             state,
-            PcbAssemblyGltfWriter.#floatBytes(group.positions),
+            PcbAssemblyGltfWriter.#floatBytes(positions),
             FLOAT_COMPONENT,
             'VEC3',
-            group.positions.length / 3,
+            count,
             ARRAY_BUFFER_TARGET,
-            PcbAssemblyGltfWriter.#accessorBounds(group.positions, 3)
+            PcbAssemblyGltfWriter.#accessorBounds(positions, 3)
         )
         const normalAccessor = PcbAssemblyGltfWriter.#appendAccessor(
             state,
-            PcbAssemblyGltfWriter.#floatBytes(group.normals),
+            PcbAssemblyGltfWriter.#floatBytes(normals),
             FLOAT_COMPONENT,
             'VEC3',
-            group.normals.length / 3,
+            count,
             ARRAY_BUFFER_TARGET
         )
+        const isShort = count <= MAX_SHORT_CORNERS
         const indexAccessor = PcbAssemblyGltfWriter.#appendAccessor(
             state,
-            PcbAssemblyGltfWriter.#uintBytes(group.indexes),
-            UNSIGNED_INT_COMPONENT,
+            PcbAssemblyGltfWriter.#indexBytes(indexes, isShort),
+            isShort ? UNSIGNED_SHORT_COMPONENT : UNSIGNED_INT_COMPONENT,
             'SCALAR',
-            group.indexes.length,
+            indexes.length,
             ELEMENT_ARRAY_BUFFER_TARGET
         )
         const attributes = {
@@ -406,23 +415,23 @@ export class PcbAssemblyGltfWriter {
             NORMAL: normalAccessor
         }
 
-        if (group.texcoords.length) {
+        if (textureCoordinates.length) {
             attributes.TEXCOORD_0 = PcbAssemblyGltfWriter.#appendAccessor(
                 state,
-                PcbAssemblyGltfWriter.#floatBytes(group.texcoords),
+                PcbAssemblyGltfWriter.#floatBytes(textureCoordinates),
                 FLOAT_COMPONENT,
                 'VEC2',
-                group.texcoords.length / 2,
+                count,
                 ARRAY_BUFFER_TARGET
             )
         }
-        if (group.colors.length) {
+        if (colors.length) {
             attributes.COLOR_0 = PcbAssemblyGltfWriter.#appendAccessor(
                 state,
-                PcbAssemblyGltfWriter.#floatBytes(group.colors),
+                PcbAssemblyGltfWriter.#floatBytes(colors),
                 FLOAT_COMPONENT,
                 'VEC4',
-                group.colors.length / 4,
+                count,
                 ARRAY_BUFFER_TARGET
             )
         }
@@ -643,7 +652,7 @@ export class PcbAssemblyGltfWriter {
 
     /**
      * Computes accessor min/max bounds.
-     * @param {number[]} values Flat values.
+     * @param {number[] | Float32Array} values Flat values.
      * @param {number} width Values per element.
      * @returns {{ min: number[], max: number[] }}
      */
@@ -696,7 +705,7 @@ export class PcbAssemblyGltfWriter {
 
     /**
      * Converts float values into little-endian bytes.
-     * @param {number[]} values Float values.
+     * @param {Float32Array} values Float values.
      * @returns {Uint8Array}
      */
     static #floatBytes(values) {
@@ -709,15 +718,18 @@ export class PcbAssemblyGltfWriter {
     }
 
     /**
-     * Converts unsigned integer values into little-endian bytes.
-     * @param {number[]} values Integer values.
+     * Converts the corners of triangles into little-endian bytes.
+     * @param {number[]} indexes Corners.
+     * @param {boolean} isShort Whether two bytes per corner are enough.
      * @returns {Uint8Array}
      */
-    static #uintBytes(values) {
-        const bytes = new Uint8Array(values.length * 4)
+    static #indexBytes(indexes, isShort) {
+        const size = isShort ? 2 : 4
+        const bytes = new Uint8Array(indexes.length * size)
         const view = new DataView(bytes.buffer)
-        values.forEach((value, index) => {
-            view.setUint32(index * 4, Math.max(Number(value || 0), 0), true)
+        indexes.forEach((value, index) => {
+            if (isShort) view.setUint16(index * size, value, true)
+            else view.setUint32(index * size, value, true)
         })
         return bytes
     }

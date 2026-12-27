@@ -6,6 +6,7 @@ import {
     PcbAssemblyMeshUtils
 } from '../src/scene3d.mjs'
 import { PcbAssemblyGeometryBuilder } from '../src/PcbAssemblyGeometryBuilder.mjs'
+import { readTriangles } from './helpers/GltfFixtures.mjs'
 
 const COPPER = [0.7, 0.4, 0.1]
 const MIL_TO_METERS = 0.0000254
@@ -56,19 +57,14 @@ function write(meshes) {
  * @returns {number[][]} Coordinates in meters by node.
  */
 function placedCorners(gltf) {
-    const [, base64] = gltf.buffers[0].uri.split(',')
-    const bytes = Buffer.from(base64, 'base64')
     return gltf.nodes.map(({ mesh, translation = [0, 0, 0] }) =>
-        gltf.meshes[mesh].primitives.flatMap(({ attributes }) => {
-            const accessor = gltf.accessors[attributes.POSITION]
-            const { byteOffset } = gltf.bufferViews[accessor.bufferView]
-            return Array.from(
-                { length: accessor.count * 3 },
-                (_, index) =>
-                    bytes.readFloatLE(byteOffset + index * 4) +
-                    translation[index % 3]
-            )
-        })
+        gltf.meshes[mesh].primitives.flatMap((primitive) =>
+            readTriangles(gltf, primitive)
+                .flat()
+                .flatMap((corner) =>
+                    corner.map((value, axis) => value + translation[axis])
+                )
+        )
     )
 }
 

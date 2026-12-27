@@ -154,6 +154,23 @@ points on a straight line, such as the corners of rectangular holes in a row, an
 solids, which some CAD programs such as FreeCAD do not show. `PcbAssemblyFlatFaces` therefore joins
 the triangles around the holes to one flat face with inner edges.
 
+## Lines in exported boards
+
+Files state lines piece by piece, and round ones have many short pieces.
+`PcbAssemblyTrackLines` finds the tracks of one face and width whose ends meet, in any order and
+direction, and the export builds one body for all of them. It carries the name of the first track.
+Where more than two tracks meet, the line follows the order of the file.
+
+`PcbAssemblyLineOutline` follows both sides of the line. A bend of up to 15° has one corner on each
+side, and a sharper one is round on its outer side, like the ends. A closed line has a hole, unless
+it is so wide that it covers all inside of it. The outline is only right if it does not touch
+itself. A line that crosses itself or comes too close to itself is therefore stated as several
+areas, which overlap at their round ends as single tracks did before. An area has at most 256
+tracks, because larger ones take much longer to be split into triangles.
+
+The triangles of a flat face have the same direction, so most of their corners are the same.
+`PcbAssemblyGltfCorners` finds them, and GLTF and GLB files hold each of them once.
+
 ## Order of loading
 
 The first picture shows the board without its drills. A [worker](generated-geometry-workers.md)

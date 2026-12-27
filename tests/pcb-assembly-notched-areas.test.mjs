@@ -10,6 +10,7 @@ import {
     PcbAssemblyStepWriter,
     PcbAssemblyWrlWriter
 } from '../src/scene3d.mjs'
+import { readTriangles } from './helpers/GltfFixtures.mjs'
 
 const MM_PER_MIL = 0.0254
 const PICTURES = {
@@ -240,19 +241,6 @@ function readWrl(text) {
  * @returns {number[][][]}
  */
 function readGltf(gltf, picture = undefined) {
-    const buffer = Buffer.from(gltf.buffers[0].uri.split(',')[1], 'base64')
-    const read = (index, width, size) => {
-        const accessor = gltf.accessors[index]
-        const start = gltf.bufferViews[accessor.bufferView].byteOffset || 0
-        return Array.from(
-            { length: accessor.count * width },
-            (_entry, place) =>
-                size === 'float'
-                    ? buffer.readFloatLE(start + place * 4)
-                    : buffer.readUInt32LE(start + place * 4)
-        )
-    }
-
     return gltf.meshes
         .flatMap((mesh) => mesh.primitives)
         .filter((primitive) => {
@@ -262,15 +250,7 @@ function readGltf(gltf, picture = undefined) {
             const image = gltf.textures?.[texture?.index]?.source
             return !picture || gltf.images?.[image]?.uri === picture
         })
-        .flatMap((primitive) => {
-            const places = read(primitive.attributes.POSITION, 3, 'float')
-            const corners = read(primitive.indices, 1, 'index').map((index) =>
-                places.slice(index * 3, index * 3 + 3)
-            )
-            return corners.flatMap((_corner, index) =>
-                index % 3 ? [] : [corners.slice(index, index + 3)]
-            )
-        })
+        .flatMap((primitive) => readTriangles(gltf, primitive))
 }
 
 /**
