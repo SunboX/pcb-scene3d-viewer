@@ -95,6 +95,9 @@ and texts. See the [2.2.6 release notes](docs/release-notes-v2.2.6.md).
 Version 2.2.7 retries the waiting model if the STEP worker fails during startup.
 See the [2.2.7 release notes](docs/release-notes-v2.2.7.md).
 
+Version 2.2.8 keeps fine traces visible without black streaks when you zoom out.
+See the [2.2.8 release notes](docs/release-notes-v2.2.8.md).
+
 Version 2.1.8 uses Three.js 0.188.0 and keeps drill walls facing into each hole regardless of
 the direction of the outline. See the [2.1.8 release notes](docs/release-notes-v2.1.8.md).
 

@@ -6,6 +6,81 @@ import { PcbAssemblySceneFrame } from './PcbAssemblySceneFrame.mjs'
 export class PcbScene3dCameraRig {
     static #INSPECTION_PROJECTION_STATE_KEY = 'scene3dInspectionProjection'
 
+    /** Minimum clearance in mil for close inspection and component centering. */
+    static get minimumNear() {
+        return 10
+    }
+
+    #bounds = null
+
+    /**
+     * Creates the runtime camera and its reusable world-space bounds.
+     * @param {any} THREE Three.js namespace.
+     * @param {number} aspect Viewport width divided by height.
+     * @param {number} radius Initial orbit radius in mil.
+     * @returns {any} Perspective camera.
+     */
+    createCamera(THREE, aspect, radius) {
+        this.#bounds = THREE.Box3 ? new THREE.Box3() : null
+        const camera = new THREE.PerspectiveCamera(
+            PcbScene3dCameraRig.resolveFieldOfView(aspect),
+            aspect,
+            PcbScene3dCameraRig.minimumNear,
+            Math.max(radius * 30, 25000)
+        )
+        camera.up.set(0, 0, 1)
+        return camera
+    }
+
+    /** Geometry or its placement changed since the previous frame. */
+    invalidateBounds() {
+        this.#bounds?.makeEmpty()
+    }
+
+    /**
+     * Hidden models and replaced fallback bodies must not consume depth
+     * precision. Visit parents first so each world transform is current.
+     * @param {any} root Board and component placements.
+     */
+    #measureVisibleBounds(root) {
+        const box = this.#bounds.clone()
+        root.traverseVisible((object) => {
+            object.updateWorldMatrix(false, false)
+            if (!object.geometry) return
+            // Instanced meshes have a box for the entire set of instances.
+            const source = 'boundingBox' in object ? object : object.geometry
+            if (!source.boundingBox) source.computeBoundingBox()
+            box.copy(source.boundingBox).applyMatrix4(object.matrixWorld)
+            this.#bounds.union(box)
+        })
+    }
+
+    /**
+     * Keep sub-mil surfaces distinct as perspective depth precision falls
+     * with the square of the viewing distance. Orbiting reuses the same box.
+     * @param {any} camera Runtime camera.
+     * @param {any} root Board and all component placements.
+     */
+    fitDepth(camera, root) {
+        if (!this.#bounds) return
+        let near = PcbScene3dCameraRig.minimumNear
+        if (camera.isPerspectiveCamera) {
+            if (this.#bounds.isEmpty()) this.#measureVisibleBounds(root)
+            const gap = this.#bounds.distanceToPoint(camera.position)
+            if (Number.isFinite(gap)) {
+                // Every corner of the near plane must fit inside the empty
+                // space around the eye, even after panning or a narrow resize.
+                const matrix = camera.projectionMatrix.elements
+                const corner = Math.hypot(1, 1 / matrix[0], 1 / matrix[5])
+                near = Math.max(near, Math.min(gap / corner, camera.far) / 2)
+            }
+        }
+        if (camera.near !== near) {
+            camera.near = near
+            camera.updateProjectionMatrix()
+        }
+    }
+
     /** Vertical share of the view direction below which the board is seen edge-on. */
     static #EDGE_ON_SLOPE = 0.25
 

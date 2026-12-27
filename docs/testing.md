@@ -49,6 +49,8 @@ The test suite covers:
 - two retries when a STEP worker fails before its first message, preserving transferred
   model bytes, the order of queued reads and reuse of identical models. A result or progress
   ends startup, and disposing the loader cancels a pending restart;
+- depth separation between solder mask and substrate on both board faces at
+  distant zoom levels, plus clearance for moved and hidden components.
 - model ZIP archive export;
 - place, turn, and faces of made-up boards and models in the exported assembly,
   for scenes that count `y` up or down, compared with the view;

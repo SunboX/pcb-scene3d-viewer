@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { PcbScene3dController } from '../src/PcbScene3dController.mjs'
 import { PcbScene3dRuntime } from '../src/PcbScene3dRuntime.mjs'
+import { PcbScene3dSurfaceStack } from '../src/PcbScene3dSurfaceStack.mjs'
 
 /**
  * Creates one chip on the top side of the board.
@@ -157,6 +158,84 @@ function distanceFromMiddle(camera, point) {
 // Middle of the bodies. The scene mirrors the vertical axis.
 const R1 = [700, -400, 46]
 const R2 = [-900, 300, 46]
+
+/**
+ * Quantize the depth of a world point as in a 24-bit WebGL depth buffer.
+ * @param {THREE.PerspectiveCamera} camera Active view.
+ * @param {THREE.Vector3} point World position.
+ * @returns {number} Depth code.
+ */
+function depthCode(camera, point) {
+    const z = point.clone().project(camera).z
+    assert.ok(z > -1 && z < 1, 'point lies between the clipping planes')
+    return Math.round(((z + 1) / 2) * (2 ** 24 - 1))
+}
+
+test('Zooming out keeps the mask in front of the substrate on both sides', async () => {
+    await withRuntime(async ({ controls, runtime, settle }) => {
+        const camera = controls.object
+        const direction = camera.position.clone().normalize()
+        for (const sign of [1, -1]) {
+            for (const distance of [12000, controls.maxDistance]) {
+                camera.position.copy(direction).multiplyScalar(distance)
+                camera.position.z *= sign
+                controls.update()
+                await settle()
+                camera.updateMatrixWorld()
+                // Sample two surfaces along the same ray near the far corner.
+                const core = new THREE.Vector3(-1100, 700, sign * 31)
+                const ray = camera.position.clone().sub(core)
+                const mask = core
+                    .clone()
+                    .addScaledVector(
+                        ray,
+                        PcbScene3dSurfaceStack.mask / Math.abs(ray.z)
+                    )
+                assert.ok(
+                    depthCode(camera, core) - depthCode(camera, mask) >= 8
+                )
+            }
+        }
+
+        for (const preset of ['top', 'bottom']) {
+            runtime.setPreset(preset)
+            assert.ok(camera.isOrthographicCamera)
+            assert.equal(camera.near, 10)
+        }
+        runtime.setPreset('isometric')
+        assert.ok(camera.near > 10)
+        camera.position.set(0, 0, controls.minDistance)
+        controls.update()
+        await settle()
+        camera.updateMatrixWorld()
+        depthCode(camera, new THREE.Vector3(0, 0, 31))
+        assert.ok(camera.near < controls.minDistance - 61)
+    })
+})
+
+test('A component moved toward the eye stays in front of the near plane', async () => {
+    await withRuntime(async ({ controls, runtime, settle }) => {
+        const camera = controls.object
+        controls.target.set(700, -400, 0)
+        camera.position.set(700, -400, 1000)
+        controls.update()
+        await settle()
+        const originalNear = camera.near
+        assert.ok(originalNear > 100)
+
+        runtime.setComponentAdjustment('R1', { offsetMil: { z: 880 } })
+        camera.updateMatrixWorld()
+        depthCode(camera, new THREE.Vector3(700, -400, 941))
+
+        runtime.setComponentHidden('R1', true)
+        assert.equal(camera.near, originalNear)
+        runtime.setComponentHidden('R1', false)
+        depthCode(camera, new THREE.Vector3(700, -400, 941))
+
+        runtime.setComponentAdjustment('R1', { offsetMil: { z: 0 } })
+        assert.equal(camera.near, originalNear)
+    })
+})
 
 test('The selected component glides to the middle at the same zoom', async () => {
     await withRuntime(async ({ runtime, controls, runFrame, settle }) => {

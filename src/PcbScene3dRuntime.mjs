@@ -59,11 +59,12 @@ export class PcbScene3dRuntime {
     #lighting
     #solder
     #scene
-    #camera
-    #orbitControlsClass
-    #controls
-    #cameraGlide
-    #resizeObserver
+    #camera = null
+    #cameraRig = new PcbScene3dCameraRig()
+    #orbitControlsClass = null
+    #controls = null
+    #cameraGlide = null
+    #resizeObserver = null
     #rootGroup
     #viewOrientationGroup
     #componentPointer
@@ -112,11 +113,6 @@ export class PcbScene3dRuntime {
         this.#three = null
         this.#renderer = null
         this.#scene = null
-        this.#camera = null
-        this.#orbitControlsClass = null
-        this.#controls = null
-        this.#cameraGlide = null
-        this.#resizeObserver = null
         this.#rootGroup = null
         this.#viewOrientationGroup = null
         this.#componentPointer = null
@@ -213,7 +209,10 @@ export class PcbScene3dRuntime {
             PcbScene3dCameraRig.resolveCenteredPose(
                 this.#cameraGlide.restingPose,
                 bounds,
-                this.#camera,
+                {
+                    near: PcbScene3dCameraRig.minimumNear,
+                    isOrthographicCamera: this.#camera.isOrthographicCamera
+                },
                 this.#controls
             )
         )
@@ -254,6 +253,7 @@ export class PcbScene3dRuntime {
      */
     setComponentAdjustment(designator, adjustment) {
         if (this.#componentAdjustmentRegistry.set(designator, adjustment)) {
+            this.#cameraRig.invalidateBounds()
             this.#lighting?.invalidate()
             this.#solder?.invalidate()
             this.#render()
@@ -387,14 +387,11 @@ export class PcbScene3dRuntime {
         this.#renderer.domElement.style.width = '100%'
         this.#renderer.domElement.style.height = '100%'
         this.#scene = new THREE.Scene()
-        const aspect = size.width / size.height
-        this.#camera = new THREE.PerspectiveCamera(
-            PcbScene3dCameraRig.resolveFieldOfView(aspect),
-            aspect,
-            10,
-            Math.max(this.#initialRadius * 30, 25000)
+        this.#camera = this.#cameraRig.createCamera(
+            THREE,
+            size.width / size.height,
+            this.#initialRadius
         )
-        this.#camera.up.set(0, 0, 1)
         this.#viewportNode?.replaceChildren(this.#renderer.domElement)
     }
     /**
@@ -526,6 +523,7 @@ export class PcbScene3dRuntime {
      */
     #applyViewScale(preset) {
         if (!this.#viewOrientationGroup) return
+        this.#cameraRig.invalidateBounds()
         const scale = PcbScene3dRuntime.resolveViewScale(
             preset,
             this.#sceneDescription
@@ -843,6 +841,7 @@ export class PcbScene3dRuntime {
 
     /** @param {PropertyKey[][] | null} [changedPaths] @returns {void} */
     #applyToggleVisibility(changedPaths = null) {
+        this.#cameraRig.invalidateBounds()
         this.#lighting?.invalidate()
         if (changedPaths) this.#solder?.invalidate()
         this.#visibilityGraph.apply(
@@ -891,6 +890,7 @@ export class PcbScene3dRuntime {
                 !this.#hasLoadedBoardAssemblyModel) ||
                 this.#groups.get('fallback-bodies').visible
         )
+        this.#cameraRig.fitDepth(this.#camera, this.#viewOrientationGroup)
         this.#renderer.render(this.#scene, this.#camera)
         this.#componentPointer?.refresh()
     }

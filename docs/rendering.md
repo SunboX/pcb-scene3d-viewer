@@ -189,6 +189,13 @@ outlines stay unlit.
 
 ## Board surfaces and printing
 
+The perspective camera moves its near plane away from the eye as the board
+recedes. This keeps the mask and substrate at distinct depths even in a
+whole-board view. The camera uses the distance to the bounds of the board
+and its visible components, allowing room for the corners of the viewport. Orbiting
+and zooming reuse those bounds. Close inspection and the orthographic
+presets retain the 10 mil minimum clearance.
+
 The interactive view uses the substrate as its datum on each side. In order of increasing
 outward distance, the surfaces are bare substrate, mask on substrate, exposed copper and
 mask on copper. `PcbScene3dSurfaceStack` holds the display heights in mil. Under the
