@@ -21,6 +21,9 @@ The test suite covers:
   meets, and every place is drawn once;
 - strokes that name holes: open in bare copper, with walls, and in exported boards, and cut exactly
   as in a general comparison of polygons;
+- all kinds of holes below copper, silkscreen, solder paste, and texts of exported boards: open and
+  no wider than the drill, also for blind vias, and unchanged bodies where nothing covers a hole;
+- areas at random places and with edges on each other, cut as in a general comparison of polygons;
 - Git LFS pointers in place of models of every format, in the 3D view and in exports: the
   message names the pointer and the remedy, and files that only resemble one are read;
 - models from separate files: an unsymmetric model keeps its place on the board in every view, on
@@ -61,6 +64,7 @@ The test suite covers:
   statement in the row;
 - area, winding, pictures, and closed edges of boards and copper with notches in WRL, GLTF, and
   STEP files, as solids and as triangles;
+- flat faces with inner edges in STEP solids, and closed bodies with holes in a row;
 - VRML nodes, units of glTF files, and the syntax of STEP files;
 - units, components, model parts, colors, and pictures of 3MF files in the assembly export, and
   their unit in the view;

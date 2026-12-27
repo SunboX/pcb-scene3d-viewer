@@ -1,4 +1,5 @@
 import { PcbScene3dModelBoardRotation } from './PcbScene3dModelBoardRotation.mjs'
+import { PcbAssemblyTriangleSeams } from './PcbAssemblyTriangleSeams.mjs'
 import { PcbScene3dPolygonTriangulator } from './PcbScene3dPolygonTriangulator.mjs'
 
 const FULL_CIRCLE_DEGREES = 360
@@ -130,6 +131,30 @@ export class PcbAssemblyMeshUtils {
     }
 
     /**
+     * Builds one extruded mesh per area of a shape.
+     * @param {string} name Mesh name. Several areas get a number each.
+     * @param {{ outer: number[][], holes: number[][][] }[]} areas Areas in mils.
+     * @param {number} z Center Z in mils.
+     * @param {number} thickness Extrusion thickness in mils.
+     * @param {number[] | undefined} color Optional RGB color.
+     * @returns {{ name: string, vertices: number[][], faces: number[][], color?: number[] }[]}
+     */
+    static areaPrisms(name, areas, z, thickness, color = undefined) {
+        return areas
+            .map(({ outer, holes }, index) =>
+                PcbAssemblyMeshUtils.prismWithHoles(
+                    areas.length > 1 ? name + '-island-' + (index + 1) : name,
+                    outer,
+                    holes,
+                    z,
+                    thickness,
+                    color
+                )
+            )
+            .filter(Boolean)
+    }
+
+    /**
      * Builds an extruded shape whose flat faces are split into triangles, so
      * that readers which expect convex faces show its notches as well.
      * @param {string} name Mesh name.
@@ -189,9 +214,10 @@ export class PcbAssemblyMeshUtils {
             }
         }
 
-        const triangles = PcbScene3dPolygonTriangulator.triangulate(
-            flat,
-            holeIndexes
+        const triangles = PcbAssemblyTriangleSeams.close(
+            PcbScene3dPolygonTriangulator.triangulate(flat, holeIndexes),
+            points,
+            [0, ...holeIndexes]
         )
         if (!triangles.length) {
             return PcbAssemblyMeshUtils.prism(name, outer, z, thickness, color)

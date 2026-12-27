@@ -295,7 +295,7 @@ function readStepTriangles(text) {
 /**
  * Reads the faces of the solids in a STEP file.
  * @param {string} text STEP text.
- * @returns {{ loop: number[][], normal: number[] }[]}
+ * @returns {{ loops: number[][][], normal: number[] }[]} The outline comes first, then the edges of holes.
  */
 function readStepFaces(text) {
     const entities = new Map(
@@ -307,19 +307,21 @@ function readStepFaces(text) {
     const references = (id) =>
         [...entities.get(id).matchAll(/#(\d+)/gu)].map((match) => match[1])
     const numbers = (id) => tuples(entities.get(id).replace(/^\w+/u, ''))[0]
+    const readLoop = (bound) =>
+        references(references(bound)[0]).map((oriented) => {
+            const [start, end] = references(references(oriented)[0])
+            const isForward = entities.get(oriented).endsWith('.T.)')
+            return numbers(references(isForward ? start : end)[0])
+        })
 
     return [...entities]
         .filter(([, body]) => body.startsWith('ADVANCED_FACE'))
         .map(([id]) => {
-            const [bound, plane] = references(id)
-            const [axis] = references(plane)
+            const bounds = references(id)
+            const [axis] = references(bounds.pop())
             return {
                 normal: numbers(references(axis)[1]),
-                loop: references(references(bound)[0]).map((oriented) => {
-                    const [start, end] = references(references(oriented)[0])
-                    const isForward = entities.get(oriented).endsWith('.T.)')
-                    return numbers(references(isForward ? start : end)[0])
-                })
+                loops: bounds.map(readLoop)
             }
         })
 }
@@ -364,16 +366,30 @@ for (const [name, outline] of Object.entries(OUTLINES)) {
 
             assert.match(text, /MANIFOLD_SOLID_BREP/u)
             assert.equal(sides.length, 2)
-            for (const { loop, normal } of faces) {
-                const direction = PcbAssemblyPolygonTriangulator.normal(loop)
-                const agreement = sum(
-                    direction.map((value, axis) => value * normal[axis])
-                )
-                assert.ok(agreement > 0.999, 'plane against its loop')
+            for (const { loops, normal } of faces) {
+                loops.forEach((loop, index) => {
+                    const direction =
+                        PcbAssemblyPolygonTriangulator.normal(loop)
+                    const agreement = sum(
+                        direction.map((value, axis) => value * normal[axis])
+                    )
+                    // The edges of holes run the other way round.
+                    assert.ok(
+                        agreement * (index ? -1 : 1) > 0.999,
+                        'plane against its loop'
+                    )
+                })
             }
-            for (const { loop } of sides) {
-                const area = signedArea(
-                    loop.map(([x, , z]) => [x / MM_PER_MIL, z / MM_PER_MIL])
+            for (const { loops } of sides) {
+                const area = sum(
+                    loops.map((loop) =>
+                        signedArea(
+                            loop.map(([x, , z]) => [
+                                x / MM_PER_MIL,
+                                z / MM_PER_MIL
+                            ])
+                        )
+                    )
                 )
                 const expected = signedArea(outline)
                 assert.ok(Math.abs(Math.abs(area / expected) - 1) < 0.0005)

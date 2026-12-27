@@ -89,6 +89,9 @@ around overlapping drills. See the [2.2.4 release notes](docs/release-notes-v2.2
 Version 2.2.5 tells when a 3D model is only a Git LFS pointer. See the
 [2.2.5 release notes](docs/release-notes-v2.2.5.md).
 
+Version 2.2.6 keeps all holes of exported boards open below copper, silkscreen, solder paste,
+and texts. See the [2.2.6 release notes](docs/release-notes-v2.2.6.md).
+
 Version 2.1.8 uses Three.js 0.188.0 and keeps drill walls facing into each hole regardless of
 the direction of the outline. See the [2.1.8 release notes](docs/release-notes-v2.1.8.md).
 

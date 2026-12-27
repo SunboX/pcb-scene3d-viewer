@@ -334,8 +334,9 @@ have it on every face they state a size for.
 Tracks and arcs can name the holes in them as `holes`, a list of closed rings of points like the
 openings of a polygon. Such a stroke is the copper around a drill, for example a pad that a Gerber
 file draws with a round pen. The view and exported boards open it at each of these holes. A hole can
-lie in the middle of the stroke, at its edge, or across it. Without `holes`, bare and exported
-strokes stay whole. Below the solder mask, the view opens every stroke at all drills of the board.
+lie in the middle of the stroke, at its edge, or across it. Without `holes`, bare strokes stay
+whole in the view. Below the solder mask and in exported boards, every stroke is open at all drills
+of the board.
 
 Pad `rotation` turns from `x` towards `y` in board axes, on the bottom as on the top.
 Scenes must not reverse it for the bottom, as altium-toolkit did before 1.4.74. The
@@ -362,7 +363,8 @@ the silkscreen, such as `silkscreen.top.drillCutouts`, open nothing but the
 silkscreen. Holes and `board.cutouts` may overlap each other and reach over the edge
 of the board. A toolkit states a milled curve as a row of short slots, each of them a pad
 of its own. The viewer opens the exact area that they cover together. When they cut
-the board, all pieces stay in their place, also those inside of a closed way.
+the board, all pieces stay in their place, also those inside of a closed way. In exported
+boards, no copper, silkscreen, solder paste, or text covers a hole or a cutout.
 
 Pads whose copper is neither a circle nor a rectangle carry `outlineRegions`: a
 list of regions, each a list of loops of `[x, y]` points in mils. The first loop

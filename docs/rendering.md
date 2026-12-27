@@ -99,8 +99,8 @@ splits a triangle only along the edges of an opening that the triangle meets. Co
 there. The pieces of the silkscreen overlap by 0.025 mil, because the board would otherwise shine
 through the seams between them as single pixels.
 
-Bare strokes and those of exported boards are only open at the `holes` that they name.
-`PcbAssemblyDrilledStrokeOutline` turns such a stroke into areas, so its holes have a wall. A track
+Bare strokes are only open at the `holes` that they name. `PcbAssemblyDrilledStrokeOutline` turns
+such a stroke into areas, so its holes have a wall. A track
 is convex, like a round hole or a slot. `PcbAssemblyConvexCut` therefore follows both outlines from
 one crossing to the next, which takes a sixth of the time of a general comparison. Arcs, and tracks
 with several holes across their edge, need that comparison.
@@ -121,6 +121,26 @@ work and no list ever holds the whole copper before it is cut.
 
 An opening counts as a circle only if its points lie all around the center. The corners of a pad
 or the ends of a track can be equally far from it, too, but long straight edges connect them.
+
+## Holes in exported boards
+
+No body of an exported board may cover a hole, whichever row describes the hole.
+`PcbAssemblyBoardHoles` collects the holes of pads and vias and the cutouts of all contours.
+`PcbAssemblyOpenings` joins those that overlap. It keeps one set per face, because a blind via
+opens only the face that it reaches. An opening counts only where the board is open itself.
+
+`PcbAssemblyAreaCut` takes the openings out of areas, strokes, pads, via rings, silkscreen, solder
+paste, and texts. It follows the outline of a shape from one opening to the next, so the new edges
+are exactly those of the hole. Only edges that lie on each other need a general comparison of
+polygons. A shape that covers no hole stays the same to the last digit.
+
+`PcbAssemblyViaMeshBuilder` builds the plating of a hole as a wall of 1 mil around the drill.
+
+CAD programs read a body as a solid only if its faces share all edges. The triangulation leaves out
+points on a straight line, such as the corners of rectangular holes in a row, and
+`PcbAssemblyTriangleSeams` puts them back. Above 5,000 faces, STEP files hold triangles instead of
+solids, which some CAD programs such as FreeCAD do not show. `PcbAssemblyFlatFaces` therefore joins
+the triangles around the holes to one flat face with inner edges.
 
 ## Order of loading
 

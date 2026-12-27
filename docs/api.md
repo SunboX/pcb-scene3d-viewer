@@ -485,8 +485,9 @@ glTF, Three.js, and the STEP importer count them. All writers take them.
 ### `PcbAssemblyPolygonTriangulator`
 
 Faces of assembly meshes may have any number of corners and notches. The GLTF writer and
-STEP files with triangles split them into triangles, WRL files hold convex faces, and
-STEP solids keep every face whole.
+STEP files with triangles split them into triangles, and WRL files hold convex faces. STEP
+solids hold flat faces as a whole, with inner edges at the holes. STEP files consist of
+solids up to 512 meshes, 5,000 flat faces, and 20,000 vertices, and of triangles beyond that.
 
 - `triangulateFace(indexes, vertices)` returns triangles that cover the face and nothing
   beside it, in its winding. Points on a straight edge stay corners, so that neighboring

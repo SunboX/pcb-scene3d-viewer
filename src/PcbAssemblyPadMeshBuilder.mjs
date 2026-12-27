@@ -20,9 +20,10 @@ export class PcbAssemblyPadMeshBuilder {
      * @param {number} z Center Z.
      * @param {number} thickness Extrusion thickness.
      * @param {number[]} color Mesh color.
+     * @param {import('./PcbAssemblyOpenings.mjs').PcbAssemblyOpenings} [openings] Holes of this face. Without them a pad only loses its own one.
      * @returns {object[]}
      */
-    static buildAll(name, pad, side, z, thickness, color) {
+    static buildAll(name, pad, side, z, thickness, color, openings) {
         const size = PcbAssemblyPadMeshBuilder.#padSize(pad, side)
         if (!size) return []
 
@@ -41,13 +42,15 @@ export class PcbAssemblyPadMeshBuilder {
                   PcbAssemblyPadMeshBuilder.#drillLoop(drill)
               ])
             : copper
+        const areas = regions.map(([outer, ...holes]) => ({ outer, holes }))
+        const open = openings?.cut(areas) || areas
         // Plain pads without a hole are convex and need no triangles.
-        const isConvex = !drill && shape.kind !== 'polygon'
+        const isConvex = !drill && shape.kind !== 'polygon' && open === areas
 
-        return regions
-            .map(([outer, ...holes], index) => {
+        return open
+            .map(({ outer, holes }, index) => {
                 const bodyName =
-                    regions.length > 1 ? name + '-island-' + (index + 1) : name
+                    open.length > 1 ? name + '-island-' + (index + 1) : name
                 return isConvex
                     ? PcbAssemblyMeshUtils.prism(
                           bodyName,

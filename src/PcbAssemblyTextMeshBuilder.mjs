@@ -30,13 +30,18 @@ export class PcbAssemblyTextMeshBuilder {
      * @param {number} z Center of the text on the Z axis in mils.
      * @param {number} thickness Thickness in mils.
      * @param {number[]} color Mesh color.
+     * @param {import('./PcbAssemblyOpenings.mjs').PcbAssemblyOpenings} openings Holes of the board face.
      * @returns {object[]}
      */
-    static build(name, text, z, thickness, color) {
-        const shapes = PcbAssemblyTextMeshBuilder.#shapes(text)
+    static build(name, text, z, thickness, color, openings) {
+        const shapes = openings.cut(
+            PcbAssemblyTextMeshBuilder.#shapes(text).map(
+                ([outer, ...holes]) => ({ outer, holes })
+            )
+        )
 
         return shapes
-            .map(([outer, ...holes], index) =>
+            .map(({ outer, holes }, index) =>
                 PcbAssemblyMeshUtils.triangulatedPrism(
                     shapes.length > 1 ? name + '-island-' + (index + 1) : name,
                     outer,

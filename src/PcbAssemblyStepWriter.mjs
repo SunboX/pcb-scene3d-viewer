@@ -1,5 +1,6 @@
 import { PcbAssemblyColor } from './PcbAssemblyColor.mjs'
 import { PcbAssemblyExportCoordinateFrame } from './PcbAssemblyExportCoordinateFrame.mjs'
+import { PcbAssemblyFlatFaces } from './PcbAssemblyFlatFaces.mjs'
 import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
 import { PcbAssemblyPolygonTriangulator } from './PcbAssemblyPolygonTriangulator.mjs'
 
@@ -45,11 +46,12 @@ export class PcbAssemblyStepWriter {
      * @returns {string}
      */
     #write(meshes) {
-        const tessellated = PcbAssemblyStepWriter.#shouldUseTessellated(meshes)
+        const solids = PcbAssemblyStepWriter.#solidsOf(meshes)
+        const tessellated = !solids
         const contextIds = this.#writeContext(tessellated)
         const representationId = tessellated
             ? this.#writeTessellatedRepresentation(meshes, contextIds)
-            : this.#writeBrepRepresentation(meshes, contextIds)
+            : this.#writeBrepRepresentation(meshes, solids, contextIds)
         const shapeId = this.#add(
             "PRODUCT_DEFINITION_SHAPE('','',#" +
                 contextIds.productDefinitionId +
@@ -73,12 +75,13 @@ export class PcbAssemblyStepWriter {
     /**
      * Writes an advanced B-rep shape representation.
      * @param {object[]} meshes Assembly meshes.
+     * @param {number[][][][]} solids Rings of vertex indices per face of each mesh.
      * @param {{ axisId: number, representationContextId: number }} contextIds STEP context ids.
      * @returns {number}
      */
-    #writeBrepRepresentation(meshes, contextIds) {
+    #writeBrepRepresentation(meshes, solids, contextIds) {
         const solidIds = meshes
-            .map((mesh) => this.#writeMesh(mesh))
+            .map((mesh, index) => this.#writeMesh(mesh, solids[index]))
             .filter((id) => id > 0)
         const representationType = solidIds.length
             ? 'ADVANCED_BREP_SHAPE_REPRESENTATION'
@@ -226,15 +229,15 @@ export class PcbAssemblyStepWriter {
 
     /**
      * Writes one mesh as a surface-backed manifold solid B-rep.
-     * @param {{ name?: string, vertices?: number[][], faces?: number[][] }} mesh Mesh data.
+     * @param {{ name?: string, vertices?: number[][] }} mesh Mesh data.
+     * @param {number[][][]} faces Rings of vertex indices per face.
      * @returns {number}
      */
-    #writeMesh(mesh) {
+    #writeMesh(mesh, faces) {
         const vertices = PcbAssemblyStepWriter.#array(mesh?.vertices)
-        const faces = PcbAssemblyStepWriter.#array(mesh?.faces)
         const context = this.#createMeshContext(vertices)
         const faceIds = faces
-            .map((face) => this.#writeAdvancedFace(face, context))
+            .map((rings) => this.#writeAdvancedFace(rings, context))
             .filter((id) => id > 0)
 
         if (!faceIds.length) {
@@ -344,23 +347,15 @@ export class PcbAssemblyStepWriter {
     }
 
     /**
-     * Writes one polygon face as an advanced planar face.
-     * @param {number[]} face Face vertex indices.
+     * Writes one flat face as an advanced planar face.
+     * @param {number[][]} rings Vertex indices of its outline and of its holes.
      * @param {{ vertices: number[][], vertexRefs: Map<string, { key: string, pointId: number, vertexId: number, scaled: number[] }>, edges: Map<string, { id: number, startKey: string, endKey: string }> }} context Mesh write context.
      * @returns {number}
      */
-    #writeAdvancedFace(face, context) {
-        const indexes = PcbAssemblyStepWriter.#normalizeFaceIndexes(
-            face,
-            context.vertices
-        )
-
-        if (indexes.length < 3) {
-            return 0
-        }
-
+    #writeAdvancedFace(rings, context) {
+        const [outline] = rings
         const frame = PcbAssemblyStepWriter.#faceFrame(
-            indexes,
+            outline,
             context.vertices
         )
 
@@ -368,38 +363,18 @@ export class PcbAssemblyStepWriter {
             return 0
         }
 
-        const orientedEdgeIds = []
-        for (let index = 0; index < indexes.length; index += 1) {
-            const startIndex = indexes[index]
-            const endIndex = indexes[(index + 1) % indexes.length]
-            const edge = this.#edge(context, startIndex, endIndex)
-
-            if (!edge) {
-                return 0
-            }
-
-            orientedEdgeIds.push(
-                this.#add(
-                    "ORIENTED_EDGE('',*,*,#" +
-                        edge.id +
-                        ',' +
-                        PcbAssemblyStepWriter.#stepBoolean(edge.forward) +
-                        ')'
-                )
+        const boundIds = rings.map((ring, index) =>
+            this.#writeFaceBound(
+                ring,
+                index ? 'FACE_BOUND' : 'FACE_OUTER_BOUND',
+                context
             )
-        }
-
-        const loopId = this.#add(
-            "EDGE_LOOP('',(" +
-                PcbAssemblyStepWriter.#referenceList(orientedEdgeIds) +
-                '))'
         )
-        const boundId = this.#add("FACE_OUTER_BOUND('',#" + loopId + ',.T.)')
         const normalDirectionId = this.#direction(frame.normal)
         const xDirectionId = this.#direction(frame.xDirection)
         const axisId = this.#add(
             "AXIS2_PLACEMENT_3D('',#" +
-                this.#vertexRef(context, indexes[0]).pointId +
+                this.#vertexRef(context, outline[0]).pointId +
                 ',#' +
                 normalDirectionId +
                 ',#' +
@@ -408,8 +383,42 @@ export class PcbAssemblyStepWriter {
         )
         const planeId = this.#add("PLANE('',#" + axisId + ')')
         return this.#add(
-            "ADVANCED_FACE('',(#" + boundId + '),#' + planeId + ',.T.)'
+            "ADVANCED_FACE('',(" +
+                PcbAssemblyStepWriter.#referenceList(boundIds) +
+                '),#' +
+                planeId +
+                ',.T.)'
         )
+    }
+
+    /**
+     * Writes one closed ring of edges around a face or around a hole in it.
+     * @param {number[]} ring Vertex indices with the face on their left.
+     * @param {string} type STEP entity name of the bound.
+     * @param {{ vertices: number[][], vertexRefs: Map<string, { key: string, pointId: number, vertexId: number, scaled: number[] }>, edges: Map<string, { id: number, startKey: string, endKey: string }> }} context Mesh write context.
+     * @returns {number}
+     */
+    #writeFaceBound(ring, type, context) {
+        const orientedEdgeIds = ring.map((start, index) => {
+            const edge = this.#edge(
+                context,
+                start,
+                ring[(index + 1) % ring.length]
+            )
+            return this.#add(
+                "ORIENTED_EDGE('',*,*,#" +
+                    edge.id +
+                    ',' +
+                    PcbAssemblyStepWriter.#stepBoolean(edge.forward) +
+                    ')'
+            )
+        })
+        const loopId = this.#add(
+            "EDGE_LOOP('',(" +
+                PcbAssemblyStepWriter.#referenceList(orientedEdgeIds) +
+                '))'
+        )
+        return this.#add(type + "('',#" + loopId + ',.T.)')
     }
 
     /**
@@ -440,16 +449,11 @@ export class PcbAssemblyStepWriter {
      * @param {{ vertices: number[][], vertexRefs: Map<string, { key: string, pointId: number, vertexId: number, scaled: number[] }>, edges: Map<string, { id: number, startKey: string, endKey: string }> }} context Mesh write context.
      * @param {number} startIndex Start vertex index.
      * @param {number} endIndex End vertex index.
-     * @returns {{ id: number, forward: boolean } | null}
+     * @returns {{ id: number, forward: boolean }}
      */
     #edge(context, startIndex, endIndex) {
         const start = this.#vertexRef(context, startIndex)
         const end = this.#vertexRef(context, endIndex)
-
-        if (start.key === end.key) {
-            return null
-        }
-
         const key =
             start.key < end.key
                 ? start.key + '|' + end.key
@@ -804,23 +808,61 @@ export class PcbAssemblyStepWriter {
     }
 
     /**
-     * Returns true when dense geometry should use compact AP242 tessellation.
+     * Resolves the flat faces of all meshes for solids.
      * @param {object[]} meshes Assembly meshes.
-     * @returns {boolean}
+     * @returns {number[][][][] | null} Rings of vertex indices per face of each mesh. Null when dense geometry should use compact AP242 tessellation.
      */
-    static #shouldUseTessellated(meshes) {
-        let faceCount = 0
-        let vertexCount = 0
-
-        for (const mesh of PcbAssemblyStepWriter.#array(meshes)) {
-            faceCount += PcbAssemblyStepWriter.#array(mesh?.faces).length
-            vertexCount += PcbAssemblyStepWriter.#array(mesh?.vertices).length
+    static #solidsOf(meshes) {
+        const vertexCount = meshes.reduce(
+            (count, mesh) =>
+                count + PcbAssemblyStepWriter.#array(mesh?.vertices).length,
+            0
+        )
+        if (
+            meshes.length > TESSELLATED_MESH_THRESHOLD ||
+            vertexCount > TESSELLATED_VERTEX_THRESHOLD
+        ) {
+            return null
         }
 
-        return (
-            meshes.length > TESSELLATED_MESH_THRESHOLD ||
-            faceCount > TESSELLATED_FACE_THRESHOLD ||
-            vertexCount > TESSELLATED_VERTEX_THRESHOLD
+        const solids = meshes.map(PcbAssemblyStepWriter.#flatFacesOf)
+        const faceCount = solids.reduce(
+            (count, faces) => count + faces.length,
+            0
+        )
+        return faceCount > TESSELLATED_FACE_THRESHOLD ? null : solids
+    }
+
+    /**
+     * Resolves the flat faces of one mesh.
+     * @param {{ vertices?: number[][], faces?: number[][] }} mesh Mesh data.
+     * @returns {number[][][]} Rings of vertex indices per face.
+     */
+    static #flatFacesOf(mesh) {
+        const vertices = PcbAssemblyStepWriter.#array(mesh?.vertices)
+        // Vertices in the same place are one corner of the solid.
+        const corners = new Map()
+        const cornerOf = vertices.map((vertex, index) => {
+            if (!PcbAssemblyStepWriter.#isFiniteVertex(vertex)) return -1
+
+            const key = PcbAssemblyStepWriter.#vertexKey(vertex)
+            if (!corners.has(key)) corners.set(key, index)
+            return corners.get(key)
+        })
+        const faces = PcbAssemblyStepWriter.#array(mesh?.faces)
+            .map((face) =>
+                PcbAssemblyStepWriter.#normalizeFaceIndexes(
+                    PcbAssemblyStepWriter.#array(face).map(
+                        (index) => cornerOf[index] ?? -1
+                    ),
+                    vertices
+                )
+            )
+            .filter((face) => face.length)
+
+        return PcbAssemblyFlatFaces.join(
+            faces,
+            vertices.map(PcbAssemblyStepWriter.#scaledVertex)
         )
     }
 

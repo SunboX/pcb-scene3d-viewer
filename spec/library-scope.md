@@ -29,6 +29,9 @@ scene descriptions.
   portions of the laminate edge receive the adjacent face's color.
 - Board, copper, via, drill, silkscreen, solder-mask, and fallback package mesh
   factories.
+- Exported boards with every hole and cutout open on each face that it reaches,
+  below all copper, silkscreen, solder paste, and texts. The bodies are closed,
+  so that CAD programs read them as solids.
 - STEP/STP, WRL/VRML, 3MF, GLB/GLTF, STL, and OBJ model loading and placement
   from canonical bytes, session files, or explicitly enabled URLs.
 - Camera presets, centering of selected components, view compensation, selection
