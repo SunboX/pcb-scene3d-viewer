@@ -8,6 +8,7 @@ import { PcbAssemblyOpenings } from './PcbAssemblyOpenings.mjs'
 import { PcbAssemblyPadMeshBuilder } from './PcbAssemblyPadMeshBuilder.mjs'
 import { PcbScene3dCopperLayerFilter } from './PcbScene3dCopperLayerFilter.mjs'
 import { PcbAssemblySceneFrame } from './PcbAssemblySceneFrame.mjs'
+import { PcbAssemblySilkscreenClip } from './PcbAssemblySilkscreenClip.mjs'
 import { PcbAssemblyTextMeshBuilder } from './PcbAssemblyTextMeshBuilder.mjs'
 import { PcbAssemblyTrackLines } from './PcbAssemblyTrackLines.mjs'
 import { PcbAssemblyViaMeshBuilder } from './PcbAssemblyViaMeshBuilder.mjs'
@@ -43,9 +44,10 @@ export class PcbAssemblyGeometryBuilder {
         )
         const boardMeshes =
             PcbAssemblyGeometryBuilder.#buildBoardMeshes(boardBodies)
+        const boardAreas = boardBodies.flatMap(({ areas }) => areas)
         const openings = PcbAssemblyOpenings.ofBoard(
             renderSceneDescription,
-            boardBodies.flatMap(({ areas }) => areas)
+            boardAreas
         )
         await progress?.advance?.(1, 'Building board substrate', {
             stage: 'board'
@@ -59,6 +61,7 @@ export class PcbAssemblyGeometryBuilder {
         const silkscreenMeshes =
             await PcbAssemblyGeometryBuilder.#buildSilkscreenMeshes(
                 renderSceneDescription,
+                boardBodies,
                 openings,
                 progress
             )
@@ -101,7 +104,7 @@ export class PcbAssemblyGeometryBuilder {
      * Resolves what the holes leave of each board contour. A contour without an
      * outline is a rectangle.
      * @param {{ board?: object, detail?: object }} sceneDescription Prepared scene description.
-     * @returns {{ thickness: number, areas: import('./PcbAssemblyAreaCut.mjs').Area[] }[]}
+     * @returns {{ contour: object, thickness: number, areas: import('./PcbAssemblyAreaCut.mjs').Area[] }[]}
      */
     static #boardBodies(sceneDescription) {
         const board = sceneDescription?.board || {}
@@ -110,6 +113,7 @@ export class PcbAssemblyGeometryBuilder {
                 const outline =
                     PcbAssemblyGeometryBuilder.#boardOutlinePoints(contour)
                 return {
+                    contour,
                     thickness: Math.max(
                         Number(
                             contour.thicknessMil || board.thicknessMil || 63
@@ -131,15 +135,25 @@ export class PcbAssemblyGeometryBuilder {
 
     /**
      * Returns the corners of the box that a board contour states.
-     * @param {{ minX?: number, minY?: number, widthMil?: number, heightMil?: number }} contour Board contour.
+     * @param {{ minX?: number, minY?: number, centerX?: number, centerY?: number, widthMil?: number, heightMil?: number }} contour Board contour.
      * @returns {number[][]}
      */
     static #rectanglePoints(contour) {
-        const [minX, minY] = [contour.minX, contour.minY].map((value) =>
-            Number(value || 0)
-        )
         const [width, height] = [contour.widthMil, contour.heightMil].map(
             (value) => Math.max(Number(value || 0), 1)
+        )
+        // A center without minimum coordinates still locates the rectangle.
+        const minX = Number(
+            contour.minX ??
+                (Number.isFinite(contour.centerX)
+                    ? contour.centerX - width / 2
+                    : 0)
+        )
+        const minY = Number(
+            contour.minY ??
+                (Number.isFinite(contour.centerY)
+                    ? contour.centerY - height / 2
+                    : 0)
         )
         return [
             [minX, minY],
@@ -379,16 +393,24 @@ export class PcbAssemblyGeometryBuilder {
     /**
      * Builds silkscreen meshes.
      * @param {{ board?: object, detail?: object }} sceneDescription Prepared scene description.
+     * @param {{ contour: object, areas: import('./PcbAssemblyAreaCut.mjs').Area[] }[]} boardBodies Resolved substrate pieces.
      * @param {BoardOpenings} openings Holes of the board.
      * @param {{ advance?: (units: number, message: string, detail?: { stage?: string, completed?: number, total?: number }) => Promise<void> } | null} progress Progress tracker.
      * @returns {Promise<object[]>}
      */
     static async #buildSilkscreenMeshes(
         sceneDescription,
+        boardBodies,
         openings,
         progress = null
     ) {
         const detail = sceneDescription?.detail || {}
+        if (!detail.silkscreen) return []
+        const clip = new PcbAssemblySilkscreenClip(
+            boardBodies,
+            detail,
+            openings
+        )
         const board = sceneDescription?.board || {}
         const topZ =
             Number(board.thicknessMil || 63) / 2 +
@@ -402,13 +424,14 @@ export class PcbAssemblyGeometryBuilder {
         ]
 
         for (const [side, silkscreen, z] of sides) {
+            const print = clip.forFace(side)
             const tracks = PcbAssemblyGeometryBuilder.#array(silkscreen.tracks)
             const lines = new PcbAssemblyTrackLines(tracks)
             for (let index = 0; index < tracks.length; index += 1) {
                 meshes.push(
                     ...PcbAssemblyMeshUtils.areaPrisms(
                         'silkscreen-' + side + '-track-' + (index + 1),
-                        openings[side].cut(lines.take(index)),
+                        print.cut(lines.take(index)),
                         z,
                         SILKSCREEN_THICKNESS_MIL,
                         SILKSCREEN_COLOR
@@ -432,7 +455,7 @@ export class PcbAssemblyGeometryBuilder {
                         z,
                         SILKSCREEN_THICKNESS_MIL,
                         SILKSCREEN_COLOR,
-                        openings[side]
+                        print
                     )
                 )
                 await PcbAssemblyGeometryBuilder.#advanceItem(
@@ -453,7 +476,7 @@ export class PcbAssemblyGeometryBuilder {
                         z,
                         SILKSCREEN_THICKNESS_MIL,
                         SILKSCREEN_COLOR,
-                        openings[side]
+                        print
                     )
                 )
                 await PcbAssemblyGeometryBuilder.#advanceItem(
@@ -479,7 +502,7 @@ export class PcbAssemblyGeometryBuilder {
                             z,
                             SILKSCREEN_THICKNESS_MIL,
                             SILKSCREEN_COLOR,
-                            openings[side]
+                            print
                         )
                     )
                 }
@@ -627,7 +650,7 @@ export class PcbAssemblyGeometryBuilder {
      * @param {number} z Center Z.
      * @param {number} thickness Mesh thickness.
      * @param {number[]} color Mesh color.
-     * @param {PcbAssemblyOpenings} openings Holes of the board face.
+     * @param {Pick<PcbAssemblyOpenings, 'cut'>} openings Cutter for the board face.
      * @returns {object[]}
      */
     static #fillMeshes(name, fill, z, thickness, color, openings) {
@@ -647,7 +670,7 @@ export class PcbAssemblyGeometryBuilder {
      * @param {number} z Center Z.
      * @param {number} thickness Mesh thickness.
      * @param {number[]} color Mesh color.
-     * @param {PcbAssemblyOpenings} openings Holes of the board face.
+     * @param {Pick<PcbAssemblyOpenings, 'cut'>} openings Cutter for the board face.
      * @returns {object[]}
      */
     static #arcMeshes(name, arc, z, thickness, color, openings) {

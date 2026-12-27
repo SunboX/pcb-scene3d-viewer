@@ -30,7 +30,7 @@ export class PcbAssemblyTextMeshBuilder {
      * @param {number} z Center of the text on the Z axis in mils.
      * @param {number} thickness Thickness in mils.
      * @param {number[]} color Mesh color.
-     * @param {import('./PcbAssemblyOpenings.mjs').PcbAssemblyOpenings} openings Holes of the board face.
+     * @param {Pick<import('./PcbAssemblyOpenings.mjs').PcbAssemblyOpenings, 'cut'>} openings Cutter for the board face.
      * @returns {object[]}
      */
     static build(name, text, z, thickness, color, openings) {

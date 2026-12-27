@@ -101,8 +101,16 @@ as a whole. At an edge, the clipper intersects the ink triangles with the nearby
 interpolates heights, normals and texture coordinates. Both orientations of a font sheet are
 clipped in board coordinates before the camera moves.
 
-The clipper runs before merging and fitting the ink to the surface. It leaves solder paste,
-the source artwork and assembly exports unchanged.
+The clipper runs before merging and fitting the ink to the surface.
+
+Assembly exports also stop the print at the board edge. `PcbAssemblySilkscreenClip` uses the
+resolved substrate outlines in source coordinates. It checks the bounds of each widened stroke,
+fill or letter against an index of the edges. At the boundary, polygon intersection keeps the
+parts on each piece of the board. A cutout in a panel belongs to its own contour, so a separate
+board inside it can still carry print. The face openings account for blind vias. Extruding the
+remaining areas closes the walls at every new cut in STEP, WRL, GLB and GLTF files.
+
+Both paths leave solder paste and the source artwork unchanged.
 
 ## Drills in artwork and copper
 

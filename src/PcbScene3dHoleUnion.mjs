@@ -101,7 +101,7 @@ export class PcbScene3dHoleUnion {
 
     /**
      * Combines areas on a grid.
-     * @param {'union' | 'difference'} operation Operation.
+     * @param {'union' | 'difference' | 'intersection'} operation Operation.
      * @param {number[][][][][]} areas Areas, each a list of polygons, which consist of an outer ring and the rings of their holes.
      * @returns {number[][][][] | null} Polygons with closed rings, or `null` if the areas cannot be combined.
      */
