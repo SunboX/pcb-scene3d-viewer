@@ -12,6 +12,12 @@ const IMPORT_PARAMETERS = Object.freeze({
     angularDeflection: 0.35
 })
 
+/** Time in milliseconds to let a broken connection recover between starts. */
+const WORKER_RETRY_DELAYS = [100, 400]
+
+/** A worker raised an error before its first sign of progress or result. */
+class WorkerStartupError extends Error {}
+
 /**
  * Browser-side STEP mesh loader backed by Trislate.
  */
@@ -27,6 +33,11 @@ export class PcbScene3dStepLoader {
 
     /** @type {Worker | null} */
     #stepWorker
+
+    #workerHasResponded = false
+
+    /** @type {(() => void) | null} */
+    #cancelRetry = null
 
     /** @type {{ resolve: (result: any) => void, reject: (error: Error) => void } | null} */
     #activeWorkerRequest
@@ -79,6 +90,7 @@ export class PcbScene3dStepLoader {
 
         this.#isDisposed = true
         this.#readings = []
+        this.#cancelRetry?.()
         this.#rejectActiveWorkerRequest(
             new Error('STEP importer worker terminated.')
         )
@@ -161,9 +173,7 @@ export class PcbScene3dStepLoader {
      * @returns {Promise<{ meshPayloads: { name: string, color: number[] | null, positions: Float32Array, normals: Float32Array, indices: Uint32Array, faceColors: { first: number, last: number, color: number[] | null }[] }[] }>}
      */
     async #read(content, isRecentered) {
-        const bytes = await PcbScene3dStepLoader.#contentBytes(content)
-        PcbScene3dGitLfsPointer.assertContent(bytes)
-        const result = await this.#readImporterResult(bytes)
+        const result = await this.#readImporterResult(content)
         if (result?.success === false && result.error) {
             throw new Error(String(result.error))
         }
@@ -193,12 +203,21 @@ export class PcbScene3dStepLoader {
     /**
      * Reads one importer result in a worker, or in the page where no worker
      * exists.
-     * @param {Uint8Array} content
+     * @param {string | object} content Text, bytes or file of a model.
      * @returns {Promise<any>}
      */
     async #readImporterResult(content) {
+        const bytes = await PcbScene3dStepLoader.#contentBytes(content)
+        PcbScene3dGitLfsPointer.assertContent(bytes)
         if (this.#stepWorkerFactory) {
-            return await this.#readImporterResultWithWorker(content)
+            const pendingResult = this.#workerRequestChain.then(() =>
+                this.#readWithWorker(content, bytes)
+            )
+            this.#workerRequestChain = pendingResult.then(
+                () => undefined,
+                () => undefined
+            )
+            return await pendingResult
         }
 
         const importer = await this.#importerLoader()
@@ -206,24 +225,51 @@ export class PcbScene3dStepLoader {
             throw new Error('STEP importer is unavailable.')
         }
 
-        return await importer.ReadStepFile(content, { ...IMPORT_PARAMETERS })
+        return await importer.ReadStepFile(bytes, { ...IMPORT_PARAMETERS })
     }
 
     /**
-     * Reads one importer result with the worker, after all earlier requests.
-     * @param {Uint8Array} content
+     * Keeps the same place in the queue while a new worker loads the reader.
+     * A browser can remember a failed module import for the worker's lifetime.
+     * @param {string | object} content Original text, bytes or file of a model.
+     * @param {Uint8Array} bytes Transferable copy for the first attempt.
      * @returns {Promise<any>}
      */
-    async #readImporterResultWithWorker(content) {
-        const pendingResult = this.#workerRequestChain.then(() =>
-            this.#readImporterResultWithPersistentWorker(content)
-        )
-        this.#workerRequestChain = pendingResult.then(
-            () => undefined,
-            () => undefined
-        )
+    async #readWithWorker(content, bytes) {
+        for (let attempt = 0; ; attempt += 1) {
+            try {
+                return await this.#readImporterResultWithPersistentWorker(bytes)
+            } catch (error) {
+                const delay = WORKER_RETRY_DELAYS[attempt]
+                if (
+                    !(error instanceof WorkerStartupError) ||
+                    !delay ||
+                    this.#isDisposed
+                ) {
+                    throw error
+                }
+                await this.#waitForRetry(delay)
+                // Posting the first copy transferred its buffer to the worker.
+                bytes = await PcbScene3dStepLoader.#contentBytes(content)
+            }
+        }
+    }
 
-        return await pendingResult
+    /**
+     * Waits for the next start unless the loader is disposed in the meantime.
+     * @param {number} delay Wait in milliseconds.
+     * @returns {Promise<void>}
+     */
+    async #waitForRetry(delay) {
+        await new Promise((resolve, reject) => {
+            const timer = setTimeout(resolve, delay)
+            this.#cancelRetry = () => {
+                clearTimeout(timer)
+                reject(new Error('STEP importer worker terminated.'))
+            }
+        }).finally(() => {
+            this.#cancelRetry = null
+        })
     }
 
     /**
@@ -270,6 +316,7 @@ export class PcbScene3dStepLoader {
         stepWorker.addEventListener?.('message', this.#boundWorkerMessage)
         stepWorker.addEventListener?.('error', this.#boundWorkerError)
         this.#stepWorker = stepWorker
+        this.#workerHasResponded = false
 
         return stepWorker
     }
@@ -281,6 +328,7 @@ export class PcbScene3dStepLoader {
      * @returns {void}
      */
     #handleWorkerMessage(event) {
+        this.#workerHasResponded = true
         if (!event?.data?.result && event?.data?.progress >= 0) {
             this.#onProgress?.(event.data.progress)
             return
@@ -297,10 +345,12 @@ export class PcbScene3dStepLoader {
      * @returns {void}
      */
     #handleWorkerError(event) {
-        const error = new Error(
-            String(event?.message || 'STEP importer worker failed.')
+        const message = String(event?.message || 'STEP importer worker failed.')
+        this.#rejectActiveWorkerRequest(
+            this.#workerHasResponded
+                ? new Error(message)
+                : new WorkerStartupError(message)
         )
-        this.#rejectActiveWorkerRequest(error)
         this.#disposeWorker()
     }
 

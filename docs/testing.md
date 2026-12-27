@@ -46,6 +46,9 @@ The test suite covers:
 - external STEP/STP, WRL/VRML, STL, OBJ, GLTF/GLB, and 3MF live loading;
 - loading of the installed STEP importer as module and as worker, face colors of its
   meshes, models far from their origin, and exported STEP boards read back with it;
+- two retries when a STEP worker fails before its first message, preserving transferred
+  model bytes, the order of queued reads and reuse of identical models. A result or progress
+  ends startup, and disposing the loader cancels a pending restart;
 - model ZIP archive export;
 - place, turn, and faces of made-up boards and models in the exported assembly,
   for scenes that count `y` up or down, compared with the view;

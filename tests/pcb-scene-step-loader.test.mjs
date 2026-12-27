@@ -16,8 +16,8 @@ class FakeStepWorker {
     /** @type {number} */
     terminateCalls
 
-    /** @type {boolean} */
-    #failNextPost
+    /** @type {number} */
+    #failPost
 
     /** @type {boolean} */
     #failNextMessage
@@ -26,13 +26,13 @@ class FakeStepWorker {
     #progress
 
     /**
-     * @param {{ failNextPost?: boolean, failNextMessage?: boolean, progress?: number[] }} [options]
+     * @param {{ failPost?: number, failNextMessage?: boolean, progress?: number[] }} [options]
      */
     constructor(options = {}) {
         this.#listeners = new Map()
         this.postedMessages = []
         this.terminateCalls = 0
-        this.#failNextPost = options.failNextPost === true
+        this.#failPost = options.failPost || 0
         this.#failNextMessage = options.failNextMessage === true
         this.#progress = options.progress || []
     }
@@ -68,8 +68,13 @@ class FakeStepWorker {
         const workerMessage = structuredClone(message, { transfer })
         this.postedMessages.push(workerMessage)
         queueMicrotask(() => {
-            if (this.#failNextPost) {
-                this.#failNextPost = false
+            if (workerMessage.reportProgress) {
+                this.#progress.forEach((progress) =>
+                    this.#emit({ id: undefined, stage: 'mesh', progress })
+                )
+            }
+
+            if (this.postedMessages.length === this.#failPost) {
                 this.#emitError('Synthetic STEP worker failure.')
                 return
             }
@@ -81,12 +86,6 @@ class FakeStepWorker {
                     error: 'Importer resource could not be fetched.'
                 })
                 return
-            }
-
-            if (workerMessage.reportProgress) {
-                this.#progress.forEach((progress) =>
-                    this.#emit({ id: undefined, stage: 'mesh', progress })
-                )
             }
 
             const byteLength = Number(workerMessage?.buffer?.byteLength || 0)
@@ -747,35 +746,123 @@ test('PcbScene3dStepLoader asks for no progress when nobody listens', async () =
     assert.equal(worker.postedMessages[0].reportProgress, false)
 })
 
-test('PcbScene3dStepLoader preserves caller bytes across worker failure and retry', async () => {
-    const sourceBytes = new Uint8Array([1, 2, 3, 4])
-    let workerCreations = 0
+test('PcbScene3dStepLoader retries transferred bytes before the next queued model', async () => {
+    const sourceBytes = Uint8Array.of(0, 1, 2, 3, 4, 5).subarray(1, 5)
+    const workers = []
     const loader = new PcbScene3dStepLoader({
         stepWorkerFactory: () => {
-            workerCreations += 1
-            return new FakeStepWorker({ failNextPost: workerCreations === 1 })
+            const worker = new FakeStepWorker({
+                failPost: workers.length === 0 ? 1 : 0
+            })
+            workers.push(worker)
+            return worker
         }
     })
-    const model = {
-        origin: 'session',
-        name: 'retryable.step',
-        format: 'step',
-        payloadBytes: sourceBytes,
-        relativePath: 'parts/retryable.step'
-    }
+    const [first, repeated, next] = await Promise.all([
+        loader.loadModel({ name: 'a.step', payloadBytes: sourceBytes }),
+        loader.loadModel({ name: 'b.step', data: sourceBytes.slice() }),
+        loader.loadModel({ name: 'c.step', data: Uint8Array.of(8) })
+    ])
 
+    assert.equal(first, repeated)
+    assert.equal(first.meshPayloads[0].positions[3], 4)
+    assert.equal(next.meshPayloads[0].positions[3], 1)
+    assert.deepEqual(sourceBytes, Uint8Array.of(1, 2, 3, 4))
+    assert.deepEqual(
+        workers.map((worker) =>
+            worker.postedMessages.map(({ buffer }) => [...buffer])
+        ),
+        [[[1, 2, 3, 4]], [[1, 2, 3, 4], [8]]]
+    )
+    assert.deepEqual(
+        workers.map((worker) => worker.terminateCalls),
+        [1, 0]
+    )
+    loader.dispose()
+})
+
+test('PcbScene3dStepLoader stops after two restarts and allows a later read', async () => {
+    const workers = []
+    const loader = new PcbScene3dStepLoader({
+        stepWorkerFactory: () => {
+            const worker = new FakeStepWorker({
+                failPost: workers.length < 3 ? 1 : 0
+            })
+            workers.push(worker)
+            return worker
+        }
+    })
+    const model = { name: 'part.step', file: new Blob(['part']) }
     await assert.rejects(
         loader.loadModel(model),
+        /part\.step: Synthetic STEP worker failure/u
+    )
+    assert.deepEqual(
+        workers.map((worker) => worker.terminateCalls),
+        [1, 1, 1]
+    )
+    for (const worker of workers) {
+        assert.equal(worker.postedMessages.length, 1)
+        assert.equal(worker.postedMessages[0].buffer.byteLength, 4)
+    }
+    assert.equal((await loader.loadModel(model)).meshPayloads.length, 1)
+    assert.equal(workers.length, 4)
+    loader.dispose()
+})
+
+test('PcbScene3dStepLoader does not restart a worker that reported progress', async () => {
+    const shares = []
+    let starts = 0
+    const loader = new PcbScene3dStepLoader({
+        stepWorkerFactory: () => {
+            starts += 1
+            return new FakeStepWorker({ progress: [0], failPost: 1 })
+        },
+        onProgress: (share) => shares.push(share)
+    })
+    await assert.rejects(
+        loader.loadModel({ text: 'part' }),
         /Synthetic STEP worker failure/u
     )
-    assert.deepEqual(sourceBytes, new Uint8Array([1, 2, 3, 4]))
-    assert.equal(sourceBytes.byteLength, 4)
-
-    const retried = await loader.loadModel(model)
-    assert.equal(retried.meshPayloads.length, 1)
-    assert.equal(workerCreations, 2)
-
+    assert.deepEqual(shares, [0])
+    assert.equal(starts, 1)
     loader.dispose()
+})
+
+test('PcbScene3dStepLoader reports errors of a worker that already read a model', async () => {
+    let starts = 0
+    const loader = new PcbScene3dStepLoader({
+        stepWorkerFactory: () => {
+            starts += 1
+            return new FakeStepWorker({ failPost: 2 })
+        }
+    })
+    await loader.loadModel({ text: 'first' })
+    await assert.rejects(
+        loader.loadModel({ text: 'second' }),
+        /Synthetic STEP worker failure/u
+    )
+    assert.equal(starts, 1)
+    loader.dispose()
+})
+
+test('PcbScene3dStepLoader cancels a pending restart on disposal', async () => {
+    const worker = new FakeStepWorker({ failPost: 1 })
+    const failed = new Promise((resolve) =>
+        worker.addEventListener('error', resolve)
+    )
+    const loader = new PcbScene3dStepLoader({ stepWorkerFactory: () => worker })
+    const stopped = assert.rejects(
+        loader.loadModel({ text: 'part' }),
+        /terminated/u
+    )
+    await failed
+    // Let the loader handle the error and schedule its restart.
+    await new Promise(setImmediate)
+    loader.dispose()
+    await stopped
+    assert.equal(worker.terminateCalls, 1)
+    assert.equal(worker.postedMessages.length, 1)
 })
 
 test('PcbScene3dStepLoader reports a worker resource failure and retries the next model load', async () => {
