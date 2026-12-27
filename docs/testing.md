@@ -21,6 +21,8 @@ The test suite covers:
   meets, and every place is drawn once;
 - strokes that name holes: open in bare copper, with walls, and in exported boards, and cut exactly
   as in a general comparison of polygons;
+- Git LFS pointers in place of models of every format, in the 3D view and in exports: the
+  message names the pointer and the remedy, and files that only resemble one are read;
 - models from separate files: an unsymmetric model keeps its place on the board in every view, on
   both sides, turned, and after each change of the view;
 - walls of slots: copper for pads that are larger than their slot or that are only its barrel;

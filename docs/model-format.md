@@ -213,6 +213,9 @@ evicted so callers can retry. Embedded `payloadText`, `text`, `payloadBytes`,
 `bytes`, canonical string/binary `data`, and browser `File`/`Blob` values are
 loaded without enabling network access.
 
+Content that is a Git LFS pointer instead of a model is rejected before any importer
+reads it, with a message that names the file and `git lfs pull`.
+
 Static `authHeaders` are origin-bound to the main model URL and are not copied
 to cross-origin GLTF buffers or WRL textures. Use
 `authHeadersForUrl(url, { mainUrl, sameOrigin, label })` for an intentional
