@@ -263,6 +263,11 @@ The viewer
 uses the original mask color to determine its hue. As the two strongest RGB channels
 approach the same value the shading shifts toward a neutral blend.
 
+Two colors in one plane would flicker through each other, because the graphics card rounds
+the depth of every triangle on its own. If the color of pours differs from that of covered
+routes and texts, these therefore rise by `PcbScene3dSurfaceStack.routeRise`, 0.05 mil. A route
+stays visible where it crosses a pour, as in the board editors.
+
 At a positive pad clearance the mask tapers into the recess for up to 5 mil. Intentional windows
 remain open. Copper crossing a window is split at the actual mask boundary. Constant
 depth priority keeps internal walls of overlapping traces and pads below their top faces.
