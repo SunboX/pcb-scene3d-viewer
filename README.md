@@ -6,6 +6,8 @@ SPDX-License-Identifier: CC-BY-SA-4.0
 
 # PCB Scene3D Viewer
 
+[![AI-assisted PRs welcome](https://img.shields.io/badge/AI--assisted_PRs-welcome-brightgreen)](https://github.com/SunboX/pcb-scene3d-viewer/blob/main/AI_POLICY.md)
+
 Reusable browser-side 3D PCB viewer utilities for normalized ECAD scene
 descriptions and canonical CircuitJSON documents.
 
