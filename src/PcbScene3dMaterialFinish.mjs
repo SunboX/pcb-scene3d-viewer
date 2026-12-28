@@ -18,14 +18,25 @@ export class PcbScene3dMaterialFinish {
      */
     static modelProperties(display) {
         if (!display) return this.bodyProperties()
-        const high = Math.max(...display)
-        const low = Math.min(...display)
-        if (high < this.#DARK_LIMIT) return this.#plastic(true)
-
-        const silver = high < 0.96 && high - low <= high * 0.14
+        if (Math.max(...display) < this.#DARK_LIMIT) return this.#plastic(true)
         if (this.#gold(display)) return this.exposedCopperProperties()
-        if (silver) return { roughness: 0.46, metalness: 0.76 }
+        if (this.#silver(display)) return { roughness: 0.46, metalness: 0.76 }
         return this.bodyProperties()
+    }
+
+    /**
+     * Test for the neutral gray of tin, nickel and steel, excluding white and
+     * dark plastics.
+     * @param {number[]} display sRGB channels in the range [0, 1].
+     * @returns {boolean}
+     */
+    static #silver(display) {
+        const high = Math.max(...display)
+        return (
+            high >= this.#DARK_LIMIT &&
+            high < 0.96 &&
+            high - Math.min(...display) <= high * 0.14
+        )
     }
 
     /**
@@ -77,11 +88,41 @@ export class PcbScene3dMaterialFinish {
      * @returns {boolean}
      */
     static isGilded(material) {
-        const gold = this.exposedCopperProperties()
+        return this.#has(material, this.exposedCopperProperties())
+    }
+
+    /**
+     * Test for the silver finish that this class gave to a tinned contact.
+     * Reflectance maps and reflections of the source take precedence.
+     * @param {any} material Material of a placed component.
+     * @returns {boolean}
+     */
+    static isTinned(material) {
+        return this.#has(material, this.#tinnedProperties())
+    }
+
+    /**
+     * Test whether a material still has the finish that was inferred from its
+     * color, so no other metal of the source is lost by replacing it.
+     * @param {any} material Material of a placed component.
+     * @param {number[]} display Its color as sRGB channels in the range [0, 1].
+     * @returns {boolean}
+     */
+    static isInferred(material, display) {
+        return this.#has(material, this.modelProperties(display))
+    }
+
+    /**
+     * Compare the reflectance of a material without maps with a finish.
+     * @param {any} material Material of a placed component.
+     * @param {{ roughness: number, metalness: number }} finish Expected finish.
+     * @returns {boolean}
+     */
+    static #has(material, { roughness, metalness }) {
         return Boolean(
             material?.isMeshStandardMaterial &&
-            material.roughness === gold.roughness &&
-            material.metalness === gold.metalness &&
+            material.roughness === roughness &&
+            material.metalness === metalness &&
             !material.envMap &&
             !material.metalnessMap &&
             !material.roughnessMap
@@ -95,6 +136,16 @@ export class PcbScene3dMaterialFinish {
      */
     static polishedGoldProperties() {
         return { roughness: 0.13, metalness: 1 }
+    }
+
+    /**
+     * Smooth silver on contacts. It reflects all colors alike, so the bright
+     * bands of the panorama would clip to white and lose their gradient. A part
+     * of their light keeps the tones of common CAD libraries below that.
+     * @returns {{ roughness: number, metalness: number, envMapIntensity: number }}
+     */
+    static polishedTinProperties() {
+        return { roughness: 0.13, metalness: 1, envMapIntensity: 0.6 }
     }
 
     /** Build the same exposed metal for traces, pads and plated holes. */
@@ -118,14 +169,21 @@ export class PcbScene3dMaterialFinish {
     /**
      * Tin or gold plating on package leads and model contacts. CAD libraries
      * often draw gold as pale as beige plastic. A confirmed contact is metal,
-     * so its warm tone alone is enough here.
+     * so its warm tone alone is enough here. Silver tones get a finish of their
+     * own. Dark and colored parts on a pad can be a housing and scatter more.
      * @param {number[]} [display] sRGB channels in the range [0, 1].
      * @returns {{ roughness: number, metalness: number }}
      */
     static terminalProperties(display) {
         if (display && this.#gold(display, this.#PALE_GOLD_LIMIT))
             return this.exposedCopperProperties()
+        if (display && this.#silver(display)) return this.#tinnedProperties()
         return { roughness: 0.56, metalness: 0.8, toneMapped: true }
+    }
+
+    /** Tin scatters light more broadly than gold. */
+    static #tinnedProperties() {
+        return { roughness: 0.5, metalness: 0.8, toneMapped: true }
     }
 
     /**

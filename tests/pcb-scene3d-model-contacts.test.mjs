@@ -213,6 +213,7 @@ test('a contact in pale gold is gold, while a beige body beside it stays plastic
     assert.equal(pin.material.color.getHex(), 0xdbbc7e)
     assert.ok(tin.material.metalness > 0.7)
     assert.ok(!PcbScene3dMaterialFinish.isGilded(tin.material))
+    assert.ok(PcbScene3dMaterialFinish.isTinned(tin.material))
     assert.equal(body.material.metalness, 0)
 })
 
@@ -290,6 +291,7 @@ test('a through pin without pad data is metal while its broad dark carrier stays
     })
     contacts.apply({ mountSide: 'bottom' }, group)
     assert.ok(pin.material.metalness > 0.7)
+    assert.ok(!PcbScene3dMaterialFinish.isTinned(pin.material))
     assert.equal(body.material.metalness, 0)
 })
 

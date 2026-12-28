@@ -220,13 +220,17 @@ Before batching, the viewer checks model parts against exposed lands on the moun
 A narrow through pin or a part resting on a pad takes a metal finish regardless of its color.
 For rows of leads that share a material, the test weights the area of triangles at the board
 surface. Pins that share one part count as contacts when the part crosses the board inside
-plated holes. Tin scatters light more broadly than gold. Confirmed contacts also count as gold in
-pale tones that a body could share with beige plastic. CAD models often draw a pin in several
+plated holes. Confirmed contacts also count as gold in pale tones that a body could share with
+beige plastic. Neutral light grays count as tin. Dark and colored parts on a pad are often a
+housing, so they keep a broader, duller reflection. CAD models often draw a pin in several
 parts, of which only one meets the board. The other parts take the same finish if they have exactly
-its color and none of their pieces is thicker than a confirmed contact. Gold on components has no diffuse share
-and reflects a second small panorama with soft bands. An upright pin shows only a few degrees of
-its surroundings, so the bands give its flat sides a gradient. Without a floating-point color
-buffer, gold keeps the finish of exposed copper. Existing reflectance maps and transparent
+its color and none of their pieces is thicker than a confirmed contact.
+
+Gold and tin on components have no diffuse share and reflect a second small panorama with soft
+bands. An upright pin shows only a few degrees of its surroundings, so the bands give its flat
+sides a gradient. Tin reflects all colors alike and takes a smaller part of this light, otherwise
+the bands would turn white. Without a floating-point color buffer, gold keeps the finish of exposed
+copper, and tin scatters light more broadly. Existing reflectance maps and transparent
 optical materials take precedence. Explicit Phong properties remain in place outside contacts.
 On a dark package, a small round depression can share a material with the metal leads.
 The viewer checks that the rim belongs to the package roof and the pocket closes below

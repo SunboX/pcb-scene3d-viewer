@@ -90,7 +90,8 @@ test('package exports public entrypoints', async () => {
     const pkg = JSON.parse(raw)
 
     assert.equal(pkg.name, 'pcb-scene3d-viewer')
-    assert.equal(pkg.version, '2.2.21')
+    assert.equal(pkg.version, '2.2.22')
+    assert.ok(pkg.files.includes('docs/release-notes-v2.2.22.md'))
     assert.ok(pkg.files.includes('docs/release-notes-v2.2.21.md'))
     assert.ok(pkg.files.includes('docs/release-notes-v2.2.19.md'))
     assert.ok(pkg.files.includes('docs/release-notes-v2.2.18.md'))

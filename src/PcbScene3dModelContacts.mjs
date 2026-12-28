@@ -8,7 +8,7 @@ import { PcbAssemblyColor } from './PcbAssemblyColor.mjs'
 import { PcbScene3dPadFactory } from './PcbScene3dPadFactory.mjs'
 import { PcbScene3dContactPads } from './PcbScene3dContactPads.mjs'
 import { PcbScene3dMaterialFinish } from './PcbScene3dMaterialFinish.mjs'
-import { PcbScene3dGoldContactParts } from './PcbScene3dGoldContactParts.mjs'
+import { PcbScene3dContactParts } from './PcbScene3dContactParts.mjs'
 
 /** Finds conductive parts of a seated model before drawing batches are built. */
 export class PcbScene3dModelContacts {
@@ -20,7 +20,7 @@ export class PcbScene3dModelContacts {
     #pads
     #components = new Map()
     #multipart = new Set()
-    #goldParts
+    #contactParts
     #three
 
     /**
@@ -29,7 +29,7 @@ export class PcbScene3dModelContacts {
      */
     constructor(THREE, sceneDescription) {
         this.#three = THREE
-        this.#goldParts = new PcbScene3dGoldContactParts(THREE)
+        this.#contactParts = new PcbScene3dContactParts(THREE)
         this.#halfThickness = Number(sceneDescription?.board?.thicknessMil) / 2
         this.#padSurface = this.#halfThickness
         if (sceneDescription?.detail?.pads?.length) {
@@ -269,7 +269,7 @@ export class PcbScene3dModelContacts {
             if (!multiple) mesh.material = materials[0]
             else PcbScene3dPackageRecess.apply(THREE, mesh, transform, bottom)
         }
-        this.#goldParts.extend(root, entries, confirmed, (material) =>
+        this.#contactParts.extend(root, entries, confirmed, (material) =>
             this.#plated(material)
         )
         if (!joints) return null

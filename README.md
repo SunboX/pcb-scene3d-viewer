@@ -135,6 +135,9 @@ copper colors. See the [2.2.21 release notes](docs/release-notes-v2.2.21.md).
 Version 2.2.20 can separate overlapping copper faces in assembly exports for display.
 See the [2.2.20 release notes](docs/release-notes-v2.2.20.md).
 
+Version 2.2.22 gives silver pins and contacts a metallic shine, as gold ones already have.
+See the [2.2.22 release notes](docs/release-notes-v2.2.22.md).
+
 Version 2.2.19 keeps covered tracks completely visible on pours of another color. See the
 [2.2.19 release notes](docs/release-notes-v2.2.19.md).
 

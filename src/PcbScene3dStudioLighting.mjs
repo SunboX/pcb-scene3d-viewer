@@ -125,8 +125,8 @@ export class PcbScene3dStudioLighting {
     }
 
     /**
-     * Gives gilded contacts of a component their own reflection. Flat sides
-     * of a pin mirror a small part of the studio, which is dark in most
+     * Gives gold and silver contacts of a component their own reflection. Flat
+     * sides of a pin mirror a small part of the studio, which is dark in most
      * directions. Without a reflection the finish keeps its diffuse share.
      * @param {any} root Placed component.
      * @returns {void}
@@ -136,13 +136,17 @@ export class PcbScene3dStudioLighting {
         root.traverse?.((mesh) => {
             if (!mesh.isMesh) return
             for (const material of [mesh.material].flat()) {
-                if (!PcbScene3dMaterialFinish.isGilded(material)) continue
+                const gilded = PcbScene3dMaterialFinish.isGilded(material)
+                if (!gilded && !PcbScene3dMaterialFinish.isTinned(material))
+                    continue
                 this.#contactReflection ??= PcbScene3dStudioPanorama.contacts(
                     this.#three
                 )
                 Object.assign(
                     material,
-                    PcbScene3dMaterialFinish.polishedGoldProperties(),
+                    gilded
+                        ? PcbScene3dMaterialFinish.polishedGoldProperties()
+                        : PcbScene3dMaterialFinish.polishedTinProperties(),
                     { envMap: this.#contactReflection, needsUpdate: true }
                 )
             }

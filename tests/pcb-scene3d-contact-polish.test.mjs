@@ -2,9 +2,12 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
 import { PcbScene3dMaterialFinish } from '../src/PcbScene3dMaterialFinish.mjs'
+import { PcbScene3dModelContacts } from '../src/PcbScene3dModelContacts.mjs'
+import { PcbScene3dModelMeshJoiner } from '../src/PcbScene3dModelMeshJoiner.mjs'
 import { PcbScene3dStudioLighting } from '../src/PcbScene3dStudioLighting.mjs'
 
 const GOLD = PcbScene3dMaterialFinish.exposedCopperProperties()
+const TIN = PcbScene3dMaterialFinish.terminalProperties([0.77, 0.77, 0.77])
 
 /**
  * Lighting of a small board, as the runtime creates it.
@@ -106,6 +109,74 @@ test('gold contacts of components get a smooth finish with one shared reflection
     assert.ok(disposed)
 })
 
+test('silver contacts are as smooth as gold but reflect less light', () => {
+    const { lighting } = studio()
+    const group = pins(GOLD, { ...TIN, color: 0xc4c4c4 })
+    lighting.register(group, true)
+    const [gold, tin] = group.children.map((mesh) => mesh.material)
+    assert.equal(tin.metalness, 1)
+    assert.equal(tin.roughness, gold.roughness)
+    assert.equal(tin.color.getHex(), 0xc4c4c4)
+    assert.equal(tin.envMap, gold.envMap)
+    assert.ok(tin.envMapIntensity < gold.envMapIntensity)
+})
+
+test('a pin shines while the black housing on its pad stays dull', () => {
+    const { lighting } = studio()
+    const model = new THREE.Group()
+    model.userData.scene3dModel = true
+    const placement = new THREE.Group().add(model)
+    new THREE.Group().add(placement)
+    for (const [color, width, height, z] of [
+        [0xc4c4c4, 25, 480, 130],
+        [0x1c1c1c, 100, 100, 80]
+    ]) {
+        const mesh = new THREE.Mesh(
+            new THREE.BoxGeometry(width, width, height),
+            new THREE.MeshStandardMaterial({ color })
+        )
+        mesh.position.z = z
+        model.add(mesh)
+    }
+    const contacts = new PcbScene3dModelContacts(THREE, {
+        board: { thicknessMil: 60 },
+        detail: {
+            pads: [
+                {
+                    x: 0,
+                    y: 0,
+                    sizeTopX: 66,
+                    sizeTopY: 66,
+                    sizeBottomX: 66,
+                    sizeBottomY: 66,
+                    shapeTop: 1,
+                    shapeBottom: 1,
+                    holeDiameter: 40,
+                    isPlated: true
+                }
+            ]
+        }
+    })
+    contacts.apply({ mountSide: 'top' }, placement)
+    new PcbScene3dModelMeshJoiner().join(THREE, placement)
+    lighting.register(placement, true)
+    const polished = []
+    const dull = []
+    placement.traverse(({ isMesh, material }) => {
+        if (isMesh) (material.envMap ? polished : dull).push(material)
+    })
+    assert.deepEqual(
+        polished.map((material) => material.color.getHex()),
+        [0xc4c4c4]
+    )
+    assert.ok(!polished[0].vertexColors)
+    assert.deepEqual(
+        dull.map((material) => material.color.getHex()),
+        [0x1c1c1c]
+    )
+    assert.ok(dull[0].roughness > 0.5)
+})
+
 test('a flat pin is lit from every side and shows a gradient along its length', () => {
     const { scene, lighting } = studio()
     const group = pins(GOLD)
@@ -118,40 +189,44 @@ test('a flat pin is lit from every side and shows a gradient along its length', 
     assert.ok(contact.edge > 2)
 })
 
-test('pads, whole board models, tin and authored reflections keep their finish', () => {
+test('pads, whole board models, dark parts and authored reflections keep their finish', () => {
     const { lighting } = studio()
     const own = new THREE.Texture()
-    const tin = PcbScene3dMaterialFinish.terminalProperties()
+    const dark = PcbScene3dMaterialFinish.terminalProperties([0.1, 0.1, 0.1])
     const parts = pins(
-        tin,
+        dark,
         PcbScene3dMaterialFinish.bodyProperties(),
         { ...GOLD, envMap: own },
         { ...GOLD, metalnessMap: own }
     )
-    const pads = pins(GOLD)
-    const assembly = pins(GOLD)
+    const pads = pins(GOLD, TIN)
+    const assembly = pins(GOLD, TIN)
     assembly.userData.scene3dPlacementType = 'board-assembly'
     lighting.register(parts, true)
     lighting.register(pads)
     lighting.register(assembly, true)
-    assert.equal(parts.children[0].material.roughness, tin.roughness)
+    assert.equal(parts.children[0].material.roughness, dark.roughness)
     assert.equal(parts.children[0].material.envMap, null)
     assert.equal(parts.children[1].material.metalness, 0)
     assert.equal(parts.children[2].material.envMap, own)
-    for (const mesh of [
-        parts.children[3],
-        ...pads.children,
-        ...assembly.children
-    ]) {
-        assert.equal(mesh.material.metalness, GOLD.metalness)
-        assert.equal(mesh.material.envMap, null)
+    assert.equal(parts.children[3].material.metalness, GOLD.metalness)
+    assert.equal(parts.children[3].material.envMap, null)
+    for (const { children } of [pads, assembly]) {
+        for (const [i, finish] of [GOLD, TIN].entries()) {
+            assert.equal(children[i].material.metalness, finish.metalness)
+            assert.equal(children[i].material.envMap, null)
+        }
     }
 })
 
-test('without reflections gold keeps the diffuse share that ambient light needs', () => {
+test('without reflections contacts keep the diffuse share that ambient light needs', () => {
     const { lighting } = studio(false)
-    const group = pins(GOLD)
+    const group = pins(GOLD, TIN)
     lighting.register(group, true)
-    assert.equal(group.children[0].material.metalness, GOLD.metalness)
-    assert.equal(group.children[0].material.envMap, null)
+    for (const [i, finish] of [GOLD, TIN].entries()) {
+        const { material } = group.children[i]
+        assert.equal(material.metalness, finish.metalness)
+        assert.equal(material.roughness, finish.roughness)
+        assert.equal(material.envMap, null)
+    }
 })

@@ -1,11 +1,12 @@
+import { PcbAssemblyColor } from './PcbAssemblyColor.mjs'
 import { PcbScene3dMaterialFinish } from './PcbScene3dMaterialFinish.mjs'
 
 /**
- * Finds the remaining parts of gold contacts. CAD models often draw one pin in
+ * Finds the remaining parts of gold and silver contacts. CAD models often draw one pin in
  * several parts, of which only one meets the board. The others show no sign of
  * a contact by themselves, but have its color and its slender shape.
  */
-export class PcbScene3dGoldContactParts {
+export class PcbScene3dContactParts {
     // Tips and shoulders may be a little thicker than the part in the hole.
     static #TOLERANCE = 1.5
     #three
@@ -17,8 +18,9 @@ export class PcbScene3dGoldContactParts {
     }
 
     /**
-     * Extends the finish of confirmed gold contacts to the parts that continue
-     * them. A body of the same color is thicker and keeps its finish.
+     * Extends the finish of confirmed contacts to the parts that continue them.
+     * A body of the same color, such as a shield, is thicker and keeps its
+     * finish.
      * @param {any} root Placed model.
      * @param {{ mesh: any, slot: number, part: object, geometry: any }[]} parts All parts of the model.
      * @param {Set<object>} confirmed Parts that were identified as contacts.
@@ -28,10 +30,13 @@ export class PcbScene3dGoldContactParts {
     extend(root, parts, confirmed, plate) {
         const contacts = new Map()
         for (const entry of confirmed) {
-            const material = PcbScene3dGoldContactParts.#material(entry)
+            const material = PcbScene3dContactParts.#material(entry)
             if (
-                !PcbScene3dGoldContactParts.#isPlain(material) ||
-                !PcbScene3dMaterialFinish.isGilded(material)
+                !PcbScene3dContactParts.#isPlain(material) ||
+                !(
+                    PcbScene3dMaterialFinish.isGilded(material) ||
+                    PcbScene3dMaterialFinish.isTinned(material)
+                )
             )
                 continue
             const key = material.color.getHex()
@@ -44,10 +49,10 @@ export class PcbScene3dGoldContactParts {
         const limits = new Map()
         for (const entry of parts) {
             if (confirmed.has(entry)) continue
-            const material = PcbScene3dGoldContactParts.#material(entry)
+            const material = PcbScene3dContactParts.#material(entry)
             if (
-                !PcbScene3dGoldContactParts.#isPlain(material) ||
-                material.metalness > 0
+                !PcbScene3dContactParts.#isPlain(material) ||
+                !PcbScene3dContactParts.#isReplaceable(material)
             )
                 continue
             const key = material.color.getHex()
@@ -66,10 +71,9 @@ export class PcbScene3dGoldContactParts {
                             (limit) =>
                                 thickness <=
                                     limit[0] *
-                                        PcbScene3dGoldContactParts.#TOLERANCE &&
+                                        PcbScene3dContactParts.#TOLERANCE &&
                                 width <=
-                                    limit[1] *
-                                        PcbScene3dGoldContactParts.#TOLERANCE
+                                    limit[1] * PcbScene3dContactParts.#TOLERANCE
                         )
             )
             if (!slender) continue
@@ -106,6 +110,22 @@ export class PcbScene3dGoldContactParts {
             !material.vertexColors &&
             !material.metalnessMap &&
             !material.roughnessMap
+        )
+    }
+
+    /**
+     * Metal that the source describes itself keeps its finish. Plastic and the
+     * finish that the viewer only inferred from the color can be replaced.
+     * @param {any} material Material of a part.
+     * @returns {boolean}
+     */
+    static #isReplaceable(material) {
+        return (
+            !(material.metalness > 0) ||
+            PcbScene3dMaterialFinish.isInferred(
+                material,
+                PcbAssemblyColor.toDisplay(material.color.toArray())
+            )
         )
     }
 

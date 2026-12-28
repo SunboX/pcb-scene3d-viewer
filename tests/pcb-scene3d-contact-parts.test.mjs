@@ -5,6 +5,7 @@ import { PcbScene3dMaterialFinish } from '../src/PcbScene3dMaterialFinish.mjs'
 import { PcbScene3dModelContacts } from '../src/PcbScene3dModelContacts.mjs'
 
 const PALE_GOLD = 0xdbbc7e
+const SILVER = 0xd2d1c7
 const BLACK = 0x262525
 const PLACES = [-150, -50, 50, 150]
 
@@ -138,6 +139,43 @@ test('Slender parts in another tone or without a gold contact stay plastic', () 
         pegs.map((material) => material.metalness),
         [0, 0, 0]
     )
+})
+
+test('Silver pins in several parts are tinned, a shield in their color is not', () => {
+    const silver = (part) => ({ ...part, color: SILVER })
+    const inferred = PcbScene3dMaterialFinish.modelProperties(
+        new THREE.Color(SILVER).convertLinearToSRGB().toArray()
+    )
+    for (const single of [false, true]) {
+        const [sections, housing, shafts] = place(
+            [silver(SECTIONS), HOUSING, silver(SHAFTS)],
+            { single, material: inferred }
+        )
+        assert.ok(PcbScene3dMaterialFinish.isTinned(sections))
+        assert.ok(PcbScene3dMaterialFinish.isTinned(shafts))
+        assert.equal(shafts.color.getHex(), SILVER)
+        assert.equal(housing.metalness, 0)
+    }
+    const [, shield] = place([silver(SECTIONS), silver(HOUSING)], {
+        material: inferred
+    })
+    assert.equal(shield.roughness, inferred.roughness)
+    assert.equal(shield.metalness, inferred.metalness)
+})
+
+test('Metal that the source describes itself keeps its finish', () => {
+    const own = { roughness: 0.2, metalness: 0.9 }
+    for (const color of [PALE_GOLD, SILVER]) {
+        const [, shafts] = place(
+            [
+                { ...SECTIONS, color },
+                { ...SHAFTS, color }
+            ],
+            { material: own }
+        )
+        assert.equal(shafts.roughness, own.roughness)
+        assert.equal(shafts.metalness, own.metalness)
+    }
 })
 
 test('Textures and reflectance maps of the source keep their own finish', () => {

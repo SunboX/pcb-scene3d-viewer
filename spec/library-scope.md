@@ -9,9 +9,10 @@ scene descriptions.
 - Local lighting and cached shadows on either board face. Changes to lighting
   must preserve model and layer colors, selection, visibility, and exports.
 - Color-only dark packages stay matte. Identified contacts are metallic even
-  with a dark base color. Tinned leads reflect less sharply than gold lands.
-  Gold contacts of components, pale tones included, shine from every side and
-  over all parts of a pin. Bodies in the color of the pins stay plastic.
+  with a dark base color. Gold and silver contacts of components, pale tones
+  included, shine from every side and over all parts of a pin. Bodies and
+  shields in the color of the pins keep their finish, and so do dark or colored
+  housings that rest on a pad.
   Closed, recessed orientation marks in dark cases retain the matte case finish.
 - Interactive solder on matching exposed lands of populated components.
   Through pins, surface contacts and open edge recesses use the same alloy.
