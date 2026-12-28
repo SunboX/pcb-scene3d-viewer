@@ -69,13 +69,6 @@ export class PcbScene3dGeneratedGeometryBuilder {
                 )
             )
         )
-        group.add(
-            PcbScene3dRuntimeBoardMeshes.buildBoardOutline(
-                THREE,
-                sceneDescription,
-                normalizePoint
-            )
-        )
         return group
     }
 

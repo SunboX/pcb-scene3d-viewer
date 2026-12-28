@@ -33,6 +33,12 @@ export class PcbScene3dInkFinish {
                 vertex,
                 `
             ${vertex}
+            // A batch can contain both faces, but every ink triangle belongs
+            // to one side of the board's XY plane. Clip the far side before
+            // its raised relief can project past the laminate at a cut.
+            float inkZ = (modelMatrix * vec4(transformed, 1.)).z;
+            float eyeZ = isOrthographic ? viewMatrix[2].z : cameraPosition.z;
+            if (inkZ * eyeZ <= 0.) gl_Position = vec4(0., 0., 2., 1.);
             vInk = vec3(transformed.xy, abs(normal.z));
         `
             )

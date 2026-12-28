@@ -192,7 +192,7 @@ test('geometry ignores invalid covered copper colors in direct scene input', () 
     }
 })
 
-test('the face, core and outline follow the view even with independent contour colors', () => {
+test('the preview and drilled board use the face and core colors without a line over each contour', () => {
     const scene = createScene()
     scene.board.contours = [
         { surfaceColor: null, edgeColor: null },
@@ -204,29 +204,30 @@ test('the face, core and outline follow the view even with independent contour c
         edgeColor: colors.edgeColor
     })
     const input = PcbScene3dGeneratedGeometryBuilder.workerInput(view)
-    const group = PcbScene3dGeneratedGeometryBuilder.buildPlainBoard(
-        THREE,
-        structuredClone(input)
-    )
-    try {
-        const faces = [],
-            edges = [],
-            outlines = []
-        group.traverse((object) => {
-            if (object.userData.scene3dBoardFaceMaterial) {
-                faces.push(object.material[0].color.getHex())
-                edges.push(object.material[1].color.getHex())
-            }
-            if (object.isLineLoop) {
-                outlines.push(object.material.color.getHex())
-            }
-        })
-        // The semi-matte face uses the standard 88% substrate shading.
-        assert.deepEqual(faces, [0x162c58, 0x162c58])
-        assert.deepEqual(edges, [colors.edgeColor, colors.edgeColor])
-        assert.deepEqual(outlines, edges)
-        assert.deepEqual(scene, original)
-    } finally {
-        PcbScene3dGeometryTransfer.dispose(group)
+    for (const group of [
+        PcbScene3dGeneratedGeometryBuilder.buildPlainBoard(THREE, view),
+        PcbScene3dGeneratedGeometryBuilder.build(
+            THREE,
+            'board',
+            structuredClone(input)
+        )
+    ]) {
+        try {
+            const faces = [],
+                edges = []
+            group.traverse((object) => {
+                assert.ok(!object.isLine)
+                if (object.userData.scene3dBoardFaceMaterial) {
+                    faces.push(object.material[0].color.getHex())
+                    edges.push(object.material[1].color.getHex())
+                }
+            })
+            // The semi-matte face uses the standard 88% substrate shading.
+            assert.deepEqual(faces, [0x162c58, 0x162c58])
+            assert.deepEqual(edges, [colors.edgeColor, colors.edgeColor])
+            assert.deepEqual(scene, original)
+        } finally {
+            PcbScene3dGeometryTransfer.dispose(group)
+        }
     }
 })

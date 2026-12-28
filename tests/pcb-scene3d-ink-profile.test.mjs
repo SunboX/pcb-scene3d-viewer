@@ -99,6 +99,30 @@ test('the authored pigment remains a matte dielectric after batching both sides'
     }
 })
 
+test('only ink clips the far face in perspective and orthographic views', async () => {
+    const { ink, paste } = await print()
+    for (const sign of [-1, 1]) {
+        const { object, point } = sample(ink, sign, 37, 16)
+        assert.ok(sign * point.z > 30)
+        const shader = { ...THREE.ShaderLib.standard }
+        object.material.onBeforeCompile(shader)
+        assert.match(shader.vertexShader, /modelMatrix \* vec4\(transformed,/)
+        assert.match(
+            shader.vertexShader,
+            /isOrthographic \? viewMatrix\[2\].z : cameraPosition.z/
+        )
+        assert.match(
+            shader.vertexShader,
+            /if \(inkZ \* eyeZ <= 0\.\) gl_Position/
+        )
+        const stencil = sample(paste, sign, 37, 16).object.material
+        assert.equal(
+            stencil.onBeforeCompile,
+            THREE.Material.prototype.onBeforeCompile
+        )
+    }
+})
+
 /** Measure the printed edge by intersecting the finished surface. */
 function edge(group, x) {
     let a = 0,

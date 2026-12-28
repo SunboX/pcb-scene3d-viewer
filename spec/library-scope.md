@@ -33,6 +33,8 @@ scene descriptions.
   portions of the laminate edge receive the adjacent face's color. Each face
   follows live changes to its mask and any nearby custom-colored covered
   pour. Keep the middle of the core and plated walls independent.
+  The shaded board has no line overlay on its perimeter. Only print on the
+  face towards the camera is visible, including during free rotation.
 - Board, copper, via, drill, silkscreen, solder-mask, and fallback package mesh
   factories.
 - The interactive view and assembly exports clip silkscreen strokes, fills

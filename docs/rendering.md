@@ -107,7 +107,11 @@ as a whole. At an edge, the clipper intersects the ink triangles with the nearby
 interpolates heights, normals and texture coordinates. Both orientations of a font sheet are
 clipped in board coordinates before the camera moves.
 
-The clipper runs before merging and fitting the ink to the surface.
+The clipper runs before merging and fitting the ink to the surface. Both faces can
+share a batch. Each ink triangle belongs to one side of the board's XY plane, so
+the vertex shader can clip the far side using the camera position, or the view
+direction in orthographic mode. This keeps raised print on the underside from
+showing beyond the cut while the top faces the camera, and vice versa.
 
 Assembly exports also stop the print at the board edge. `PcbAssemblySilkscreenClip` uses the
 resolved substrate outlines in source coordinates. It checks the bounds of each widened stroke,
@@ -252,6 +256,9 @@ mask on copper. `PcbScene3dSurfaceStack` holds the display heights in mil. Under
 mask, routes, arcs and pours use one plane and one finish on each face. This hides
 their internal boundaries while preserving the etched gaps between them. Explicit
 per-view track and pour colors still take precedence over the shared default.
+The mask rims and cut walls form the silhouette in both the preview and the
+drilled board. The separate line outline remains available to callers of
+`buildBoardOutline` but the runtime leaves it out of the shaded scene.
 The viewer
 uses the original mask color to determine its hue. As the two strongest RGB channels
 approach the same value the shading shifts toward a neutral blend.
