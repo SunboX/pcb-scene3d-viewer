@@ -26,6 +26,8 @@ scene descriptions.
 - Outward surface order on both sides is substrate, substrate with mask, bare
   copper, masked copper and raised print conforming to the local relief.
   Tracks and pours form one continuous surface wherever they overlap.
+  If a view gives them separate colors, tracks and texts are completely visible
+  on top of pours from every angle and distance.
   Exposed plated holes meet the pad on each side without a seam or a cap
   across the opening. A small inner fillet preserves the straight bore diameter
   and the flat copper at the outer edge.
