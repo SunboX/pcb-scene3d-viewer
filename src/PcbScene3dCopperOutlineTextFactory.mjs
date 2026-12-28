@@ -70,6 +70,13 @@ export class PcbScene3dCopperOutlineTextFactory {
                 }
             )
         )
+        // A pour in the color of the letters may share their plane. One in a
+        // color of its own must not flicker through them.
+        const rise = PcbScene3dBoardMaterialPalette.isRgb(
+            sceneDescription?.board?.viewColors?.coveredFillColor
+        )
+            ? PcbScene3dSurfaceStack.routeRise
+            : 0
         group.name = 'copper-outline-texts'
         ;['top', 'bottom'].forEach((side) => {
             const sideGroup = new THREE.Group()
@@ -79,7 +86,7 @@ export class PcbScene3dCopperOutlineTextFactory {
                 sceneDescription,
                 covered.copperTexts,
                 side,
-                COVERED_OFFSET_MIL,
+                COVERED_OFFSET_MIL + rise,
                 coating.materialColor,
                 coating.materialProperties
             )
