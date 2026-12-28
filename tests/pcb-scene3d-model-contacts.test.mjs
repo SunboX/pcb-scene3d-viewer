@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
 import { PcbScene3dExternalModels } from '../src/PcbScene3dExternalModels.mjs'
+import { PcbScene3dMaterialFinish } from '../src/PcbScene3dMaterialFinish.mjs'
 import { PcbScene3dModelContacts } from '../src/PcbScene3dModelContacts.mjs'
 import { PcbScene3dFacetedModelGroupBuilder } from '../src/PcbScene3dFacetedModelGroupBuilder.mjs'
 
@@ -181,6 +182,96 @@ test('tin scatters reflections more than gold and keeps the original alpha and c
     assert.ok(tin.material.roughness >= 0.5)
     assert.ok(tin.material.roughness > gold.material.roughness)
     assert.ok(raised.material.isMeshPhongMaterial)
+})
+
+test('a contact in pale gold is gold, while a beige body beside it stays plastic', () => {
+    const contacts = new PcbScene3dModelContacts(THREE, {
+        board: { thicknessMil: 60 }
+    })
+    const build = (color) =>
+        new THREE.MeshStandardMaterial({
+            color,
+            ...PcbScene3dMaterialFinish.bodyProperties(color)
+        })
+    const group = new THREE.Group()
+    new THREE.Group().add(group)
+    const [pin, tin, body] = [
+        [8, 0xdbbc7e],
+        [8, 0xd2d1c7],
+        [100, 0xdbbc7e]
+    ].map(([width, color], i) => {
+        const mesh = new THREE.Mesh(
+            new THREE.BoxGeometry(width, width, 110),
+            build(color)
+        )
+        mesh.position.x = i * 200
+        group.add(mesh)
+        return mesh
+    })
+    contacts.apply({ mountSide: 'top' }, group)
+    assert.ok(PcbScene3dMaterialFinish.isGilded(pin.material))
+    assert.equal(pin.material.color.getHex(), 0xdbbc7e)
+    assert.ok(tin.material.metalness > 0.7)
+    assert.ok(!PcbScene3dMaterialFinish.isGilded(tin.material))
+    assert.equal(body.material.metalness, 0)
+})
+
+test('pins that share one part are metal in plated holes, locating pegs are not', () => {
+    const at = [-150, -50, 50, 150]
+    const build = (isPlated) => {
+        const contacts = new PcbScene3dModelContacts(THREE, {
+            board: { thicknessMil: 60 },
+            detail: {
+                pads: at.map((x) => ({
+                    x,
+                    y: 0,
+                    sizeTopX: 66,
+                    sizeTopY: 66,
+                    sizeBottomX: 66,
+                    sizeBottomY: 66,
+                    shapeTop: 1,
+                    shapeBottom: 1,
+                    holeDiameter: 40,
+                    isPlated
+                }))
+            }
+        })
+        const positions = at.flatMap((x) => [
+            ...new THREE.BoxGeometry(25, 25, 440)
+                .translate(x, 0, 90)
+                .toNonIndexed()
+                .getAttribute('position').array
+        ])
+        const geometry = new THREE.BufferGeometry()
+        geometry.setAttribute(
+            'position',
+            new THREE.Float32BufferAttribute(positions, 3)
+        )
+        const group = new THREE.Group()
+        new THREE.Group().add(group)
+        const mesh = (shape, color) => {
+            const part = new THREE.Mesh(
+                shape,
+                new THREE.MeshStandardMaterial({
+                    color,
+                    ...PcbScene3dMaterialFinish.bodyProperties(color)
+                })
+            )
+            group.add(part)
+            return part
+        }
+        const row = mesh(geometry, 0xdbbc7e)
+        const body = mesh(
+            new THREE.BoxGeometry(400, 100, 100).translate(0, 0, 81),
+            0x262525
+        )
+        contacts.apply({ mountSide: 'top' }, group)
+        return { row, body }
+    }
+    const { row, body } = build(true)
+    assert.ok(PcbScene3dMaterialFinish.isGilded(row.material))
+    assert.equal(body.material.metalness, 0)
+    assert.equal(build(false).row.material.metalness, 0)
 })
 
 test('a through pin without pad data is metal while its broad dark carrier stays matte', () => {

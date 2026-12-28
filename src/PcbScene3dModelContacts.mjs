@@ -364,7 +364,7 @@ export class PcbScene3dModelContacts {
      * @param {PcbScene3dSolderJoints|null} joints Optional joint accumulator.
      * @param {boolean} separate Whether these contacts are separate from the case.
      * @param {Set<object>|null} omitted Pads of explicitly hidden contacts.
-     * @returns {boolean|null} Null if the footprint has no low facets.
+     * @returns {boolean|null} Null without low facets or pins in the footprint.
      */
     #landsOnPads(
         mesh,
@@ -388,10 +388,13 @@ export class PcbScene3dModelContacts {
         // Measure each end separately, halfway from the copper to the
         // board center. This also catches short tabs seated in a slot.
         const depth = this.#padSurface / 2
+        const measured = joints || separate
         const above =
-            joints && bounds.min.z < depth && bounds.max.z > this.#padSurface
+            measured && bounds.min.z < depth && bounds.max.z > this.#padSurface
         const below =
-            joints && bounds.max.z > -depth && bounds.min.z < -this.#padSurface
+            measured &&
+            bounds.max.z > -depth &&
+            bounds.min.z < -this.#padSurface
         if (!side && !above && !below) return null
         const feet = new Map()
         const roofs = joints && side ? new Map() : null
@@ -399,6 +402,7 @@ export class PcbScene3dModelContacts {
         const orientation = sign * Math.sign(transform.determinant())
         const section =
             above || below ? [new THREE.Vector3(), new THREE.Vector3()] : null
+        const bore = { crossing: 0, threaded: 0 }
         let total = 0
         let supported = 0
         for (const { start, end } of part.ranges) {
@@ -431,7 +435,8 @@ export class PcbScene3dModelContacts {
                         bounds.max.z,
                         box,
                         joints,
-                        mesh
+                        mesh,
+                        bore
                     )
                 if (
                     below &&
@@ -443,7 +448,8 @@ export class PcbScene3dModelContacts {
                         -bounds.min.z,
                         box,
                         joints,
-                        mesh
+                        mesh,
+                        bore
                     )
                 if (!side || (!onFace && !roofs)) continue
                 const [a, b, c] = points
@@ -485,7 +491,13 @@ export class PcbScene3dModelContacts {
                     PcbScene3dSolderJoints.include(feet, land, points)
             }
         }
-        if (!total) return null
+        // Pins of one material often form a single wide part. They are metal
+        // when the part crosses the board inside plated holes only.
+        const threaded =
+            separate &&
+            bore.threaded > 0 &&
+            bore.threaded >= bore.crossing * 0.7
+        if (!total) return threaded || null
         const plated = supported >= total * 0.7
         let contact = false
         let terminal = false
@@ -506,7 +518,7 @@ export class PcbScene3dModelContacts {
             )
                 terminal = true
         }
-        return terminal || (plated && (!feet.size || contact))
+        return threaded || terminal || (plated && (!feet.size || contact))
     }
 
     /**
@@ -533,15 +545,36 @@ export class PcbScene3dModelContacts {
      * @param {'top' | 'bottom'} side Exposed face.
      * @param {number} height Outermost extent from the center plane.
      * @param {any} box Reusable search box.
-     * @param {PcbScene3dSolderJoints} joints Joint accumulator.
+     * @param {PcbScene3dSolderJoints|null} joints Optional joint accumulator.
      * @param {any} mesh Source of this section.
+     * @param {{ crossing: number, threaded: number }} bore Length of all sections and of those inside plated holes.
      */
-    #throughPin(section, side, height, box, joints, mesh) {
+    #throughPin(section, side, height, box, joints, mesh, bore) {
         box.setFromPoints(section)
+        const length = section[0].distanceTo(section[1])
+        let inside = false
         for (const land of this.#pads.query(box, side)) {
-            if (land.drill && height > land.z)
+            if (!land.drill) continue
+            inside ||= PcbScene3dModelContacts.#inBore(land, section)
+            if (joints && height > land.z)
                 joints.addPin(land, section, height - land.z, mesh)
         }
+        bore.crossing += length
+        if (inside) bore.threaded += length
+    }
+
+    /**
+     * Holes without copper hold locating pegs, which are part of the case.
+     * @param {object} land Drilled land.
+     * @param {any[]} section Intersection inside the barrel.
+     * @returns {boolean} Whether a plated hole encloses the segment.
+     */
+    static #inBore({ pad, drill }, section) {
+        if (pad.isPlated === false) return false
+        const reach = Math.max(drill.diameter, drill.slotLength || 0) / 2
+        return section.every(
+            ({ x, y }) => Math.hypot(x - drill.x, y - drill.y) <= reach + 1
+        )
     }
 
     /**

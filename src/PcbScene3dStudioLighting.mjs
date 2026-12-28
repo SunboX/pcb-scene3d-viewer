@@ -1,4 +1,6 @@
 import { PcbScene3dLaminateFinish } from './PcbScene3dLaminateFinish.mjs'
+import { PcbScene3dMaterialFinish } from './PcbScene3dMaterialFinish.mjs'
+import { PcbScene3dStudioPanorama } from './PcbScene3dStudioPanorama.mjs'
 import { PcbScene3dSurfaceGrain } from './PcbScene3dSurfaceGrain.mjs'
 
 /** Local studio illumination for a Z-up PCB with two inspectable faces. */
@@ -7,8 +9,9 @@ export class PcbScene3dStudioLighting {
     #key
     #opposite
     #environment
+    #contactReflection
+    #three
     #pendingCasters = []
-    static #radiance
 
     /**
      * Lights both sides equally. The environment is only reflected in the
@@ -27,13 +30,14 @@ export class PcbScene3dStudioLighting {
                 board.thicknessMil || 0
             )
         )
+        this.#three = THREE
         renderer.toneMapping = THREE.NeutralToneMapping
         const extensions = renderer.extensions
         if (
             extensions?.has?.('EXT_color_buffer_float') ||
             extensions?.has?.('EXT_color_buffer_half_float')
         ) {
-            this.#environment = PcbScene3dStudioLighting.#studioMap(THREE)
+            this.#environment = PcbScene3dStudioPanorama.surfaces(THREE)
             scene.environment = this.#environment
         }
 
@@ -75,76 +79,6 @@ export class PcbScene3dStudioLighting {
     }
 
     /**
-     * Samples strip lights in linear radiance. Three prefilters the small
-     * panorama once, so each surface reflects it at its own roughness.
-     * @param {any} THREE Three.js namespace.
-     * @returns {any} Equirectangular reflection texture.
-     */
-    static #studioMap(THREE) {
-        const width = 256
-        const height = width / 2
-        // Each renderer owns a disposable texture. Only its read-only pixels are shared.
-        const pixels = (this.#radiance ??= this.#buildRadiance(
-            THREE,
-            width,
-            height
-        ))
-        const map = new THREE.DataTexture(
-            pixels,
-            width,
-            height,
-            THREE.RGBAFormat,
-            THREE.HalfFloatType
-        )
-        map.mapping = THREE.EquirectangularReflectionMapping
-        map.magFilter = map.minFilter = THREE.LinearFilter
-        map.needsUpdate = true
-        return map
-    }
-
-    /**
-     * Reflect the same neutral panels above and below the board. A wide panel
-     * lights the package faces, narrow side strips pick up pins and bevels.
-     * @param {any} THREE Three.js namespace.
-     * @param {number} width Longitude samples.
-     * @param {number} height Latitude samples.
-     * @returns {Uint16Array} Half-float RGBA texels.
-     */
-    static #buildRadiance(THREE, width, height) {
-        const pixels = new Uint16Array(width * height * 4)
-        const one = THREE.DataUtils.toHalfFloat(1)
-        let index = 0
-        for (let row = 0; row < height; row++) {
-            const latitude = Math.PI * ((row + 0.5) / height - 0.5)
-            const y = Math.sin(latitude)
-            const radius = Math.cos(latitude)
-            for (let col = 0; col < width; col++) {
-                const longitude = Math.PI * ((2 * (col + 0.5)) / width - 1)
-                const x = radius * Math.cos(longitude)
-                const z = Math.abs(radius * Math.sin(longitude))
-                const panel = Math.exp(
-                    -72 * (x + 0.9 * z) ** 2 - 4 * (y - 0.84 * z) ** 2
-                )
-                const rim = Math.exp(
-                    -86 * (y + 0.65 * x) ** 2 - 5 * (z - 0.4 * x) ** 2
-                )
-                const side = Math.exp(
-                    -116 * (x - 1.28 * y) ** 2 -
-                        5 * (z - 0.8 * Math.abs(y)) ** 2
-                )
-                const level = THREE.DataUtils.toHalfFloat(
-                    0.04 + 3.15 * panel + 6.1 * rim + 4.9 * side
-                )
-                pixels[index++] = level
-                pixels[index++] = level
-                pixels[index++] = level
-                pixels[index++] = one
-            }
-        }
-        return pixels
-    }
-
-    /**
      * Marks only physical surfaces, never outlines or selection markers.
      * Transparent layers cannot cast opaque silhouettes on the board.
      * @param {any} root Generated surface group or placed component.
@@ -152,11 +86,12 @@ export class PcbScene3dStudioLighting {
      * @returns {void}
      */
     register(root, component = false) {
-        if (!this.#shadowMap) return
-        if (component) this.invalidate()
         const casts =
             component &&
             root.userData?.scene3dPlacementType !== 'board-assembly'
+        if (casts) this.#polish(root)
+        if (!this.#shadowMap) return
+        if (component) this.invalidate()
         root.traverse?.((mesh) => {
             if (!mesh.isMesh) return
             mesh.receiveShadow = true
@@ -175,6 +110,31 @@ export class PcbScene3dStudioLighting {
                     !(material.transmission > 0)
             )
             if (mesh.castShadow) this.#pendingCasters?.push(mesh)
+        })
+    }
+
+    /**
+     * Gives gilded contacts of a component their own reflection. Flat sides
+     * of a pin mirror a small part of the studio, which is dark in most
+     * directions. Without a reflection the finish keeps its diffuse share.
+     * @param {any} root Placed component.
+     * @returns {void}
+     */
+    #polish(root) {
+        if (!this.#environment) return
+        root.traverse?.((mesh) => {
+            if (!mesh.isMesh) return
+            for (const material of [mesh.material].flat()) {
+                if (!PcbScene3dMaterialFinish.isGilded(material)) continue
+                this.#contactReflection ??= PcbScene3dStudioPanorama.contacts(
+                    this.#three
+                )
+                Object.assign(
+                    material,
+                    PcbScene3dMaterialFinish.polishedGoldProperties(),
+                    { envMap: this.#contactReflection, needsUpdate: true }
+                )
+            }
         })
     }
 
@@ -222,9 +182,10 @@ export class PcbScene3dStudioLighting {
         }
     }
 
-    /** Releases the cached reflection and shadow targets before renderer teardown. */
+    /** Releases the cached reflections and shadow targets before renderer teardown. */
     dispose() {
         this.#environment?.dispose()
+        this.#contactReflection?.dispose()
         this.#key.shadow?.dispose()
     }
 }

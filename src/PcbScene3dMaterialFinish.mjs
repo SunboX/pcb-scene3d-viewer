@@ -4,6 +4,7 @@
 export class PcbScene3dMaterialFinish {
     static #DIELECTRIC_METALNESS = 0
     static #DARK_LIMIT = 0.42
+    static #PALE_GOLD_LIMIT = 0.66
     static #GLOSSY_SILKSCREEN_ROUGHNESS = 0.18
     static #SEMI_MATTE_SOLDER_MASK_ROUGHNESS = 0.56
 
@@ -27,13 +28,18 @@ export class PcbScene3dMaterialFinish {
         return this.bodyProperties()
     }
 
-    /** Test for a warm gold finish, excluding bright yellow and orange plastics. */
-    static #gold([red, green, blue]) {
+    /**
+     * Test for a warm gold finish, excluding bright yellow and orange plastics.
+     * @param {number[]} display sRGB channels in the range [0, 1].
+     * @param {number} [paleness] Highest share of blue in red.
+     * @returns {boolean}
+     */
+    static #gold([red, green, blue], paleness = 0.34) {
         return (
             red >= 0.65 &&
             green >= red * 0.65 &&
             green <= red * 0.91 &&
-            blue <= red * 0.34
+            blue <= red * paleness
         )
     }
 
@@ -64,6 +70,33 @@ export class PcbScene3dMaterialFinish {
         return { roughness: 0.35, metalness: 0.78 }
     }
 
+    /**
+     * Test for the gold finish that this class gave to a model material.
+     * Reflectance maps and reflections of the source take precedence.
+     * @param {any} material Material of a placed component.
+     * @returns {boolean}
+     */
+    static isGilded(material) {
+        const gold = this.exposedCopperProperties()
+        return Boolean(
+            material?.isMeshStandardMaterial &&
+            material.roughness === gold.roughness &&
+            material.metalness === gold.metalness &&
+            !material.envMap &&
+            !material.metalnessMap &&
+            !material.roughnessMap
+        )
+    }
+
+    /**
+     * Smooth gold on contacts. It has no diffuse share and therefore needs
+     * a reflection that is bright enough from every side.
+     * @returns {{ roughness: number, metalness: number }}
+     */
+    static polishedGoldProperties() {
+        return { roughness: 0.13, metalness: 1 }
+    }
+
     /** Build the same exposed metal for traces, pads and plated holes. */
     static buildExposedCopper(THREE) {
         return new THREE.MeshStandardMaterial({
@@ -82,9 +115,15 @@ export class PcbScene3dMaterialFinish {
         return { color: 0xb4b4b4, roughness: 0.47, metalness: 0.75 }
     }
 
-    /** Tin plating on package leads and model contacts. */
+    /**
+     * Tin or gold plating on package leads and model contacts. CAD libraries
+     * often draw gold as pale as beige plastic. A confirmed contact is metal,
+     * so its warm tone alone is enough here.
+     * @param {number[]} [display] sRGB channels in the range [0, 1].
+     * @returns {{ roughness: number, metalness: number }}
+     */
     static terminalProperties(display) {
-        if (display && this.#gold(display))
+        if (display && this.#gold(display, this.#PALE_GOLD_LIMIT))
             return this.exposedCopperProperties()
         return { roughness: 0.56, metalness: 0.8, toneMapped: true }
     }

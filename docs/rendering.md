@@ -213,7 +213,12 @@ and does not require UVs, an external texture or a postprocessing pass.
 Before batching, the viewer checks model parts against exposed lands on the mounting face.
 A narrow through pin or a part resting on a pad takes a metal finish regardless of its color.
 For rows of leads that share a material, the test weights the area of triangles at the board
-surface. Tin scatters light more broadly than gold. Existing reflectance maps and transparent
+surface. Pins that share one part count as contacts when the part crosses the board inside
+plated holes. Tin scatters light more broadly than gold. Confirmed contacts also count as gold in
+pale tones that a body could share with beige plastic. Gold on components has no diffuse share
+and reflects a second small panorama with soft bands. An upright pin shows only a few degrees of
+its surroundings, so the bands give its flat sides a gradient. Without a floating-point color
+buffer, gold keeps the finish of exposed copper. Existing reflectance maps and transparent
 optical materials take precedence. Explicit Phong properties remain in place outside contacts.
 On a dark package, a small round depression can share a material with the metal leads.
 The viewer checks that the rim belongs to the package roof and the pocket closes below
