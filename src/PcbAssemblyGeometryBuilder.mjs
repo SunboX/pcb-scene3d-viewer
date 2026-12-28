@@ -15,6 +15,7 @@ import { PcbAssemblyViaMeshBuilder } from './PcbAssemblyViaMeshBuilder.mjs'
 import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlacementDefaults.mjs'
 
 const COPPER_THICKNESS_MIL = 2.2
+const SURFACE_STEP_MIL = 0.25
 const SILKSCREEN_THICKNESS_MIL = 0.8
 const PASTE_THICKNESS_MIL = 0.8
 const BOARD_COLOR = PcbAssemblyColor.fromDisplay([0.05, 0.32, 0.18])
@@ -31,7 +32,7 @@ export class PcbAssemblyGeometryBuilder {
     /**
      * Builds assembly meshes and diagnostics.
      * @param {{ board?: object, detail?: object, components?: object[], externalPlacements?: object[] }} sceneDescription Prepared scene description.
-     * @param {{ modelMeshLoader?: (placement: object) => Promise<object | object[]>, includeModels?: boolean, renderFallbackBodies?: boolean, progress?: { advance?: (units: number, message: string, detail?: { stage?: string, completed?: number, total?: number }) => Promise<void>, finish?: (message: string, detail?: { stage?: string, completed?: number, total?: number }) => Promise<void> } }} [options] Build options.
+     * @param {{ modelMeshLoader?: (placement: object) => Promise<object | object[]>, includeModels?: boolean, renderFallbackBodies?: boolean, separateCopperSurfaces?: boolean, progress?: { advance?: (units: number, message: string, detail?: { stage?: string, completed?: number, total?: number }) => Promise<void>, finish?: (message: string, detail?: { stage?: string, completed?: number, total?: number }) => Promise<void> } }} [options] Build options.
      * @returns {Promise<{ meshes: object[], diagnostics: object[] }>}
      */
     static async build(sceneDescription, options = {}) {
@@ -56,6 +57,7 @@ export class PcbAssemblyGeometryBuilder {
             await PcbAssemblyGeometryBuilder.#buildCopperMeshes(
                 renderSceneDescription,
                 openings,
+                options.separateCopperSurfaces === true ? SURFACE_STEP_MIL : 0,
                 progress
             )
         const silkscreenMeshes =
@@ -206,19 +208,23 @@ export class PcbAssemblyGeometryBuilder {
      * Builds copper, pads, and via meshes.
      * @param {{ board?: object, detail?: object }} sceneDescription Prepared scene description.
      * @param {BoardOpenings} openings Holes of the board.
+     * @param {number} step Spacing of visible copper faces in mils, zero for measured geometry.
      * @param {{ advance?: (units: number, message: string, detail?: { stage?: string, completed?: number, total?: number }) => Promise<void> } | null} progress Progress tracker.
      * @returns {Promise<object[]>}
      */
     static async #buildCopperMeshes(
         sceneDescription,
         openings,
+        step,
         progress = null
     ) {
         const detail = sceneDescription?.detail || {}
         const board = sceneDescription?.board || {}
         const topZ =
             Number(board.thicknessMil || 63) / 2 + COPPER_THICKNESS_MIL / 2
-        const bottomZ = -topZ
+        // Grow outwards only. The inner face stays against the substrate.
+        const routeZ = topZ + step / 2
+        const padZ = topZ + step
         const meshes = []
 
         const tracks = PcbAssemblyGeometryBuilder.#array(detail.tracks)
@@ -233,8 +239,8 @@ export class PcbAssemblyGeometryBuilder {
                     ...PcbAssemblyMeshUtils.areaPrisms(
                         'copper-' + side + '-track-' + (index + 1),
                         openings[side].cut(lines.take(index)),
-                        side === 'bottom' ? bottomZ : topZ,
-                        COPPER_THICKNESS_MIL,
+                        side === 'bottom' ? -routeZ : routeZ,
+                        COPPER_THICKNESS_MIL + step,
                         COPPER_COLOR
                     )
                 )
@@ -257,8 +263,8 @@ export class PcbAssemblyGeometryBuilder {
                     ...PcbAssemblyGeometryBuilder.#arcMeshes(
                         'copper-' + side + '-arc-' + (index + 1),
                         arc,
-                        side === 'bottom' ? bottomZ : topZ,
-                        COPPER_THICKNESS_MIL,
+                        side === 'bottom' ? -routeZ : routeZ,
+                        COPPER_THICKNESS_MIL + step,
                         COPPER_COLOR,
                         openings[side]
                     )
@@ -284,7 +290,7 @@ export class PcbAssemblyGeometryBuilder {
                 ? PcbAssemblyGeometryBuilder.#fillMeshes(
                       'copper-' + side + '-fill-' + (index + 1),
                       fill,
-                      side === 'bottom' ? bottomZ : topZ,
+                      side === 'bottom' ? -topZ : topZ,
                       COPPER_THICKNESS_MIL,
                       COPPER_COLOR,
                       openings[side]
@@ -307,8 +313,8 @@ export class PcbAssemblyGeometryBuilder {
                 'pad-top-' + (index + 1),
                 pad,
                 'top',
-                topZ,
-                COPPER_THICKNESS_MIL,
+                padZ,
+                COPPER_THICKNESS_MIL + 2 * step,
                 COPPER_COLOR,
                 openings.top
             )
@@ -316,8 +322,8 @@ export class PcbAssemblyGeometryBuilder {
                 'pad-bottom-' + (index + 1),
                 pad,
                 'bottom',
-                bottomZ,
-                COPPER_THICKNESS_MIL,
+                -padZ,
+                COPPER_THICKNESS_MIL + 2 * step,
                 COPPER_COLOR,
                 openings.bottom
             )
@@ -348,7 +354,8 @@ export class PcbAssemblyGeometryBuilder {
                     via,
                     Number(board.thicknessMil || 63) + COPPER_THICKNESS_MIL,
                     COPPER_COLOR,
-                    openings.through
+                    openings.through,
+                    step
                 )
             )
             await PcbAssemblyGeometryBuilder.#advanceItem(
@@ -371,8 +378,8 @@ export class PcbAssemblyGeometryBuilder {
                     ...PcbAssemblyTextMeshBuilder.build(
                         'copper-' + side + '-text-' + (index + 1),
                         text,
-                        side === 'bottom' ? bottomZ : topZ,
-                        COPPER_THICKNESS_MIL,
+                        side === 'bottom' ? -routeZ : routeZ,
+                        COPPER_THICKNESS_MIL + step,
                         COPPER_COLOR,
                         openings[side]
                     )

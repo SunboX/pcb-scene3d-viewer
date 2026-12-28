@@ -18,9 +18,10 @@ export class PcbAssemblyViaMeshBuilder {
      * @param {number} height Height in mils.
      * @param {number[]} color Mesh color.
      * @param {import('./PcbAssemblyOpenings.mjs').PcbAssemblyOpenings} openings Holes that go through the board.
+     * @param {number} [inset] Move the plating towards the drill axis by this many mils.
      * @returns {object[]}
      */
-    static build(name, via, height, color, openings) {
+    static build(name, via, height, color, openings, inset = 0) {
         const x = Number(via?.x || 0)
         const y = Number(via?.y || 0)
         const innerRadius = Math.max(Number(via?.holeDiameter || 0) / 2, 0)
@@ -39,20 +40,36 @@ export class PcbAssemblyViaMeshBuilder {
         const areas = [{ outer, holes: innerRadius > 0 ? [inner] : [] }]
         const open = openings.cut(areas)
 
-        return innerRadius > 0 && open === areas
-            ? [
-                  PcbAssemblyMeshUtils.ringCylinder(name, {
-                      x,
-                      y,
-                      z: 0,
-                      outerRadius,
-                      innerRadius,
-                      height,
-                      segments: PcbAssemblyViaMeshBuilder.#SEGMENTS,
-                      color
-                  })
-              ]
-            : PcbAssemblyMeshUtils.areaPrisms(name, open, 0, height, color)
+        const meshes =
+            innerRadius > 0 && open === areas
+                ? [
+                      PcbAssemblyMeshUtils.ringCylinder(name, {
+                          x,
+                          y,
+                          z: 0,
+                          outerRadius,
+                          innerRadius,
+                          height,
+                          segments: PcbAssemblyViaMeshBuilder.#SEGMENTS,
+                          color
+                      })
+                  ]
+                : PcbAssemblyMeshUtils.areaPrisms(name, open, 0, height, color)
+
+        // Cut first so the drill does not remove the inset. Even split walls
+        // share the original drill axis. Keep very small holes open.
+        if (inset > 0 && innerRadius > 0) {
+            for (const mesh of meshes) {
+                for (const vertex of mesh.vertices) {
+                    const dx = vertex[0] - x
+                    const dy = vertex[1] - y
+                    const scale = 1 - inset / Math.max(Math.hypot(dx, dy), 1)
+                    vertex[0] = x + dx * scale
+                    vertex[1] = y + dy * scale
+                }
+            }
+        }
+        return meshes
     }
 
     /**

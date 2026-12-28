@@ -374,6 +374,13 @@ to prepare the scene, unless it has an own `createRuntime`.
 
 ### `PcbAssemblyGeometryBuilder.build(sceneDescription, options?)`
 
+For display exports such as GLB, set `options.separateCopperSurfaces` to
+`true` to prevent copper faces from flickering at the same depth. On each
+board side, the outer faces of tracks, arcs and copper lettering rise by
+0.25 mil above the pours and pads rise by 0.5 mil. Via plating moves up to
+0.25 mil towards the drill axis. Leave the option off (the default) for
+measured exports such as STEP.
+
 Builds export meshes from a prepared scene description. `options.modelMeshLoader`
 can provide external model meshes, `options.includeModels: false` skips external
 model loading, and `options.renderFallbackBodies: false` disables procedural

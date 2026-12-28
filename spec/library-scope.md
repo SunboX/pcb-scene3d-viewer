@@ -56,6 +56,9 @@ scene descriptions.
   backed by the canonical `circuitjson-toolkit` runtime.
 - Optional DOM shell/controller helpers for hosts that want ready-made scene
   chrome.
+- An assembly export can separate copper surfaces for display. From the board
+  outwards, pours come first, then routes and copper text, then pads. Via
+  plating sits inside the drilled wall. The default keeps original dimensions.
 - ZIP export of resolved component model assets.
 - Self-contained raw model bundle export with safe relative GLTF, OBJ, and WRL
   companions.

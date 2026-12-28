@@ -128,6 +128,9 @@ whole length. See the [2.2.17 release notes](docs/release-notes-v2.2.17.md).
 Version 2.2.18 removes thin lines along the cut edges of shaded boards. See the
 [2.2.18 release notes](docs/release-notes-v2.2.18.md).
 
+Version 2.2.20 can separate overlapping copper faces in assembly exports for display.
+See the [2.2.20 release notes](docs/release-notes-v2.2.20.md).
+
 Version 2.2.19 keeps covered tracks completely visible on pours of another color. See the
 [2.2.19 release notes](docs/release-notes-v2.2.19.md).
 

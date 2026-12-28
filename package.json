@@ -1,6 +1,6 @@
 {
     "name": "pcb-scene3d-viewer",
-    "version": "2.2.19",
+    "version": "2.2.20",
     "description": "Reusable Three.js PCB 3D scene viewer for normalized ECAD and CircuitJSON scene descriptions",
     "keywords": [
         "pcb",
@@ -95,6 +95,7 @@
         "docs/release-notes-v2.2.17.md",
         "docs/release-notes-v2.2.18.md",
         "docs/release-notes-v2.2.19.md",
+        "docs/release-notes-v2.2.20.md",
         "docs/release-notes-v2.0.7.md",
         "docs/generated-geometry-workers.md",
         "docs/model-format.md",
