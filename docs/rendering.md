@@ -217,7 +217,9 @@ A narrow through pin or a part resting on a pad takes a metal finish regardless 
 For rows of leads that share a material, the test weights the area of triangles at the board
 surface. Pins that share one part count as contacts when the part crosses the board inside
 plated holes. Tin scatters light more broadly than gold. Confirmed contacts also count as gold in
-pale tones that a body could share with beige plastic. Gold on components has no diffuse share
+pale tones that a body could share with beige plastic. CAD models often draw a pin in several
+parts, of which only one meets the board. The other parts take the same finish if they have exactly
+its color and none of their pieces is thicker than a confirmed contact. Gold on components has no diffuse share
 and reflects a second small panorama with soft bands. An upright pin shows only a few degrees of
 its surroundings, so the bands give its flat sides a gradient. Without a floating-point color
 buffer, gold keeps the finish of exposed copper. Existing reflectance maps and transparent

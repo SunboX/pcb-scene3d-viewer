@@ -122,6 +122,9 @@ See the [2.2.15 release notes](docs/release-notes-v2.2.15.md).
 Version 2.2.16 speeds up the first build of dense copper pours. See the
 [2.2.16 release notes](docs/release-notes-v2.2.16.md).
 
+Version 2.2.17 gives gold contacts that a model draws in several parts a metallic shine over their
+whole length. See the [2.2.17 release notes](docs/release-notes-v2.2.17.md).
+
 Version 2.1.8 uses Three.js 0.188.0 and keeps drill walls facing into each hole regardless of
 the direction of the outline. See the [2.1.8 release notes](docs/release-notes-v2.1.8.md).
 
