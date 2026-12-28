@@ -11,6 +11,7 @@ export class PcbScene3dStudioLighting {
     #environment
     #contactReflection
     #three
+    #customPours
     #pendingCasters = []
 
     /**
@@ -22,6 +23,7 @@ export class PcbScene3dStudioLighting {
      * @param {{ widthMil: number, heightMil: number, thicknessMil?: number }} board Board dimensions.
      */
     constructor(THREE, scene, renderer, board) {
+        this.#customPours = Number.isInteger(board.viewColors?.coveredFillColor)
         const span = Math.max(
             1,
             Math.hypot(
@@ -96,7 +98,7 @@ export class PcbScene3dStudioLighting {
             if (!mesh.isMesh) return
             mesh.receiveShadow = true
             if (mesh.userData?.scene3dBoardFaceMaterial)
-                PcbScene3dLaminateFinish.apply(mesh)
+                PcbScene3dLaminateFinish.apply(mesh, root)
             if (!casts) return
             const materials = Array.isArray(mesh.material)
                 ? mesh.material
@@ -111,6 +113,12 @@ export class PcbScene3dStudioLighting {
             )
             if (mesh.castShadow) this.#pendingCasters?.push(mesh)
         })
+    }
+
+    /** Attach a color-independent coverage field once the copper stage has arrived. */
+    attachPours(groups, metal) {
+        if (this.#customPours && this.#shadowMap)
+            PcbScene3dLaminateFinish.attachPours(this.#three, groups, metal)
     }
 
     /**

@@ -1,3 +1,4 @@
+import { PcbScene3dSurfaceRaster } from './PcbScene3dSurfaceRaster.mjs'
 import { PcbScene3dFrameBudget } from './PcbScene3dFrameBudget.mjs'
 import { PcbScene3dSurfaceStack as Stack } from './PcbScene3dSurfaceStack.mjs'
 
@@ -15,6 +16,7 @@ export class PcbScene3dInkSupport {
     #bottom
     #surface
     #ink
+    #raster
 
     /** Bound temporary storage even for large panels or outlying graphics. */
     constructor(bounds, face) {
@@ -29,6 +31,14 @@ export class PcbScene3dInkSupport {
         this.#width = Math.ceil(w * this.#scale) + 5
         this.#height = Math.ceil(h * this.#scale) + 5
         this.#surface = new Uint8Array(2 * this.#width * this.#height)
+        this.#raster = new PcbScene3dSurfaceRaster(
+            this.#width,
+            this.#height,
+            this.#scale,
+            this.#left,
+            this.#bottom,
+            this.#surface
+        )
         this.#ink = new Uint8Array(this.#surface.length)
     }
 
@@ -44,7 +54,7 @@ export class PcbScene3dInkSupport {
     static async fit(THREE, groups, copper, board, active = () => true) {
         const ink = groups.get('silkscreen')
         if (!ink?.children.length || !THREE.Matrix4 || !THREE.Box3) return
-        const parts = [...this.#parts(THREE, ink)]
+        const parts = [...PcbScene3dSurfaceRaster.parts(THREE, ink)]
         if (!parts.length) return
         const box = new THREE.Box3()
         for (const { geometry, matrix } of parts) {
@@ -63,7 +73,7 @@ export class PcbScene3dInkSupport {
             copper,
             groups.get('paste')
         ]) {
-            for (const part of this.#parts(THREE, layer)) {
+            for (const part of PcbScene3dSurfaceRaster.parts(THREE, layer)) {
                 if (!active()) return
                 field.#sample(part, false)
                 await budget.pause()
@@ -79,41 +89,6 @@ export class PcbScene3dInkSupport {
             if (!active()) return
             field.#seat(part)
             await budget.pause()
-        }
-    }
-
-    /**
-     * Remain in board coordinates. A camera preset may already have turned
-     * the entire assembly. Include both geometries of reversible font sheets.
-     */
-    static *#parts(THREE, root, parent = new THREE.Matrix4()) {
-        for (const node of root?.children || []) {
-            if (node.matrixAutoUpdate) node.updateMatrix()
-            const matrix = new THREE.Matrix4().multiplyMatrices(
-                parent,
-                node.matrix
-            )
-            if (node.isMesh && node.geometry?.attributes?.position) {
-                if (node.isInstancedMesh) {
-                    const local = new THREE.Matrix4()
-                    for (let i = 0; i < node.count; i++) {
-                        node.getMatrixAt(i, local)
-                        yield {
-                            geometry: node.geometry,
-                            matrix: local.premultiply(matrix)
-                        }
-                    }
-                } else {
-                    const variants =
-                        node.userData?.scene3dViewCompensationGeometries
-                    const geometries = variants
-                        ? Object.values(variants)
-                        : [node.geometry]
-                    for (const geometry of geometries)
-                        yield { geometry, matrix }
-                }
-            }
-            if (node.children.length) yield* this.#parts(THREE, node, matrix)
         }
     }
 
@@ -150,32 +125,12 @@ export class PcbScene3dInkSupport {
         }
     }
 
-    /** Project local vertices into scan coordinates, keeping signed Z. */
-    #project(geometry, matrix) {
-        const p = geometry.attributes.position
-        const m = matrix.elements
-        const xyz = new Float32Array(p.count * 3)
-        for (let i = 0; i < p.count; i++) {
-            const x = p.getX(i),
-                y = p.getY(i),
-                z = p.getZ(i)
-            xyz[i * 3] =
-                (m[0] * x + m[4] * y + m[8] * z + m[12]) * this.#scale -
-                this.#left
-            xyz[i * 3 + 1] =
-                (m[1] * x + m[5] * y + m[9] * z + m[13]) * this.#scale -
-                this.#bottom
-            xyz[i * 3 + 2] = m[2] * x + m[6] * y + m[10] * z + m[14]
-        }
-        return xyz
-    }
-
     /** Cover even a trace narrower than one cell or crossing between vertices. */
     #sample({ geometry, matrix }, printing) {
         if (!printing && geometry.userData?.scene3dDrillInterior) return
         const ring = geometry.userData?.scene3dViaProfile
         if (!printing && ring) return this.#ring(ring, matrix)
-        const v = this.#project(geometry, matrix)
+        const v = this.#raster.project(geometry, matrix)
         const index = geometry.index?.array
         const count = index?.length ?? v.length / 3
         for (let i = 0; i + 2 < count; i += 3) {
@@ -207,7 +162,7 @@ export class PcbScene3dInkSupport {
                         (Math.max(Math.abs(z), zb, zc) - this.#face) * 100
                     )
                 )
-                this.#cover(
+                this.#raster.cover(
                     offset,
                     h,
                     v[a],
@@ -217,55 +172,6 @@ export class PcbScene3dInkSupport {
                     v[c],
                     v[c + 1]
                 )
-            }
-        }
-    }
-
-    /**
-     * Split a triangle into two fans around its middle row. Bounds at
-     * both ends of each scan band include every partially covered cell.
-     */
-    #cover(offset, height, ax, ay, bx, by, cx, cy) {
-        if (ay > by) {
-            ;[ax, bx] = [bx, ax]
-            ;[ay, by] = [by, ay]
-        }
-        if (by > cy) {
-            ;[bx, cx] = [cx, bx]
-            ;[by, cy] = [cy, by]
-        }
-        if (ay > by) {
-            ;[ax, bx] = [bx, ax]
-            ;[ay, by] = [by, ay]
-        }
-        if (cy <= ay || cy < 0 || ay >= this.#height) return
-        const mx = ax + ((cx - ax) * (by - ay)) / (cy - ay)
-        const l = Math.min(bx, mx),
-            r = Math.max(bx, mx)
-        this.#fan(offset, height, ay, ax, ax, by, l, r)
-        this.#fan(offset, height, by, l, r, cy, cx, cx)
-    }
-
-    /** Rasterize one trapezoid clipped to the printed area. */
-    #fan(offset, height, y0, l0, r0, y1, l1, r1) {
-        if (y1 <= y0) return
-        const dl = (l1 - l0) / (y1 - y0),
-            dr = (r1 - r0) / (y1 - y0)
-        const last = Math.min(this.#height - 1, Math.floor(y1))
-        for (let y = Math.max(0, Math.floor(y0)); y <= last; y++) {
-            const start = Math.max(y, y0) - y0,
-                end = Math.min(y + 1, y1) - y0
-            const left = Math.max(
-                0,
-                Math.floor(l0 + dl * (dl < 0 ? end : start))
-            )
-            const right = Math.min(
-                this.#width - 1,
-                Math.floor(r0 + dr * (dr < 0 ? start : end))
-            )
-            const row = offset + y * this.#width
-            for (let i = row + left; i <= row + right; i++) {
-                if (this.#surface[i] < height) this.#surface[i] = height
             }
         }
     }
@@ -299,7 +205,7 @@ export class PcbScene3dInkSupport {
 
     /** Preserve each stroke's own crown and edge height when lowering it. */
     #seat({ geometry, matrix }) {
-        const v = this.#project(geometry, matrix)
+        const v = this.#raster.project(geometry, matrix)
         const p = geometry.attributes.position
         const dz = matrix.elements[10]
         if (Math.abs(dz) < 1e-6) return

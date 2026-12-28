@@ -1,13 +1,48 @@
+import { PcbScene3dLaminatePours } from './PcbScene3dLaminatePours.mjs'
 import { PcbScene3dFinishNoise } from './PcbScene3dFinishNoise.mjs'
 
 /** The sawn resin and fabric on the edges of a generated PCB. */
 export class PcbScene3dLaminateFinish {
+    static #coatings = new WeakMap()
+
+    /** All contours use the same local coordinates and share one coverage texture. */
+    static attachPours(THREE, groups, metal) {
+        const boards = []
+        groups.get('board')?.traverse?.((mesh) => {
+            if (this.#coatings.has(mesh)) boards.push(mesh)
+        })
+        if (!boards.length) return
+        const pours = PcbScene3dLaminatePours.create(THREE, boards, metal)
+        if (!pours) return
+        const layer = groups.get('copper')
+        pours.visible = {
+            /** Layer visibility can change without rebuilding the board. */
+            get value() {
+                return layer?.visible !== false
+            }
+        }
+        let remaining = boards.length
+        for (const mesh of boards) {
+            const edge = mesh.material[1]
+            this.#coatings.get(mesh).pours = pours
+            edge.defines = { ...edge.defines, LAMINATE_POURS: 1 }
+            edge.needsUpdate = true
+            /** Release the map with the last contour, even on an early board change. */
+            const release = () => {
+                edge.removeEventListener('dispose', release)
+                if (--remaining === 0) pours.texture.dispose()
+            }
+            edge.addEventListener('dispose', release)
+        }
+    }
+
     /**
      * Install after worker transfer. Only material slot one belongs to the
      * cut laminate. The cap, plated bores and mask recesses are independent.
      * @param {any} mesh A board extrusion in centered board coordinates.
+     * @param {any} [root] Generated board group containing any separate assembly films.
      */
-    static apply(mesh) {
+    static apply(mesh, root) {
         if (!Array.isArray(mesh.material)) return
         const [mask, edge] = mesh.material
         if (
@@ -30,11 +65,20 @@ export class PcbScene3dLaminateFinish {
         // Use the live, linear mask color. Uniform values must stay per
         // material even when several contours share a shader program.
         const color = mesh.userData.scene3dAssemblyMaskColor
-        const lacquer = Number.isInteger(color)
-            ? mask.color.clone().setHex(color)
-            : mask.color
+        const coating = { top: mask.color, bottom: mask.color }
+        if (Number.isInteger(color)) {
+            const fallback = mask.color.clone().setHex(color)
+            const suffix = mesh.name.replace(/^board-contour/, '')
+            for (const side of ['top', 'bottom']) {
+                const film = root?.getObjectByName?.(
+                    'board-solder-mask-' + side + suffix
+                )
+                coating[side] = film?.material.color ?? fallback
+            }
+        }
+        this.#coatings.set(mesh, coating)
         edge.onBeforeCompile = (shader) => {
-            this.#compile(shader, lacquer, half)
+            this.#compile(shader, coating, half)
         }
     }
 
@@ -42,10 +86,10 @@ export class PcbScene3dLaminateFinish {
      * Soft layers follow the local XY plane. Shorter strands, resin pockets
      * and tool chatter change the reflection without moving the cut contour.
      * @param {object} shader Standard material shader.
-     * @param {any} color Mask in linear RGB.
+     * @param {object} coating Live face materials and optional pour coverage.
      * @param {number} half Distance to a face in mil.
      */
-    static #compile(shader, color, half) {
+    static #compile(shader, coating, half) {
         const vertex = '#include <project_vertex>'
         const surface = '#include <normal_fragment_maps>'
         if (
@@ -53,11 +97,27 @@ export class PcbScene3dLaminateFinish {
             !shader.fragmentShader.includes(surface)
         )
             return
-        shader.uniforms.laminateMask = { value: color }
+        shader.uniforms.laminateMask = { value: coating.top }
+        shader.uniforms.laminateBack = { value: coating.bottom }
+        const { pours } = coating
+        if (pours) {
+            shader.uniforms.laminatePours = { value: pours.texture }
+            shader.uniforms.laminateTransform = { value: pours.transform }
+            shader.uniforms.laminateCopperVisible = pours.visible
+            shader.uniforms.laminateTopPour = {
+                value: pours.colors[0] ?? coating.top
+            }
+            shader.uniforms.laminateBottomPour = {
+                value: pours.colors[1] ?? coating.bottom
+            }
+        }
         shader.uniforms.laminateHalf = { value: half }
         const varying = `
             varying vec3 vLaminate;
             varying vec2 vCoating;
+            #ifdef LAMINATE_POURS
+                varying vec2 vInward;
+            #endif
         `
         shader.vertexShader =
             varying +
@@ -71,6 +131,9 @@ export class PcbScene3dLaminateFinish {
                 `
             ${vertex}
             vLaminate = transformed;
+            #ifdef LAMINATE_POURS
+                vInward = -normal.xy;
+            #endif
             #ifdef LAMINATE_COVERAGE
                 vCoating = laminateCoverage;
             #else
@@ -83,7 +146,24 @@ export class PcbScene3dLaminateFinish {
             PcbScene3dFinishNoise.glsl +
             `
             uniform vec3 laminateMask;
+            uniform vec3 laminateBack;
             uniform float laminateHalf;
+            #ifdef LAMINATE_POURS
+                uniform sampler2D laminatePours;
+                uniform vec4 laminateTransform;
+                uniform bool laminateCopperVisible;
+                uniform vec3 laminateTopPour;
+                uniform vec3 laminateBottomPour;
+                vec2 pourAt(vec2 xy) {
+                    vec2 uv = xy * laminateTransform.xy + laminateTransform.zw;
+                    if (uv.x < 0. || uv.x > 1. || uv.y < 0. || uv.y > 0.5) return vec2(0.);
+                    return vec2(texture2D(laminatePours,uv).r,
+                        texture2D(laminatePours,uv+vec2(0.,0.5)).r);
+                }
+            #endif
+            vec3 laminateFilter(vec3 film) {
+                return film / max(0.16,max(max(film.r,film.g),film.b));
+            }
         ` +
             shader.fragmentShader.replace(
                 surface,
@@ -115,12 +195,27 @@ export class PcbScene3dLaminateFinish {
             // the resin. No influence from a face with an open mask window.
             float penetration = min(9.,laminateHalf * 0.38);
             vec2 depth = max(vec2(0.),laminateHalf + vec2(-height,height));
-            float tint = dot(vCoating,exp(-depth / penetration));
-            vec3 filterColor = laminateMask / max(0.16,max(max(laminateMask.r,
-                laminateMask.g),laminateMask.b));
-            vec3 transmission = mix(vec3(1.),filterColor,0.58 * tint);
-            diffuseColor.rgb *= transmission * (0.71 + layers * 0.42 + ply * 0.28
-                + fibre * 0.35 + tooth * 0.09 + resin * 0.42);
+            vec3 topFilm = laminateMask;
+            vec3 bottomFilm = laminateBack;
+            #ifdef LAMINATE_POURS
+                if (laminateCopperVisible) {
+                    // Sample the coating inward up to half a board thickness.
+                    // A narrow setback between a pour and the saw cut is common.
+                    vec2 stepIn = vInward * min(9.,laminateHalf * 0.25);
+                    vec2 nearby = 0.25 * (pourAt(p.xy + stepIn) + pourAt(p.xy + stepIn * 2.)
+                        + pourAt(p.xy + stepIn * 3.) + pourAt(p.xy + stepIn * 4.));
+                    topFilm = mix(topFilm,laminateTopPour,0.6 * nearby.x);
+                    bottomFilm = mix(bottomFilm,laminateBottomPour,0.6 * nearby.y);
+                }
+            #endif
+            vec2 weight = vCoating * exp(-depth / penetration) *
+                (1. - smoothstep(vec2(0.45),vec2(1.),depth / laminateHalf));
+            vec3 transmitted = weight.x * laminateFilter(topFilm) +
+                weight.y * laminateFilter(bottomFilm);
+            vec3 scattered = weight.x * topFilm + weight.y * bottomFilm;
+            vec3 transmission = vec3(1. - 0.58 * (weight.x + weight.y)) + 0.58 * transmitted;
+            diffuseColor.rgb = (diffuseColor.rgb * transmission + 0.20 * scattered) *
+                (0.71 + layers * 0.42 + ply * 0.28 + fibre * 0.35 + tooth * 0.09 + resin * 0.42);
             roughnessFactor = clamp(0.8 - fibre * 0.14 + resin * 0.16,0.,1.);
         `
             )

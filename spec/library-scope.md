@@ -29,7 +29,9 @@ scene descriptions.
   across the opening. A small inner fillet preserves the straight bore diameter
   and the flat copper at the outer edge.
   Masked via rings meet tracks flush and curve into open bores. Only coated
-  portions of the laminate edge receive the adjacent face's color.
+  portions of the laminate edge receive the adjacent face's color. Each face
+  follows live changes to its mask and any nearby custom-colored covered
+  pour. Keep the middle of the core and plated walls independent.
 - Board, copper, via, drill, silkscreen, solder-mask, and fallback package mesh
   factories.
 - The interactive view and assembly exports clip silkscreen strokes, fills

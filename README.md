@@ -116,6 +116,9 @@ in exported boards. See the [2.2.13 release notes](docs/release-notes-v2.2.13.md
 Version 2.2.14 gives gold-plated pins and contacts a metallic shine. See the
 [2.2.14 release notes](docs/release-notes-v2.2.14.md).
 
+Version 2.2.15 updates the color along cut edges as the mask and nearby coated pours change.
+See the [2.2.15 release notes](docs/release-notes-v2.2.15.md).
+
 Version 2.1.8 uses Three.js 0.188.0 and keeps drill walls facing into each hole regardless of
 the direction of the outline. See the [2.1.8 release notes](docs/release-notes-v2.1.8.md).
 

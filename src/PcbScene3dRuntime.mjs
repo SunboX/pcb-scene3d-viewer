@@ -600,6 +600,7 @@ export class PcbScene3dRuntime {
             const metal = await (copper ??
                 this.#loadGeneratedGeometry('copper'))
             if (this.#isDisposed) return
+            this.#lighting.attachPours(this.#groups, metal)
             await PcbScene3dInkSupport.fit(
                 this.#three,
                 this.#groups,
@@ -631,10 +632,7 @@ export class PcbScene3dRuntime {
             return false
         }
     }
-    /**
-     * Builds and attaches surface artwork detail once after the first frame.
-     * @returns {Promise<void>}
-     */
+    /** Builds and attaches surface artwork detail once after the first frame. */
     async #loadDeferredSurfaceArtwork() {
         const didLoad = await PcbScene3dRuntimeSurfaceArtworkLoader.loadAll({
             three: this.#three,

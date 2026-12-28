@@ -268,7 +268,13 @@ Covered vias have their own annular surface on each reached face. The trace ends
 against the outer contour. The lacquer curls into the bore over a small raised lip.
 Open faces retain the metal finish. The board edge is shaded in board coordinates, with
 layers and fine fibres that fade with distance. Each side contributes a local tint from
-its mask wherever that film reaches the cut. The effect leaves plated walls, source
+its mask wherever that film reaches the cut. The separate mask caps of an assembly
+supply their live colors independently. When a view specifies a custom covered pour
+color, the renderer samples the nearby coated copper on each face up to half the
+board thickness inward, capped at 36 mil. This allows for the narrow gap between
+copper and a cut. A two-sided coverage map (at most 2 MiB) uses the same triangle
+rasterizer as the printed artwork. Editing the colors reuses this map. The tint
+fades towards the center of the core. The effect leaves plated walls, source
 colors and board dimensions alone. The visible fibres and ridges are an illustration
 of surface texture and do not encode a manufactured layer count.
 
