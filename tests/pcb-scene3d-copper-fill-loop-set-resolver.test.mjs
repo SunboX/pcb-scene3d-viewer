@@ -148,6 +148,35 @@ test('PcbScene3dCopperFillLoopSetResolver removes invalid points duplicates and 
     ])
 })
 
+test('copper contours discard points that merge or become invalid after normalization', () => {
+    const points = [
+        { x: 0, y: 1 },
+        [20, 1],
+        [20.005, 1],
+        [21, 4],
+        { x: 20, y: 12 },
+        [0, 12],
+        [0, 1.005]
+    ]
+    const [island] = PcbScene3dCopperFillLoopSetResolver.resolve(
+        [{ points }],
+        (x, y) => ({ x: x === 21 ? NaN : x / 10, y: y / 10 }),
+        true
+    )
+    assert.deepEqual(island.outer, [
+        [0, -0.1],
+        [2, -0.1],
+        [2, -1.2],
+        [0, -1.2]
+    ])
+    assert.deepEqual(island.bounds, {
+        minX: 0,
+        minY: -1.2,
+        maxX: 2,
+        maxY: -0.1
+    })
+})
+
 test('copper fill loop sets are resolved one after another on request', () => {
     const read = []
     const square = (x) => ({

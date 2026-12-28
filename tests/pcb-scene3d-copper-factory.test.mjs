@@ -461,6 +461,45 @@ test('PcbScene3dCopperFactory removes duplicate Gerber covered fill surfaces', (
     )
 })
 
+test('covered fills get normals only once, on the finished relief', (t) => {
+    const writes = t.mock.method(THREE.BufferGeometry.prototype, 'setAttribute')
+    const fills = [
+        {
+            layerId: 1,
+            points: [
+                [0, 0],
+                [60, 0],
+                [60, 50],
+                [0, 50]
+            ]
+        }
+    ]
+    const hole = createCircularCutout(30, 25, 5)
+    for (const top of [[], [hole]]) {
+        writes.mock.resetCalls()
+        const group = PcbScene3dCopperFactory.buildMaskCoveredGroup(
+            THREE,
+            { fills },
+            5,
+            -5,
+            (x, y) => ({ x, y }),
+            { occlusionCutouts: { top } }
+        )
+        const mesh = group.getObjectByName('mask-covered-copper-fills')
+        const { position, normal } = mesh.geometry.attributes
+        const normals = writes.mock.calls.filter(
+            (call) => call.arguments[0] === 'normal'
+        )
+        assert.equal(normals.length, 1)
+        assert.equal(normals[0].arguments[1], normal)
+        assert.equal(normal.count, position.count)
+        assert.equal(
+            countTrianglesCoveringPoint(mesh.geometry, { x: 31, y: 25 }),
+            top.length ? 0 : 1
+        )
+    }
+})
+
 test('PcbScene3dCopperFactory clips mask-covered fills below silkscreen fills', () => {
     const group = PcbScene3dCopperFactory.buildMaskCoveredGroup(
         THREE,

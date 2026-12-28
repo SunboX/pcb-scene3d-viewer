@@ -384,6 +384,18 @@ test('PcbScene3dCopperFactory renders mask-covered pours with raised perimeter w
     assert.ok(fillMesh)
     assert.equal(resolveZPlanes(positions).size, 2)
     assert.equal(hasMixedZTriangle(positions), true)
+    const { minZ, maxZ } = resolveZBounds(positions)
+    const normals = fillMesh.geometry.attributes.normal.array
+    for (let i = 2; i < positions.length; i += 9) {
+        const heights = [positions[i], positions[i + 3], positions[i + 6]]
+        assert.ok(heights.includes(maxZ))
+        for (const [corner, height] of heights.entries()) {
+            const nz = normals[i + corner * 3]
+            if (!heights.includes(minZ)) assert.equal(nz, 1)
+            else if (height === minZ) assert.equal(Math.abs(nz), 0)
+            else assert.equal(nz, Math.fround(0.8))
+        }
+    }
 })
 
 test('PcbScene3dCopperFactory renders mask-covered traces as raised relief', () => {

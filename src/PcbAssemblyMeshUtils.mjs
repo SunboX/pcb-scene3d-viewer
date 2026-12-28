@@ -491,24 +491,42 @@ export class PcbAssemblyMeshUtils {
      * @returns {number[][]}
      */
     static cleanLoop(points) {
+        return PcbAssemblyMeshUtils.cleanMappedLoop(points, (point) => [
+            Number(point?.[0]),
+            Number(point?.[1])
+        ])
+    }
+
+    /**
+     * Converting and cleaning in one pass avoids retaining a second copy
+     * of a dense contour. Check spacing in the transformed coordinates.
+     * @template T
+     * @param {T[]} points Candidate points.
+     * @param {(point: T) => number[] | null} toPoint Builds an owned XY pair.
+     * @returns {number[][]}
+     */
+    static cleanMappedLoop(points, toPoint) {
         const loop = []
 
-        for (const point of Array.isArray(points) ? points : []) {
-            const x = Number(point?.[0])
-            const y = Number(point?.[1])
-            if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        for (const raw of Array.isArray(points) ? points : []) {
+            const point = toPoint(raw)
+            if (
+                !point ||
+                !Number.isFinite(point[0]) ||
+                !Number.isFinite(point[1])
+            ) {
                 continue
             }
 
             const previous = loop[loop.length - 1]
             if (
                 previous &&
-                Math.abs(previous[0] - x) < 0.001 &&
-                Math.abs(previous[1] - y) < 0.001
+                Math.abs(previous[0] - point[0]) < 0.001 &&
+                Math.abs(previous[1] - point[1]) < 0.001
             ) {
                 continue
             }
-            loop.push([x, y])
+            loop.push(point)
         }
 
         const first = loop[0]

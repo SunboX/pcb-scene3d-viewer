@@ -144,17 +144,22 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
     static #rollEdge(geometry, z) {
         const { position, normal } = geometry.attributes || {}
         if (!normal?.count) return
-        const copper =
+        const threshold =
             z -
             PcbScene3dSurfaceStack.copperCenter +
-            PcbScene3dSurfaceStack.copper
-        for (let i = 0; i < normal.count; i++) {
-            if (
-                Math.abs(normal.getZ(i)) > 0.001 ||
-                position.getZ(i) <= copper + 0.001
-            )
-                continue
-            normal.setXYZ(i, normal.getX(i) * 0.6, normal.getY(i) * 0.6, 0.8)
+            PcbScene3dSurfaceStack.copper +
+            0.001
+        // The freshly computed normals are flat, one per packed triangle.
+        const normals = normal.array
+        const positions = position.array
+        for (let i = 2; i < normals.length; i += 9) {
+            if (Math.abs(normals[i]) > 0.001) continue
+            for (let corner = i; corner < i + 9; corner += 3) {
+                if (positions[corner] <= threshold) continue
+                normals[corner - 2] *= 0.6
+                normals[corner - 1] *= 0.6
+                normals[corner] = 0.8
+            }
         }
     }
 }

@@ -408,11 +408,10 @@ export class PcbAssemblyFillGeometryResolver {
      * @returns {number[][]}
      */
     static #pointLoop(points) {
-        const loop = PcbAssemblyFillGeometryResolver.#array(points)
-            .map((point) => PcbAssemblyFillGeometryResolver.#point(point))
-            .filter(Boolean)
-
-        return PcbAssemblyMeshUtils.cleanLoop(loop)
+        return PcbAssemblyMeshUtils.cleanMappedLoop(
+            points,
+            PcbAssemblyFillGeometryResolver.#point
+        )
     }
 
     /**
@@ -421,11 +420,10 @@ export class PcbAssemblyFillGeometryResolver {
      * @returns {number[] | null}
      */
     static #point(point) {
-        const x = Array.isArray(point) ? point[0] : point?.x
-        const y = Array.isArray(point) ? point[1] : point?.y
-        const normalized = [Number(x), Number(y)]
-
-        return normalized.every(Number.isFinite) ? normalized : null
+        const tuple = Array.isArray(point)
+        const x = Number(tuple ? point[0] : point?.x)
+        const y = Number(tuple ? point[1] : point?.y)
+        return Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null
     }
 
     /**

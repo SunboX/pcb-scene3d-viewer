@@ -4,6 +4,7 @@ import { PcbScene3dCopperFillLoopSetResolver } from './PcbScene3dCopperFillLoopS
 import { PcbScene3dCopperFillPolygonBoolean } from './PcbScene3dCopperFillPolygonBoolean.mjs'
 import { PcbScene3dDrawnCopperAreas } from './PcbScene3dDrawnCopperAreas.mjs'
 import { PcbScene3dCopperOcclusionClipper } from './PcbScene3dCopperOcclusionClipper.mjs'
+import { PcbScene3dCopperOcclusionGeometry } from './PcbScene3dCopperOcclusionGeometry.mjs'
 import { PcbScene3dPolygonTriangulator } from './PcbScene3dPolygonTriangulator.mjs'
 import { PcbScene3dTriangleBuffer } from './PcbScene3dTriangleBuffer.mjs'
 
@@ -21,7 +22,7 @@ export class PcbScene3dCopperFillMeshBuilder {
      * @param {boolean} mirrorY Whether to mirror underside Y coordinates.
      * @param {any} material Copper material.
      * @param {{ x: number, y: number }[][]} [cutouts] Optional normalized overlay cutouts.
-     * @param {{ surfaceOnly?: boolean, keepSideWalls?: boolean, clipContainedFillOverlaps?: boolean, loopSets?: { outer: number[][], holes: number[][][], bounds: object }[], coverageContext?: object, cutter?: import('./PcbScene3dPrismCutter.mjs').PcbScene3dPrismCutter }} [options] Optional mesh options. `cutter` was prepared for the cutouts.
+     * @param {{ surfaceOnly?: boolean, keepSideWalls?: boolean, deferNormals?: boolean, clipContainedFillOverlaps?: boolean, loopSets?: { outer: number[][], holes: number[][][], bounds: object }[], coverageContext?: object, cutter?: import('./PcbScene3dPrismCutter.mjs').PcbScene3dPrismCutter }} [options] Optional mesh options. `cutter` was prepared for the cutouts.
      * @returns {any | null}
      */
     static build(
@@ -84,7 +85,7 @@ export class PcbScene3dCopperFillMeshBuilder {
             THREE,
             geometry,
             cutouts,
-            options?.cutter
+            options
         )
         if (!clippedGeometry) {
             return null
@@ -100,10 +101,22 @@ export class PcbScene3dCopperFillMeshBuilder {
      * @param {any} THREE Three.js namespace.
      * @param {any} geometry Source fill geometry.
      * @param {{ x: number, y: number }[][]} cutouts Normalized overlay cutouts.
-     * @param {import('./PcbScene3dPrismCutter.mjs').PcbScene3dPrismCutter} [cutter] Cutter that was prepared for the cutouts.
+     * @param {{ cutter?: import('./PcbScene3dPrismCutter.mjs').PcbScene3dPrismCutter, deferNormals?: boolean }} options Prepared cutter and whether the caller finishes the mesh.
      * @returns {any | null}
      */
-    static #clipGeometry(THREE, geometry, cutouts, cutter) {
+    static #clipGeometry(THREE, geometry, cutouts, options) {
+        const cutter = options?.cutter
+        if (options?.deferNormals) {
+            const clipped = PcbScene3dCopperOcclusionGeometry.filter(
+                THREE,
+                geometry,
+                cutouts,
+                cutter
+            )
+            return clipped.getAttribute?.('position')?.count === 0
+                ? null
+                : clipped
+        }
         if (!Array.isArray(cutouts) || !cutouts.length) {
             geometry.computeVertexNormals?.()
             return geometry
@@ -345,7 +358,7 @@ export class PcbScene3dCopperFillMeshBuilder {
     ) {
         const outer = loops.outer
         const holes = loops.holes || []
-        const { points, flat, holeIndexes } =
+        const { flat, holeIndexes } =
             PcbScene3dCopperFillMeshBuilder.#flattenLoops(outer, holes)
         const triangles = PcbScene3dPolygonTriangulator.triangulate(
             flat,
@@ -357,7 +370,7 @@ export class PcbScene3dCopperFillMeshBuilder {
 
         PcbScene3dCopperFillMeshBuilder.#appendSurfaceTriangles(
             positions,
-            points,
+            flat,
             triangles,
             topZ,
             false
@@ -365,7 +378,7 @@ export class PcbScene3dCopperFillMeshBuilder {
         if (!PcbScene3dCopperFillMeshBuilder.#isSurfaceOnly(options)) {
             PcbScene3dCopperFillMeshBuilder.#appendSurfaceTriangles(
                 positions,
-                points,
+                flat,
                 triangles,
                 bottomZ,
                 true
@@ -462,49 +475,51 @@ export class PcbScene3dCopperFillMeshBuilder {
      * Flattens loops for triangulation.
      * @param {number[][]} outer Outer loop.
      * @param {number[][][]} holes Hole loops.
-     * @returns {{ points: number[][], flat: number[], holeIndexes: number[] }}
+     * @returns {{ flat: Float64Array, holeIndexes: number[] }}
      */
     static #flattenLoops(outer, holes) {
-        const points = []
-        const flat = []
         const holeIndexes = []
-
-        for (const loop of [outer, ...holes]) {
-            if (points.length) {
-                holeIndexes.push(points.length)
-            }
-            for (const point of loop) {
-                points.push(point)
-                flat.push(point[0], point[1])
-            }
+        let count = outer.length
+        for (const hole of holes) {
+            holeIndexes.push(count)
+            count += hole.length
         }
 
-        return { points, flat, holeIndexes }
+        // Reuse the triangulator's coordinates when emitting faces.
+        const flat = new Float64Array(count * 2)
+        let offset = 0
+        for (const loop of [outer, ...holes]) {
+            for (const point of loop) {
+                flat[offset++] = point[0]
+                flat[offset++] = point[1]
+            }
+        }
+        return { flat, holeIndexes }
     }
 
     /**
      * Appends top or bottom triangulated faces.
      * @param {PcbScene3dTriangleBuffer} positions Position buffer.
-     * @param {number[][]} points Flattened points.
+     * @param {Float64Array} flat Interleaved XY coordinates.
      * @param {number[]} triangles Earcut triangle indexes.
      * @param {number} z Face Z.
      * @param {boolean} reverse Whether to reverse winding.
      * @returns {void}
      */
-    static #appendSurfaceTriangles(positions, points, triangles, z, reverse) {
+    static #appendSurfaceTriangles(positions, flat, triangles, z, reverse) {
         for (let index = 0; index + 2 < triangles.length; index += 3) {
-            const first = points[triangles[reverse ? index + 2 : index]]
-            const second = points[triangles[index + 1]]
-            const third = points[triangles[reverse ? index : index + 2]]
+            const a = 2 * triangles[reverse ? index + 2 : index]
+            const b = 2 * triangles[index + 1]
+            const c = 2 * triangles[reverse ? index : index + 2]
             positions.appendTriangle(
-                first[0],
-                first[1],
+                flat[a],
+                flat[a + 1],
                 z,
-                second[0],
-                second[1],
+                flat[b],
+                flat[b + 1],
                 z,
-                third[0],
-                third[1],
+                flat[c],
+                flat[c + 1],
                 z
             )
         }
@@ -520,8 +535,12 @@ export class PcbScene3dCopperFillMeshBuilder {
      */
     static #appendLoopWalls(positions, loop, bottomZ, topZ) {
         for (let index = 0; index < loop.length; index += 1) {
-            const [x, y] = loop[index]
-            const [nextX, nextY] = loop[(index + 1) % loop.length]
+            const start = loop[index]
+            const end = loop[(index + 1) % loop.length]
+            const x = start[0],
+                y = start[1]
+            const nextX = end[0],
+                nextY = end[1]
 
             positions.appendTriangle(
                 x,

@@ -1,3 +1,4 @@
+import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
 import { PcbAssemblyFillGeometryResolver } from './PcbAssemblyFillGeometryResolver.mjs'
 
 /**
@@ -5,7 +6,6 @@ import { PcbAssemblyFillGeometryResolver } from './PcbAssemblyFillGeometryResolv
  */
 export class PcbScene3dCopperFillLoopSetResolver {
     static #AREA_EPSILON = 0.001
-    static #GEOMETRY_EPSILON = 0.001
 
     /**
      * Resolves every valid fill island and its holes.
@@ -92,60 +92,16 @@ export class PcbScene3dCopperFillLoopSetResolver {
      * @returns {number[][]}
      */
     static #normalizeLoop(loop, normalizeBoardPoint, mirrorY) {
-        const points = []
-
-        for (const point of loop || []) {
+        // A transform can merge adjacent points or close the loop.
+        return PcbAssemblyMeshUtils.cleanMappedLoop(loop, (point) => {
             const normalized = normalizeBoardPoint(
                 Number(point?.x ?? point?.[0]),
                 Number(point?.y ?? point?.[1])
             )
             const x = Number(normalized?.x)
-            const y = mirrorY ? -Number(normalized?.y) : Number(normalized?.y)
-
-            if (Number.isFinite(x) && Number.isFinite(y)) {
-                points.push([x, y])
-            }
-        }
-
-        return PcbScene3dCopperFillLoopSetResolver.#cleanLoop(points)
-    }
-
-    /**
-     * Removes consecutive duplicate and explicit closing points.
-     * @param {number[][]} points Candidate points.
-     * @returns {number[][]}
-     */
-    static #cleanLoop(points) {
-        const loop = []
-
-        for (const point of points || []) {
-            const previous = loop[loop.length - 1]
-            if (
-                previous &&
-                Math.abs(previous[0] - point[0]) <
-                    PcbScene3dCopperFillLoopSetResolver.#GEOMETRY_EPSILON &&
-                Math.abs(previous[1] - point[1]) <
-                    PcbScene3dCopperFillLoopSetResolver.#GEOMETRY_EPSILON
-            ) {
-                continue
-            }
-            loop.push(point)
-        }
-
-        const first = loop[0]
-        const last = loop[loop.length - 1]
-        if (
-            first &&
-            last &&
-            Math.abs(first[0] - last[0]) <
-                PcbScene3dCopperFillLoopSetResolver.#GEOMETRY_EPSILON &&
-            Math.abs(first[1] - last[1]) <
-                PcbScene3dCopperFillLoopSetResolver.#GEOMETRY_EPSILON
-        ) {
-            loop.pop()
-        }
-
-        return loop
+            const y = Number(normalized?.y)
+            return [x, mirrorY ? -y : y]
+        })
     }
 
     /**

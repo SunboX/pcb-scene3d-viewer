@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
 import test from 'node:test'
 import earcut from 'earcut'
+import { PcbScene3dPolygonGrid } from '../src/PcbScene3dPolygonGrid.mjs'
 import { PcbScene3dPolygonTriangulator } from '../src/PcbScene3dPolygonTriangulator.mjs'
 import { PolygonFixtures } from './helpers/PolygonFixtures.mjs'
 
@@ -58,6 +59,26 @@ test('polygon triangulation splits outlines without holes like three.js', () => 
         assertSameTriangles([[...outline, outline[0]]], name + ', closed')
     }
     assert.deepEqual(PcbScene3dPolygonTriangulator.triangulate([], []), [])
+})
+
+test('dense convex rings preserve ear order without searching for blockers', (t) => {
+    const search = t.mock.method(PcbScene3dPolygonGrid.prototype, 'someAround')
+    const outline = circle(41, -9, 70, 257).map(({ x, y }) => ({ x: 2 * x, y }))
+    assertSameTriangles([outline])
+    assertSameTriangles([outline.toReversed()])
+    assert.equal(search.mock.callCount(), 0)
+
+    const notched = outline.with(27, { x: 82, y: -9 })
+    assertSameTriangles([notched])
+    assert.ok(search.mock.callCount() > 0)
+    assertSameTriangles([outline, rectangle(50, -20, 70, 0)])
+})
+
+test('a crossing outline can develop blocking corners as ears are removed', () => {
+    const ring = circle(0, 0, 60, 101)
+    const crossing = ring.map((_, i) => ring[(i * 3) % ring.length])
+    assertSameTriangles([crossing])
+    assertSameTriangles([crossing.toReversed()])
 })
 
 test('polygon triangulation connects drills in even rows like three.js', () => {

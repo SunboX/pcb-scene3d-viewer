@@ -43,6 +43,9 @@ export class PcbScene3dMaskCoveredCopperSurfaceFilter {
 
         const zBounds =
             PcbScene3dMaskCoveredCopperSurfaceFilter.#zBounds(source)
+        // Caps and walls already reach the outside unless clipping left a
+        // triangle entirely below the surface. Avoid scanning those meshes twice.
+        if (options.keepSideWalls && zBounds.lowestTop === zBounds.maxZ) return
         let length = 0
         for (let index = 0; index + 8 < source.length; index += 9) {
             if (
@@ -102,18 +105,23 @@ export class PcbScene3dMaskCoveredCopperSurfaceFilter {
     }
 
     /**
-     * Resolves the lowest and highest Z planes in one packed XYZ buffer.
+     * Finds the Z bounds and the lowest triangle peak in one packed XYZ buffer.
      * @param {ArrayLike<number>} source Position buffer.
-     * @returns {{ minZ: number, maxZ: number }}
+     * @returns {{ minZ: number, maxZ: number, lowestTop: number }}
      */
     static #zBounds(source) {
         let minZ = Infinity
         let maxZ = -Infinity
-        for (let index = 2; index < source.length; index += 3) {
-            const z = Number(source[index])
-            minZ = Math.min(minZ, z)
-            maxZ = Math.max(maxZ, z)
+        let lowestTop = Infinity
+        for (let index = 2; index + 6 < source.length; index += 9) {
+            const a = source[index]
+            const b = source[index + 3]
+            const c = source[index + 6]
+            const top = Math.max(a, b, c)
+            minZ = Math.min(minZ, a, b, c)
+            maxZ = Math.max(maxZ, top)
+            lowestTop = Math.min(lowestTop, top)
         }
-        return { minZ, maxZ }
+        return { minZ, maxZ, lowestTop }
     }
 }

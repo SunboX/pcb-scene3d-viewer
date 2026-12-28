@@ -129,3 +129,14 @@ npm run benchmark:context-assets
 
 The context-asset benchmark verifies that unreferenced assets are never indexed
 and repeated builds reuse one context-owned canonical alias index.
+
+To time the first build of a dense copper pour, run the optional test in isolation.
+
+```bash
+PCB_SCENE3D_RUN_COPPER_COLD_PATH_PERFORMANCE=1 npm test -- tests/pcb-scene3d-copper-cold-path.test.mjs
+```
+
+The test measures the first covered mesh with 10,000 corners, including the side walls.
+It compares that time with a warmed surface-only build. Run each sample in a fresh process
+on an otherwise quiet machine. The regular suite separately checks triangle order, the
+number of normal computations and the lighting normals on the walls.

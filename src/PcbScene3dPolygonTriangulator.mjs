@@ -259,20 +259,51 @@ export class PcbScene3dPolygonTriangulator {
     }
 
     /**
+     * Only flat or reflex corners can block an ear. Check the current ring,
+     * including any bridges to holes, before building a spatial index.
+     * @param {PolygonNode} start Any point on the ring.
+     * @returns {boolean} Whether every corner turns strictly outwards.
+     */
+    static #allCornersConvex(start) {
+        let p = start
+        do {
+            if (!(PcbScene3dPolygonRing.area(p.prev, p, p.next) < 0))
+                return false
+            p = p.next
+        } while (p !== start)
+        return true
+    }
+
+    /**
      * Cuts off one ear of the ring after the other.
      * @param {PolygonNode} start Point of the ring.
      * @param {number} pass Number of tries to repair the ring so far.
      * @param {PcbScene3dPolygonGrid | null} [grid] Points of the ring, if there are many.
      * @returns {void}
      */
-    #cutEars(start, pass, grid = this.#createGrid(start)) {
+    #cutEars(start, pass, grid) {
         let ear = start
         let stop = ear
+        let unblocked =
+            this.#hasManyPoints &&
+            !pass &&
+            PcbScene3dPolygonTriangulator.#allCornersConvex(start)
         while (ear.prev !== ear.next) {
+            if (this.#hasManyPoints && !grid && !unblocked) {
+                grid = this.#createGrid(ear)
+            }
             const { prev, next } = ear
-            if (PcbScene3dPolygonTriangulator.#isEar(ear, grid)) {
+            if (unblocked || PcbScene3dPolygonTriangulator.#isEar(ear, grid)) {
                 this.#triangles.push(prev.i, ear.i, next.i)
                 PcbScene3dPolygonRing.remove(ear)
+
+                // Only these two turns changed. Even a self-crossing ring
+                // can start with strictly convex turns and then lose one.
+                if (unblocked) {
+                    unblocked =
+                        PcbScene3dPolygonRing.area(prev.prev, prev, next) < 0 &&
+                        PcbScene3dPolygonRing.area(prev, next, next.next) < 0
+                }
 
                 // Skipping the next point leads to fewer thin triangles.
                 ear = next.next
@@ -318,11 +349,9 @@ export class PcbScene3dPolygonTriangulator {
     /**
      * Creates a grid for the points of a ring.
      * @param {PolygonNode} start Point of the ring.
-     * @returns {PcbScene3dPolygonGrid | null} Grid, or null for a polygon with few points.
+     * @returns {PcbScene3dPolygonGrid} Grid for the remaining corners.
      */
     #createGrid(start) {
-        if (!this.#hasManyPoints) return null
-
         let count = 0
         let p = start
         do {

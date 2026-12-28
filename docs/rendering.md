@@ -79,7 +79,9 @@ the bounds of the outline. As in Three.js r188, the outline runs clockwise and e
 runs counterclockwise, so the walls face into the holes whichever way the board was drawn.
 
 Copper areas of the view, exported areas, and the bare copper that cuts the silkscreen are split in
-the same way.
+the same way. On a large outline with only strictly convex corners, no point can block the next
+ear. The triangulator keeps the usual triangle order and checks the two neighboring corners
+after each cut. If either becomes flat or turns inward, it indexes the remaining points.
 
 Triangles are only right if holes keep apart and stay inside of the outline. `PcbScene3dBoardPieces`
 therefore joins holes that overlap, such as the slots of a milled curve, and cuts the ones that
@@ -255,6 +257,9 @@ approach the same value the shading shifts toward a neutral blend.
 At a positive pad clearance the mask tapers into the recess for up to 5 mil. Intentional windows
 remain open. Copper crossing a window is split at the actual mask boundary. Constant
 depth priority keeps internal walls of overlapping traces and pads below their top faces.
+The viewer computes the normals of covered copper pours once, after cutting the openings
+and setting the relief height. Only the upper corners of the side walls get a rounded
+reflection. The broad faces remain flat.
 
 Open via rings and plated pad sleeves use the finish of the exposed copper. The
 viewer records both pad heights at the drill position before combining instances.

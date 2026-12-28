@@ -414,6 +414,8 @@ export class PcbScene3dCopperFactory {
             {
                 surfaceOnly: true,
                 keepSideWalls: true,
+                // The mask relief gets its final normals after cutting and compression.
+                deferNormals: true,
                 clipContainedFillOverlaps: shouldUnionCoveredLayerPrimitives,
                 loopSets,
                 coverageContext,

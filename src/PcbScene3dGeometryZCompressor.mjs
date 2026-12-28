@@ -41,11 +41,11 @@ export class PcbScene3dGeometryZCompressor {
             return
         }
 
+        const threshold = sourceCenterZ - CENTER_TOLERANCE_MIL
+        const top = targetCenterZ + halfThickness
+        const bottom = targetCenterZ - halfThickness
         for (let index = 2; index < positions.length; index += 3) {
-            positions[index] =
-                Number(positions[index]) >= sourceCenterZ - CENTER_TOLERANCE_MIL
-                    ? targetCenterZ + halfThickness
-                    : targetCenterZ - halfThickness
+            positions[index] = positions[index] >= threshold ? top : bottom
         }
         mesh.geometry.attributes.position.needsUpdate = true
     }
