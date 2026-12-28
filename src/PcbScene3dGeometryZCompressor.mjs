@@ -10,10 +10,14 @@ export class PcbScene3dGeometryZCompressor {
     /**
      * Seat the visible walls in the mask over the substrate. Use the same
      * outward top for flat meshes and the upper face of extruded ones.
+     * @param {any | null} mesh Mesh with a position attribute.
+     * @param {number} sourceCenterZ Original geometry center Z.
+     * @param {number} [rise] Extra height of the outer face.
+     * @returns {void}
      */
-    static compressMaskCoveredCopperMesh(mesh, sourceCenterZ) {
+    static compressMaskCoveredCopperMesh(mesh, sourceCenterZ, rise = 0) {
         const base = sourceCenterZ - PcbScene3dSurfaceStack.copperCenter
-        const height = PcbScene3dSurfaceStack.covered
+        const height = PcbScene3dSurfaceStack.covered + rise
         const thickness = height - PcbScene3dSurfaceStack.mask
         this.compressMesh(
             mesh,

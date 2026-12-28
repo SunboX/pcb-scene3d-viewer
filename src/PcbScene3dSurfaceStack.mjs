@@ -12,6 +12,11 @@ export class PcbScene3dSurfaceStack {
         this.copperCenter + PcbScene3dCopperPrismBuilder.halfThicknessMil()
     static covered = this.copper + this.mask
     static track = this.covered
+    /**
+     * Rise of covered routes and texts over pours of another color. About one
+     * micrometer is too little to see, but enough for the depth buffer.
+     */
+    static routeRise = 0.05
     static viaLip = 0.26
     static inkClearance = 0.075
     static paste = this.copper + 0.23

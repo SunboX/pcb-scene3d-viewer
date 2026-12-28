@@ -128,6 +128,9 @@ whole length. See the [2.2.17 release notes](docs/release-notes-v2.2.17.md).
 Version 2.2.18 removes thin lines along the cut edges of shaded boards. See the
 [2.2.18 release notes](docs/release-notes-v2.2.18.md).
 
+Version 2.2.19 keeps covered tracks completely visible on pours of another color. See the
+[2.2.19 release notes](docs/release-notes-v2.2.19.md).
+
 Version 2.1.8 uses Three.js 0.188.0 and keeps drill walls facing into each hole regardless of
 the direction of the outline. See the [2.1.8 release notes](docs/release-notes-v2.1.8.md).
 

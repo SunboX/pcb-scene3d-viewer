@@ -34,10 +34,7 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
     ) {
         const group = new THREE.Group()
 
-        // A shared coating and depth make overlapping copper indistinguishable
-        // without polygon unions on every routing segment.
-        const overrides = new Map()
-        for (const [mesh, name, rim, color] of [
+        const layers = [
             [
                 trackMesh,
                 'mask-covered-copper-tracks',
@@ -57,20 +54,30 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
                 coveredFillColor
             ],
             [textMesh, 'mask-covered-copper-text', rims.textMesh]
-        ]) {
-            if (!mesh) continue
-            // A view can request separate display colors without changing
-            // the physical height or recoloring a shared source material.
-            if (PcbScene3dBoardMaterialPalette.isRgb(color)) {
-                if (!overrides.has(color)) {
-                    const material = mesh.material.clone()
-                    material.color.setHex(color)
-                    overrides.set(color, material)
-                }
-                mesh.material = overrides.get(color)
+        ].filter(([mesh]) => mesh)
+        const overrides = new Map()
+        for (const [mesh, , , color] of layers) {
+            // A view can request separate display colors without
+            // recoloring a shared source material.
+            if (!PcbScene3dBoardMaterialPalette.isRgb(color)) continue
+            if (!overrides.has(color)) {
+                const material = mesh.material.clone()
+                material.color.setHex(color)
+                overrides.set(color, material)
             }
+            mesh.material = overrides.get(color)
+        }
+        for (const [mesh, name, rim] of layers) {
+            // A shared coating and depth make overlapping copper indistinguishable
+            // without polygon unions on every routing segment. With separate
+            // colors one of them has to win, or both flicker through each other.
+            const rise =
+                fillMesh && mesh.material !== fillMesh.material
+                    ? PcbScene3dSurfaceStack.routeRise
+                    : 0
             this.#addCompressedMesh(THREE, group, mesh, name, z, {
                 rim,
+                rise,
                 keepSideWalls: mesh !== textMesh
             })
         }
@@ -90,17 +97,23 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
      * @param {any} mesh Mesh to add.
      * @param {string} name Scene object name.
      * @param {number} z Source center Z.
-     * @param {{ keepSideWalls: boolean, rim?: number[] }} options Surface geometry options.
+     * @param {{ keepSideWalls: boolean, rise?: number, rim?: number[] }} options Surface geometry options.
      * @returns {void}
      */
     static #addCompressedMesh(THREE, group, mesh, name, z, options) {
-        PcbScene3dGeometryZCompressor.compressMaskCoveredCopperMesh(mesh, z)
+        const { rise = 0 } = options
+        PcbScene3dGeometryZCompressor.compressMaskCoveredCopperMesh(
+            mesh,
+            z,
+            rise
+        )
         if (options.keepSideWalls === true) {
             PcbScene3dMaskCoveredCopperSurfaceFilter.keepOuterRelief(mesh)
         } else {
             PcbScene3dMaskCoveredCopperSurfaceFilter.keepOuterSurface(mesh)
         }
-        if (options.rim) this.#appendRim(THREE, mesh.geometry, z, options.rim)
+        if (options.rim)
+            this.#appendRim(THREE, mesh.geometry, z, options.rim, rise)
         PcbScene3dFlatNormals.compute(THREE, mesh.geometry)
         if (options.keepSideWalls) this.#rollEdge(mesh.geometry, z)
         mesh.name = name
@@ -115,11 +128,12 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
      * @param {any} geometry Prepared covered copper with its final height.
      * @param {number} z Copper center.
      * @param {number[]} rim Directed edge segments.
+     * @param {number} rise Extra height of the outer face.
      */
-    static #appendRim(THREE, geometry, z, rim) {
+    static #appendRim(THREE, geometry, z, rim, rise) {
         const base = z - PcbScene3dSurfaceStack.copperCenter
         const low = base + PcbScene3dSurfaceStack.copper
-        const high = base + PcbScene3dSurfaceStack.covered
+        const high = base + PcbScene3dSurfaceStack.covered + rise
         const original = geometry.attributes.position.array
         const triangles = new PcbScene3dTriangleBuffer(
             original.length + (rim.length / 4) * 18
