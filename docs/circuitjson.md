@@ -261,8 +261,16 @@ through-hole pin-header, passive-chip, pushbutton, testpoint, and TO-style
 package strings add simple lead, pin, or terminal geometry while keeping the
 plain box fallback for unrecognized package text.
 
-When neither the rows nor the name of a package tell how large a part is, as on
-boards of KiCad, the adapter measures its pads and holes. `measuredBody` of the
+The optional `fabrication_body` on a `pcb_component` supplies measured package
+geometry in millimeters. Its `center` lies in the board's coordinate system and
+its `size` follows the local package axes. A `pin_grid` can state the number of
+rows, total pin count and pitch. The fallback uses this drawing in the viewer
+and in exported assemblies while a loaded model retains its original anchor.
+A footprint marked unpopulated on either the source or PCB row keeps its pads
+and selection but has no model, placeholder or solder.
+
+When neither the rows nor the name of a package tell how large a part is,
+the adapter measures its pads and holes. `measuredBody` of the
 scene component holds the size, position, and board position of the box that covers
 them, and the view draws that box as the simple body and the selection frame around it.
 `body` stays as it is, since models are placed with it. A part without a model that has

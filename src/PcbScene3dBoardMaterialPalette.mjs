@@ -1,5 +1,12 @@
 /**
- * @typedef {{surfaceColor?: number, edgeColor?: number, coveredTrackColor?: number, coveredFillColor?: number}} BoardColors
+ * @typedef {object} BoardColors
+ * @property {number} [surfaceColor] Solder mask, packed sRGB.
+ * @property {number} [edgeColor] Laminate core, packed sRGB.
+ * @property {number} [coveredTrackColor] Masked routes, packed sRGB.
+ * @property {number} [coveredFillColor] Masked pours, packed sRGB.
+ * @property {number} [bottomCoveredTrackColor] Optional underside route override.
+ * @property {number} [bottomCoveredFillColor] Optional underside pour override.
+ * @property {boolean} [separateCoveredCopper] Prepare independent route and pour materials on both sides for later edits.
  */
 
 /**
@@ -26,12 +33,16 @@ export class PcbScene3dBoardMaterialPalette {
             'surfaceColor',
             'edgeColor',
             'coveredTrackColor',
-            'coveredFillColor'
+            'coveredFillColor',
+            'bottomCoveredTrackColor',
+            'bottomCoveredFillColor'
         ]) {
             if (PcbScene3dBoardMaterialPalette.isRgb(colors[key])) {
                 viewColors[key] = colors[key]
             }
         }
+        if (typeof colors.separateCoveredCopper === 'boolean')
+            viewColors.separateCoveredCopper = colors.separateCoveredCopper
         // Contours can carry their own authored colors, including explicit nulls.
         // Keep the view palette separate so those fields cannot mask it.
         return Object.keys(viewColors).length
@@ -52,6 +63,84 @@ export class PcbScene3dBoardMaterialPalette {
      */
     static isRgb(color) {
         return Number.isInteger(color) && color >= 0 && color <= 0xffffff
+    }
+
+    /**
+     * Resolves the masked copper colors of one physical face.
+     * @param {BoardColors} [colors] Optional packed sRGB overrides.
+     * @param {boolean} [bottom] Whether this is the underside.
+     * @returns {{ tracks?: number, fills?: number }}
+     */
+    static coveredCopper(colors = {}, bottom = false) {
+        return {
+            tracks:
+                bottom && this.isRgb(colors.bottomCoveredTrackColor)
+                    ? colors.bottomCoveredTrackColor
+                    : colors.coveredTrackColor,
+            fills:
+                bottom && this.isRgb(colors.bottomCoveredFillColor)
+                    ? colors.bottomCoveredFillColor
+                    : colors.coveredFillColor
+        }
+    }
+
+    /**
+     * Recolors generated board materials in place. Use separateCoveredCopper
+     * when building the view to allow independent route and pour changes.
+     * @param {any} root Three.js scene or generated board group.
+     * @param {BoardColors} colors Packed sRGB overrides.
+     * @returns {void}
+     */
+    static paint(root, colors) {
+        if (!root || !colors) return
+        this.#paint(
+            root,
+            colors,
+            this.coveredCopper(colors),
+            this.coveredCopper(colors, true)
+        )
+    }
+
+    /**
+     * Skip imported parts whose mesh names come from model files. Keep the
+     * original color objects because the edge shader also reads their values.
+     * @param {any} node Scene node.
+     * @param {BoardColors} colors Common mask and edge colors.
+     * @param {object} top Copper colors on the top face.
+     * @param {object} bottom Copper colors on the bottom face.
+     */
+    static #paint(node, colors, top, bottom) {
+        const { userData, material, name } = node
+        if (userData?.scene3dSelection || userData?.scene3dPlacementType) return
+        const copper = userData?.scene3dCoveredCopper
+        if (copper) {
+            const color = (copper.bottom ? bottom : top)[copper.role]
+            if (this.isRgb(color)) material.color.setHex(color)
+        } else if (
+            userData?.scene3dBoardFaceMaterial &&
+            Array.isArray(material)
+        ) {
+            // Separate assembly mask caps leave the bare core in slot zero.
+            const bare = Number.isInteger(userData.scene3dAssemblyMaskColor)
+            const face = bare ? colors.edgeColor : colors.surfaceColor
+            if (this.isRgb(face)) material[0].color.setHex(face)
+            if (this.isRgb(colors.edgeColor)) {
+                material[1].color.setHex(colors.edgeColor)
+                // Preserve plating in slot two and shade the mask opening floor.
+                material[3]?.color.setHex(colors.edgeColor).multiplyScalar(0.3)
+            }
+        } else if (
+            material?.color &&
+            this.isRgb(colors.surfaceColor) &&
+            (name?.startsWith('board-solder-mask-') ||
+                name === 'solder-mask-taper' ||
+                name === 'drill-void-interior' ||
+                name === 'mask-covered-via')
+        ) {
+            material.color.setHex(colors.surfaceColor)
+        }
+        for (const child of node.children)
+            this.#paint(child, colors, top, bottom)
     }
 
     /**

@@ -87,9 +87,10 @@ class FakeRenderer {
  * Runs one test with the real Three.js camera, scene and controls.
  * @param {(view: { runtime: PcbScene3dRuntime, controls: any, runFrame: () => void, settle: () => Promise<void> }) => Promise<void>} run Test body.
  * @param {object} [scene] Scene description.
+ * @param {object} [viewport] Mutable viewport size for fitting and resizing.
  * @returns {Promise<void>}
  */
-async function withRuntime(run, scene = SCENE) {
+async function withRuntime(run, scene = SCENE, viewport = null) {
     const { window: originalWindow, document: originalDocument } = globalThis
     let frames = []
     let time = 0
@@ -113,11 +114,13 @@ async function withRuntime(run, scene = SCENE) {
     }
     const runtime = new PcbScene3dRuntime(
         {
-            getBoundingClientRect: () => ({ width: 960, height: 560 }),
+            getBoundingClientRect: () =>
+                viewport ?? { width: 960, height: 560 },
             replaceChildren() {}
         },
         scene,
         {
+            fitToView: Boolean(viewport),
             geometryWorkerOptions: { workerFactory: null },
             loadRuntimeModules: async () => ({
                 THREE: { ...THREE, WebGLRenderer: FakeRenderer },
@@ -399,4 +402,58 @@ test('The controller centers host selections, not its own 3D picks', () => {
     controller.setSelectedComponent('R1')
     assert.deepEqual(take(), ['R1'])
     controller.dispose()
+})
+
+test('Fitted presets follow the viewport until a gesture or keyboard zoom takes over', async () => {
+    const viewport = { width: 360, height: 640 }
+    const resize = (width) => {
+        viewport.width = width
+        window.dispatchEvent(new Event('resize'))
+    }
+    await withRuntime(
+        async ({ runtime, controls }) => {
+            const camera = controls.object
+            const reach = () => {
+                camera.updateMatrixWorld()
+                const edge = new THREE.Vector3(1200, 800, 0).project(camera)
+                return Math.max(Math.abs(edge.x), Math.abs(edge.y))
+            }
+            const fitted = () =>
+                assert.ok(Math.abs(reach() - 0.9) < 1e-5, String(reach()))
+            const original = camera.zoom
+            assert.notEqual(original, 1)
+            resize(360)
+            assert.ok(Math.abs(original - camera.zoom) < 1e-6)
+            runtime.setPreset('top')
+            fitted()
+            resize(1400)
+            fitted()
+            runtime.zoomBy(1.25)
+            assert.ok(Math.abs(reach() - 1.125) < 1e-5)
+            const manual = camera.zoom
+            resize(320)
+            assert.equal(camera.zoom, manual)
+            runtime.setPreset('bottom')
+            assert.equal(camera.zoom, manual)
+            runtime.setPreset('bottom', { fit: true })
+            fitted()
+            controls.dispatchEvent({ type: 'start' })
+            camera.position.x += 300
+            controls.target.x += 300
+            controls.update()
+            const zoom = camera.zoom
+            resize(1400)
+            assert.equal(camera.zoom, zoom)
+            assert.equal(controls.target.x, 300)
+            runtime.setPreset('top', { fit: true })
+            assert.equal(controls.target.x, 0)
+            fitted()
+            resize(360)
+            fitted()
+            runtime.setPreset('isometric')
+            assert.ok(Math.abs(original - camera.zoom) < 1e-6)
+        },
+        SCENE,
+        viewport
+    )
 })

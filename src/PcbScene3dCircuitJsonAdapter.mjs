@@ -3,6 +3,7 @@ import {
     CircuitJsonUnits
 } from 'circuitjson-toolkit'
 import { CircuitJsonPcbHolePrimitiveModel } from 'circuitjson-toolkit/extensions'
+import { PcbScene3dCircuitJsonFabricationBody } from './PcbScene3dCircuitJsonFabricationBody.mjs'
 import { PcbScene3dCircuitJsonGeometry } from './PcbScene3dCircuitJsonGeometry.mjs'
 import { PcbScene3dCircuitJsonComponentFootprint } from './PcbScene3dCircuitJsonComponentFootprint.mjs'
 import { PcbScene3dCircuitJsonComponentIdentity } from './PcbScene3dCircuitJsonComponentIdentity.mjs'
@@ -336,11 +337,26 @@ export class PcbScene3dCircuitJsonAdapter {
                     ),
                     source: 'circuitjson',
                     ...PcbScene3dCircuitJsonAdapter.#componentDisplayMetadata(
-                        externalPlacement
+                        externalPlacement,
+                        component,
+                        sourceComponent
                     ),
                     body,
                     externalModel: externalPlacement?.externalModel || null
                 }
+                const measuredBody = PcbScene3dCircuitJsonFabricationBody.read(
+                    component,
+                    board,
+                    sceneComponent
+                )
+                if (measuredBody)
+                    return {
+                        ...sceneComponent,
+                        measuredBody,
+                        ...(!externalPlacement
+                            ? { renderFallbackBody: true }
+                            : {})
+                    }
                 const isSizeKnown =
                     PcbScene3dCircuitJsonBodySize.isStated(
                         component,
@@ -367,11 +383,16 @@ export class PcbScene3dCircuitJsonAdapter {
     }
 
     /**
-     * Builds component display metadata from an external placement.
+     * Keeps the component selectable even if it should have no body.
      * @param {object | null} externalPlacement External placement metadata.
-     * @returns {{ renderFallbackBody?: boolean }}
+     * @param {object} component PCB component.
+     * @param {object | undefined} source Linked source component.
+     * @returns {{ renderFallbackBody?: boolean, doNotPopulate?: boolean }}
      */
-    static #componentDisplayMetadata(externalPlacement) {
+    static #componentDisplayMetadata(externalPlacement, component, source) {
+        if (PcbScene3dCircuitJsonPadOwnership.isOmitted(component, source)) {
+            return { doNotPopulate: true, renderFallbackBody: false }
+        }
         return externalPlacement?.renderAsBoundingBox === true
             ? { renderFallbackBody: true }
             : {}
@@ -430,8 +451,20 @@ export class PcbScene3dCircuitJsonAdapter {
         componentNames
     ) {
         const sourceComponent = index.sourceComponentById.get(
-            String(component?.source_component_id || '')
+            String(
+                component?.source_component_id ||
+                    cadComponent?.source_component_id ||
+                    ''
+            )
         )
+        if (
+            PcbScene3dCircuitJsonPadOwnership.isOmitted(
+                component,
+                sourceComponent
+            )
+        ) {
+            return null
+        }
         const reference =
             PcbScene3dCircuitJsonAdapter.#modelReference(cadComponent)
         if (!reference) {

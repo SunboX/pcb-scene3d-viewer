@@ -14,7 +14,7 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
     /**
      * Builds one side group from prepared mask-covered copper meshes.
      * @param {any} THREE Three.js namespace.
-     * @param {{ trackMesh?: any | null, arcMesh?: any | null, fillMesh?: any | null, textMesh?: any | null, exposedMesh?: any | null, coveredTrackColor?: number, coveredFillColor?: number, rims?: object, z?: number, mirrorY?: boolean }} options
+     * @param {{ trackMesh?: any | null, arcMesh?: any | null, fillMesh?: any | null, textMesh?: any | null, exposedMesh?: any | null, coveredTrackColor?: number, coveredFillColor?: number, separateCoveredCopper?: boolean, rims?: object, z?: number, mirrorY?: boolean }} options
      * @returns {any}
      */
     static build(
@@ -27,6 +27,7 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
             exposedMesh = null,
             coveredTrackColor,
             coveredFillColor,
+            separateCoveredCopper = false,
             rims = {},
             z = 0,
             mirrorY = false
@@ -53,19 +54,30 @@ export class PcbScene3dMaskCoveredCopperSideGroupBuilder {
                 rims.fillMesh,
                 coveredFillColor
             ],
-            [textMesh, 'mask-covered-copper-text', rims.textMesh]
+            [
+                textMesh,
+                'mask-covered-copper-text',
+                rims.textMesh,
+                separateCoveredCopper ? coveredTrackColor : undefined
+            ]
         ].filter(([mesh]) => mesh)
         const overrides = new Map()
         for (const [mesh, , , color] of layers) {
-            // A view can request separate display colors without
-            // recoloring a shared source material.
-            if (!PcbScene3dBoardMaterialPalette.isRgb(color)) continue
-            if (!overrides.has(color)) {
+            // Editable layers must stay independent even when their initial
+            // colors match. Fixed palettes can share one continuous coating.
+            const custom = PcbScene3dBoardMaterialPalette.isRgb(color)
+            if (!custom && !separateCoveredCopper) continue
+            const role = mesh === fillMesh ? 'fills' : 'tracks'
+            const key = separateCoveredCopper ? role : color
+            if (!overrides.has(key)) {
                 const material = mesh.material.clone()
-                material.color.setHex(color)
-                overrides.set(color, material)
+                if (custom) material.color.setHex(color)
+                overrides.set(key, material)
             }
-            mesh.material = overrides.get(color)
+            mesh.material = overrides.get(key)
+            if (separateCoveredCopper) {
+                mesh.userData.scene3dCoveredCopper = { bottom: mirrorY, role }
+            }
         }
         for (const [mesh, name, rim] of layers) {
             // A shared coating and depth make overlapping copper indistinguishable

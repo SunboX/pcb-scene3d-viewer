@@ -501,6 +501,7 @@ test('PcbScene3dRuntime renders authored static body placements', async () => {
     )
 
     try {
+        runtime.setToggles({ 'static-bodies': false, solder: false })
         await runtime.whenReady()
         const staticBodyRoot = flattenTree(lastCreatedScene).find(
             (object) =>
@@ -509,6 +510,20 @@ test('PcbScene3dRuntime renders authored static body placements', async () => {
         const staticBodyMesh = flattenTree(staticBodyRoot).find(
             (object) => object?.geometry?.type === 'ExtrudeGeometry'
         )
+        const group = flattenTree(lastCreatedScene).find((node) =>
+            node.children?.includes(staticBodyRoot)
+        )
+        assert.equal(group.visible, false)
+        runtime.setToggle('static-bodies', true)
+        assert.equal(group.visible, true)
+        runtime.setToggles({
+            'static-bodies': false,
+            'external-models': false,
+            'fallback-bodies': false
+        })
+        runtime.setToggle('solder', true)
+        assert.equal(group.visible, false)
+        runtime.setToggle('static-bodies', true)
 
         assert.equal(staticBodyMesh?.geometry?.type, 'ExtrudeGeometry')
         assert.equal(staticBodyMesh?.material?.options?.color, 0x808080)

@@ -1,4 +1,5 @@
 import { PcbScene3dModelBoardRotation } from './PcbScene3dModelBoardRotation.mjs'
+import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
 import { PcbAssemblyTriangleSeams } from './PcbAssemblyTriangleSeams.mjs'
 import { PcbScene3dPolygonTriangulator } from './PcbScene3dPolygonTriangulator.mjs'
 
@@ -547,9 +548,10 @@ export class PcbAssemblyMeshUtils {
      * Applies a placement transform to one mesh: first the tilt of the model,
      * then its side, its turn on the board and its position. On the bottom side
      * the mesh is turned over around its `x` axis, which keeps its shape.
+     * The owner stays on every placed piece, independent of its export name.
      * @param {{ name: string, vertices: number[][], faces: number[][], color?: number[] }} mesh Source mesh.
      * @param {object} placement Placement metadata.
-     * @returns {{ name: string, vertices: number[][], faces: number[][], color?: number[] }}
+     * @returns {{ name: string, vertices: number[][], faces: number[][], color?: number[], componentKey?: string, componentIndex?: number }}
      */
     static transformMesh(mesh, placement = {}) {
         const rotationDeg = Number(placement?.rotationDeg || 0)
@@ -562,9 +564,15 @@ export class PcbAssemblyMeshUtils {
         const tilt = placement?.tiltDeg
             ? PcbScene3dModelBoardRotation.matrix(placement.tiltDeg)
             : null
+        const componentKey = PcbScene3dComponentKey.of(placement)
+        const componentIndex = placement?.componentIndex
 
         return {
             ...mesh,
+            ...(componentKey ? { componentKey } : {}),
+            ...(Number.isInteger(componentIndex) && componentIndex >= 0
+                ? { componentIndex }
+                : {}),
             vertices: mesh.vertices.map((vertex) => {
                 const uprightPoint = PcbAssemblyMeshUtils.#applyModelTransform(
                     vertex,

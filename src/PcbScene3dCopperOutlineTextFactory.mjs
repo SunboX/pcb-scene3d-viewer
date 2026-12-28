@@ -70,16 +70,20 @@ export class PcbScene3dCopperOutlineTextFactory {
                 }
             )
         )
-        // A pour in the color of the letters may share their plane. One in a
-        // color of its own must not flicker through them.
-        const rise = PcbScene3dBoardMaterialPalette.isRgb(
-            sceneDescription?.board?.viewColors?.coveredFillColor
-        )
-            ? PcbScene3dSurfaceStack.routeRise
-            : 0
+        const colors = sceneDescription?.board?.viewColors ?? {}
+        const editable = colors.separateCoveredCopper === true
         group.name = 'copper-outline-texts'
         ;['top', 'bottom'].forEach((side) => {
             const sideGroup = new THREE.Group()
+            const { tracks, fills } =
+                PcbScene3dBoardMaterialPalette.coveredCopper(
+                    colors,
+                    side === 'bottom'
+                )
+            const rise =
+                editable || PcbScene3dBoardMaterialPalette.isRgb(fills)
+                    ? PcbScene3dSurfaceStack.routeRise
+                    : 0
             PcbScene3dCopperOutlineTextFactory.#append(
                 THREE,
                 sideGroup,
@@ -87,8 +91,11 @@ export class PcbScene3dCopperOutlineTextFactory {
                 covered.copperTexts,
                 side,
                 COVERED_OFFSET_MIL + rise,
-                coating.materialColor,
-                coating.materialProperties
+                editable && PcbScene3dBoardMaterialPalette.isRgb(tracks)
+                    ? tracks
+                    : coating.materialColor,
+                coating.materialProperties,
+                editable
             )
             PcbScene3dCopperOutlineTextFactory.#append(
                 THREE,
@@ -118,6 +125,7 @@ export class PcbScene3dCopperOutlineTextFactory {
      * @param {number} offset Height above the center of the copper layer.
      * @param {number} color Color of the letters.
      * @param {{ roughness: number, metalness: number }} finish Surface finish.
+     * @param {boolean} [editable] Use the editable route color for covered text.
      * @returns {void}
      */
     static #append(
@@ -128,7 +136,8 @@ export class PcbScene3dCopperOutlineTextFactory {
         side,
         offset,
         color,
-        finish
+        finish,
+        editable = false
     ) {
         const built = PcbScene3dTrueTypeTextFactory.buildGroup(
             THREE,
@@ -146,6 +155,12 @@ export class PcbScene3dCopperOutlineTextFactory {
         )
         for (const mesh of [...built.children]) {
             mesh.name = 'copper-outline-text'
+            if (editable) {
+                mesh.userData.scene3dCoveredCopper = {
+                    bottom: side === 'bottom',
+                    role: 'tracks'
+                }
+            }
             // The letters are translucent at their edges. Silkscreen in outline
             // fonts is translucent too and lies above, so it comes later.
             mesh.renderOrder = -1

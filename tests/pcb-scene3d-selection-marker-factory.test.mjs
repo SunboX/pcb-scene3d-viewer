@@ -188,3 +188,49 @@ test('PcbScene3dSelectionMarkerFactory keeps bottom markers below bottom-side bo
         [2, -18, -61.5, 38, -18, -61.5, 38, 18, -61.5, 2, 18, -61.5]
     )
 })
+
+test('Bare footprints use only their own pad bounds and stay on the selected face', () => {
+    const owner = {
+        designator: 'Q',
+        componentKey: 'Q#2',
+        componentIndex: 7,
+        mountSide: 'bottom',
+        positionMil: { x: 90, y: 80, z: -130 },
+        body: { sizeMil: { width: 70, depth: 70, height: 140 } }
+    }
+    const pad = { x: 50, y: 30, sizeTopX: 40, sizeTopY: 40, componentIndex: 7 }
+    const scene = {
+        board: { thicknessMil: 60 },
+        components: [{ designator: 'Q', componentIndex: 3 }, owner],
+        detail: {
+            pads: [
+                pad,
+                { ...pad, x: -40, componentIndex: 3 },
+                {
+                    ...pad,
+                    x: 400,
+                    componentIndex: null,
+                    footprintReference: 'Q'
+                }
+            ]
+        }
+    }
+    const pads = PcbScene3dSelectionMarkerFactory.indexPads(scene).get(owner)
+    assert.deepEqual(pads, [pad])
+    for (const [part, options] of [
+        [owner, { pads }],
+        ['Q#2', {}]
+    ]) {
+        const marker = PcbScene3dSelectionMarkerFactory.build(
+            createFakeThree(),
+            scene,
+            part,
+            (x, y) => ({ x, y }),
+            { ...options, boardSurface: true }
+        )
+        assert.deepEqual(
+            marker.children[0].geometry.attributes.get('position').array,
+            [22, 2, -38, 78, 2, -38, 78, 58, -38, 22, 58, -38]
+        )
+    }
+})

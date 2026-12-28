@@ -3,6 +3,7 @@ import test from 'node:test'
 import * as THREE from 'three'
 
 import { PcbAssemblyColor } from '../src/PcbAssemblyColor.mjs'
+import { PcbAssemblyGeometryBuilder } from '../src/PcbAssemblyGeometryBuilder.mjs'
 import { PcbScene3dRuntime } from '../src/PcbScene3dRuntime.mjs'
 import { PcbScene3dStaticBodyFactory } from '../src/PcbScene3dStaticBodyFactory.mjs'
 import { AssemblyExportFixtures as Fixtures } from './helpers/AssemblyExportFixtures.mjs'
@@ -127,6 +128,42 @@ test('bodies that the board file describes are exported where the view shows the
             }
         }
     }
+})
+
+test('a bare board omits every type of part without losing pads or loading files', async () => {
+    const scene = Fixtures.scene({
+        staticBodyPlacements: [body(GEOMETRIES[0])],
+        externalPlacements: [
+            { designator: 'D1', externalModel: Fixtures.wedgeModel() }
+        ],
+        components: [
+            {
+                designator: 'C1',
+                positionMil: { x: 0, y: 0, z: 50 },
+                body: { sizeMil: { width: 40, depth: 40, height: 40 } }
+            }
+        ]
+    })
+    let loads = 0
+    const defaults = await Fixtures.export(Fixtures.scene())
+    const result = await PcbAssemblyGeometryBuilder.build(scene, {
+        includeComponents: false,
+        renderFallbackBodies: true,
+        modelMeshLoader: () => ++loads
+    })
+    assert.equal(loads, 0)
+    assert.deepEqual(result, defaults)
+    assert.equal(scene.staticBodyPlacements.length, 1)
+    assert.equal(scene.components.length, 1)
+    assert.equal(scene.externalPlacements.length, 1)
+})
+
+test('a footprint with its body deliberately suppressed needs no missing model warning', async () => {
+    const scene = Fixtures.scene({
+        components: [{ designator: 'C1', renderFallbackBody: false }]
+    })
+    const { diagnostics } = await Fixtures.export(scene)
+    assert.deepEqual(diagnostics, [])
 })
 
 test('exported bodies keep their color and opacity', async () => {

@@ -115,3 +115,55 @@ test('the plating moves towards its own axis while the drill stays exact', async
     assert.ok(exact.board)
     assert.deepEqual(separated.board, exact.board)
 })
+
+test('Assembly lettering follows the route color of each side and a CAD board stays closed', async () => {
+    const scene = {
+        board: ExportedBoardFixtures.board(),
+        detail: {
+            copperTexts: ['top', 'bottom'].map((layer) => ({
+                layer,
+                x: -100,
+                y: -100,
+                value: 'L',
+                sizeX: 60,
+                sizeY: 60,
+                thickness: 8
+            }))
+        }
+    }
+    const boardColors = {
+        surfaceColor: 0,
+        edgeColor: 0x00ff00,
+        coveredTrackColor: 0xff0000,
+        bottomCoveredTrackColor: 0x0000ff
+    }
+    const build = async (separateBoardEdges) =>
+        (
+            await PcbAssemblyGeometryBuilder.build(scene, {
+                boardColors,
+                separateBoardEdges
+            })
+        ).meshes
+    const exact = await build(false)
+    const display = await build(true)
+    const board = exact.find((m) => m.name === 'board')
+    assert.deepEqual(board.color, [0, 0, 0])
+    assert.equal(exact.filter((m) => m.name.startsWith('board')).length, 1)
+    const edge = display.find((m) => m.name === 'board-edge')
+    assert.deepEqual(edge.color, [0, 1, 0])
+    assert.equal(
+        display.find((m) => m.name === 'board').faces.length +
+            edge.faces.length,
+        board.faces.length
+    )
+    for (const meshes of [exact, display]) {
+        assert.deepEqual(
+            meshes.find((m) => m.name === 'copper-top-text-1').color,
+            [1, 0, 0]
+        )
+        assert.deepEqual(
+            meshes.find((m) => m.name === 'copper-bottom-text-2').color,
+            [0, 0, 1]
+        )
+    }
+})

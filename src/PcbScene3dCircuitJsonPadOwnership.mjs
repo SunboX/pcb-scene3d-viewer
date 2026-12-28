@@ -19,14 +19,10 @@ export class PcbScene3dCircuitJsonPadOwnership {
             const source = index.sourceComponentById.get(
                 part.source_component_id
             )
-            const omitted = [part, source].some(
-                (row) =>
-                    row?.do_not_place === true ||
-                    row?.do_not_populate === true ||
-                    row?.dnp === true ||
-                    row?.populated === false
+            const fields = PcbScene3dCircuitJsonPadOwnership.isOmitted(
+                part,
+                source
             )
-            const fields = omitted
                 ? { componentIndex, doNotPopulate: true }
                 : { componentIndex }
             this.#owners.set(id, this.#owners.has(id) ? null : fields)
@@ -43,6 +39,22 @@ export class PcbScene3dCircuitJsonPadOwnership {
             openings.add(paste.pcb_component_id || null)
             this.#paste[side].set(id, openings)
         }
+    }
+
+    /**
+     * The same population decision applies to a part, its models and its solder.
+     * @param {object | undefined} part PCB component.
+     * @param {object | undefined} source Linked source component.
+     * @returns {boolean} Whether the footprint should stay empty.
+     */
+    static isOmitted(part, source) {
+        return [part, source].some(
+            (row) =>
+                row?.do_not_place === true ||
+                row?.do_not_populate === true ||
+                row?.dnp === true ||
+                row?.populated === false
+        )
     }
 
     /**

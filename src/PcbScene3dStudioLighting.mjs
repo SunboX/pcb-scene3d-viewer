@@ -23,7 +23,10 @@ export class PcbScene3dStudioLighting {
      * @param {{ widthMil: number, heightMil: number, thicknessMil?: number }} board Board dimensions.
      */
     constructor(THREE, scene, renderer, board) {
-        this.#customPours = Number.isInteger(board.viewColors?.coveredFillColor)
+        this.#customPours =
+            board.viewColors?.separateCoveredCopper === true ||
+            Number.isInteger(board.viewColors?.coveredFillColor) ||
+            Number.isInteger(board.viewColors?.bottomCoveredFillColor)
         const span = Math.max(
             1,
             Math.hypot(

@@ -39,6 +39,61 @@ export class PcbScene3dCopperSeat {
     }
 
     /**
+     * Match only near-surface supports with copper under their footprint.
+     * @param {object} board Board dimensions.
+     * @param {object} placement One normalized model placement.
+     * @param {object} contacts Pad index shared by all placements.
+     * @param {'top'|'bottom'} side Mounted face.
+     * @param {object} bounds Footprint bounds in centered scene coordinates.
+     * @param {number} support Outward height of the lowest foot or shoulder.
+     * @param {number} tip Outward height of the lowest through pin.
+     * @returns {number|null} Signed displacement, or null without a valid contact.
+     */
+    static supportOffset(
+        board,
+        placement,
+        contacts,
+        side,
+        bounds,
+        support,
+        tip
+    ) {
+        const sign = side === 'bottom' ? -1 : 1
+        const face = PcbScene3dPadFactory.surfaceZ(board, 0)
+        if (
+            !Number.isFinite(support) ||
+            Math.abs(support - face) > this.tolerance
+        )
+            return null
+        const delta = this.offset(board, sign * support, side)
+        // Never withdraw a barely protruding pin into the opposite annulus.
+        if (tip <= -face && tip + sign * delta >= -face) return null
+        return contacts.hasSupport(placement, bounds, side) ? delta : null
+    }
+
+    /**
+     * Test a triangle in board coordinates for a downward facing shoulder.
+     * @param {{x:number,y:number,z:number}} a First corner.
+     * @param {{x:number,y:number,z:number}} b Second corner.
+     * @param {{x:number,y:number,z:number}} c Third corner.
+     * @param {number} sign Outward board normal.
+     * @param {number} orientation Sign corrected for a mirror transform.
+     * @param {number} face Positive copper height.
+     * @returns {number} Support height or Infinity for a non-supporting facet.
+     */
+    static shoulderZ(a, b, c, sign, orientation, face) {
+        const z = sign * a.z
+        if (
+            Math.abs(z - face) > this.tolerance ||
+            Math.abs(a.z - b.z) > 0.001 ||
+            Math.abs(a.z - c.z) > 0.001
+        )
+            return Infinity
+        const area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+        return area * orientation < 0 ? z : Infinity
+    }
+
+    /**
      * Seat a repaired model as one rigid unit, before measuring solder.
      * Keep the adjustment target and shared source geometry unchanged.
      * @param {any} THREE Three.js namespace.
@@ -84,20 +139,17 @@ export class PcbScene3dCopperSeat {
                 support = Math.min(support, low)
             }
         })
-        const delta = this.offset(
-            board,
-            sign * support,
-            bottom ? 'bottom' : 'top'
-        )
-        // Never withdraw a barely protruding pin into the opposite annulus.
-        if (tip <= -face && tip + sign * delta >= -face) return
         const side = bottom ? 'bottom' : 'top'
-        if (
-            !Number.isFinite(support) ||
-            Math.abs(support - face) > this.tolerance ||
-            !contacts.hasSupport(placement, bounds, side)
+        const delta = this.supportOffset(
+            board,
+            placement,
+            contacts,
+            side,
+            bounds,
+            support,
+            tip
         )
-            return
+        if (delta === null) return
         root.position.z += delta
         const tilt = placement.tiltDeg
         if (tip === Infinity && !tilt?.x && !tilt?.y)
@@ -155,16 +207,11 @@ export class PcbScene3dCopperSeat {
                 const k = index ? index.getX(i + j) : i + j
                 points[j].fromBufferAttribute(p, k).applyMatrix4(transform)
             }
-            const z = sign * a.z
-            if (
-                z >= low ||
-                Math.abs(z - face) > this.tolerance ||
-                Math.abs(a.z - b.z) > 0.001 ||
-                Math.abs(a.z - c.z) > 0.001
-            )
-                continue
-            const area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
-            if (area * orientation < 0) low = z
+            if (sign * a.z < low)
+                low = Math.min(
+                    low,
+                    this.shoulderZ(a, b, c, sign, orientation, face)
+                )
         }
         return low
     }

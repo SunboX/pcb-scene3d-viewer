@@ -19,8 +19,6 @@ export class PcbScene3dExternalModelPlacementRepair {
         '#3f3f3f'
     ])
     static #MIN_TERMINAL_SIZE_MIL = 1
-    static #SOURCE_ORIGIN_SHIFT_EPSILON_MIL = 0.01
-    static #SOURCE_Z_DEPTH_MIN_RATIO = 1.5
     static #TERMINAL_PAD_DISTANCE_RATIO = 1.15
 
     /**
@@ -43,14 +41,6 @@ export class PcbScene3dExternalModelPlacementRepair {
             return
         }
 
-        PcbScene3dExternalModelPlacementRepair.#repairEmbeddedDepthAxisShift(
-            placement,
-            placementGroup
-        )
-        PcbScene3dExternalModelPlacementRepair.#repairEmbeddedHalfTurnSourceOriginShift(
-            placement,
-            placementGroup
-        )
         PcbScene3dExternalModelOwnerAnchoredConnectorContactRowRepair.apply(
             THREE,
             sceneDescription,
@@ -100,164 +90,6 @@ export class PcbScene3dExternalModelPlacementRepair {
                           object.material
                       )
             }
-        )
-    }
-
-    /**
-     * Removes the generic embedded-source Y shift when source Z is depth.
-     * @param {object | null | undefined} placement External placement.
-     * @param {any} placementGroup Rendered placement root.
-     * @returns {void}
-     */
-    static #repairEmbeddedDepthAxisShift(placement, placementGroup) {
-        const modelGroup =
-            PcbScene3dExternalModelPlacementRepair.#findAdjustmentModelGroup(
-                placementGroup
-            )
-        const bounds = modelGroup?.userData?.scene3dSourceBoundsMil || null
-        if (
-            !modelGroup?.position ||
-            !PcbScene3dExternalModelPlacementRepair.#usesEmbeddedDepthAxisShift(
-                placement,
-                bounds
-            )
-        ) {
-            return
-        }
-
-        const authoredY =
-            PcbScene3dExternalModelPlacementRepair.#resolveModelOffsetY(
-                placement
-            )
-        const sourceShiftY = Number(bounds.centerZ || 0) * 2
-        const currentY = Number(modelGroup.position.y || 0)
-        if (
-            Math.abs(currentY - (authoredY + sourceShiftY)) >
-            PcbScene3dExternalModelPlacementRepair
-                .#SOURCE_ORIGIN_SHIFT_EPSILON_MIL
-        ) {
-            return
-        }
-
-        modelGroup.position.y = authoredY
-        modelGroup.userData.scene3dDepthAxisShiftMil = sourceShiftY
-        modelGroup.updateMatrixWorld?.(true)
-    }
-
-    /**
-     * Applies mirrored Y source-origin correction for half-turn package models.
-     * @param {object | null | undefined} placement External placement.
-     * @param {any} placementGroup Rendered placement root.
-     * @returns {void}
-     */
-    static #repairEmbeddedHalfTurnSourceOriginShift(placement, placementGroup) {
-        const modelGroup =
-            PcbScene3dExternalModelPlacementRepair.#findAdjustmentModelGroup(
-                placementGroup
-            )
-        const bounds = modelGroup?.userData?.scene3dSourceBoundsMil || null
-        if (
-            !modelGroup?.position ||
-            !PcbScene3dExternalModelPlacementRepair.#usesEmbeddedHalfTurnSourceOriginShift(
-                placement,
-                bounds
-            )
-        ) {
-            return
-        }
-
-        const authoredY =
-            PcbScene3dExternalModelPlacementRepair.#resolveModelOffsetY(
-                placement
-            )
-        const sourceShiftY = Number(bounds.centerY || 0) * 2
-        const currentY = Number(modelGroup.position.y || 0)
-        if (
-            Math.abs(currentY - authoredY) >
-            PcbScene3dExternalModelPlacementRepair
-                .#SOURCE_ORIGIN_SHIFT_EPSILON_MIL
-        ) {
-            return
-        }
-
-        modelGroup.position.y = authoredY + sourceShiftY
-        modelGroup.userData.scene3dHalfTurnSourceOriginShiftMil = sourceShiftY
-        modelGroup.updateMatrixWorld?.(true)
-    }
-
-    /**
-     * Checks whether a half-turn embedded model needs mirrored source Y.
-     * @param {object | null | undefined} placement External placement.
-     * @param {object | null} bounds Source model bounds in mil.
-     * @returns {boolean}
-     */
-    static #usesEmbeddedHalfTurnSourceOriginShift(placement, bounds) {
-        const rotation = placement?.modelTransform?.rotationDeg || {}
-        const centerX = Number(bounds?.centerX || 0)
-        const centerY = Number(bounds?.centerY || 0)
-        const sizeX = Math.abs(Number(bounds?.sizeX || 0))
-        const sizeY = Math.abs(Number(bounds?.sizeY || 0))
-        const sizeZ = Math.abs(Number(bounds?.sizeZ || 0))
-        const maxDimension = Math.max(sizeX, sizeY, sizeZ)
-
-        return (
-            String(placement?.externalModel?.origin || '').toLowerCase() ===
-                'embedded' &&
-            PcbScene3dExternalModelPlacementRepair.#normalizeAngle(
-                rotation.x
-            ) === 180 &&
-            Number.isFinite(centerX) &&
-            Number.isFinite(centerY) &&
-            Number.isFinite(sizeX) &&
-            Number.isFinite(sizeY) &&
-            Number.isFinite(sizeZ) &&
-            maxDimension > 0 &&
-            Math.abs(centerY) >
-                PcbScene3dExternalModelPlacementRepair
-                    .#SOURCE_ORIGIN_SHIFT_EPSILON_MIL &&
-            Math.abs(centerX) <= maxDimension * 0.25 &&
-            Math.abs(centerY) <= maxDimension * 0.25
-        )
-    }
-
-    /**
-     * Checks whether source-origin correction is acting on connector depth.
-     * @param {object | null | undefined} placement External placement.
-     * @param {object | null} bounds Source model bounds in mil.
-     * @returns {boolean}
-     */
-    static #usesEmbeddedDepthAxisShift(placement, bounds) {
-        const rotation = placement?.modelTransform?.rotationDeg || {}
-        const centerX = Number(bounds?.centerX || 0)
-        const centerZ = Number(bounds?.centerZ || 0)
-        const sizeX = Math.abs(Number(bounds?.sizeX || 0))
-        const sizeY = Math.abs(Number(bounds?.sizeY || 0))
-        const sizeZ = Math.abs(Number(bounds?.sizeZ || 0))
-        const maxDimension = Math.max(sizeX, sizeY, sizeZ)
-
-        return (
-            String(placement?.externalModel?.origin || '').toLowerCase() ===
-                'embedded' &&
-            PcbScene3dExternalModelPlacementRepair.#normalizeAngle(
-                rotation.x
-            ) === 270 &&
-            Number.isFinite(centerX) &&
-            Number.isFinite(centerZ) &&
-            Number.isFinite(sizeX) &&
-            Number.isFinite(sizeY) &&
-            Number.isFinite(sizeZ) &&
-            maxDimension > 0 &&
-            sizeY > 0 &&
-            Math.abs(centerX) <= maxDimension * 0.2 &&
-            Math.abs(centerZ) > maxDimension * 0.2 &&
-            sizeZ >
-                sizeY *
-                    PcbScene3dExternalModelPlacementRepair
-                        .#SOURCE_Z_DEPTH_MIN_RATIO &&
-            sizeX >
-                sizeY *
-                    PcbScene3dExternalModelPlacementRepair
-                        .#SOURCE_Z_DEPTH_MIN_RATIO
         )
     }
 
@@ -841,28 +673,6 @@ export class PcbScene3dExternalModelPlacementRepair {
     }
 
     /**
-     * Finds the loaded model child below a placement adjustment target.
-     * @param {any} rootObject Placement root object.
-     * @returns {any | null}
-     */
-    static #findAdjustmentModelGroup(rootObject) {
-        let adjustmentGroup = null
-        PcbScene3dExternalModelPlacementRepair.#visitObjects(
-            rootObject,
-            (object) => {
-                if (
-                    !adjustmentGroup &&
-                    object?.userData?.scene3dAdjustmentTarget
-                ) {
-                    adjustmentGroup = object
-                }
-            }
-        )
-
-        return adjustmentGroup?.children?.[0] || null
-    }
-
-    /**
      * Visits every object below a root.
      * @param {any} rootObject Root object.
      * @param {(object: any) => void} visitor Object visitor.
@@ -891,28 +701,6 @@ export class PcbScene3dExternalModelPlacementRepair {
         return typeof material?.clone === 'function'
             ? material.clone()
             : material
-    }
-
-    /**
-     * Resolves authored model Y offset from current and legacy transform shapes.
-     * @param {object | null | undefined} placement Current placement.
-     * @returns {number}
-     */
-    static #resolveModelOffsetY(placement) {
-        const offsetMil = placement?.modelTransform?.offsetMil || {}
-
-        return Number(offsetMil.y ?? placement?.modelTransform?.dyMil ?? 0)
-    }
-
-    /**
-     * Normalizes one angle into [0, 360).
-     * @param {number | string | undefined} angle Source angle.
-     * @returns {number}
-     */
-    static #normalizeAngle(angle) {
-        const normalized = Number(angle || 0) % 360
-
-        return normalized < 0 ? normalized + 360 : normalized
     }
 
     /**

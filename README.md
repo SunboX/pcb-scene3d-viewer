@@ -128,6 +128,10 @@ whole length. See the [2.2.17 release notes](docs/release-notes-v2.2.17.md).
 Version 2.2.18 removes thin lines along the cut edges of shaded boards. See the
 [2.2.18 release notes](docs/release-notes-v2.2.18.md).
 
+Version 2.2.21 aligns the placement of imported models in the viewer and assembly
+exports. It also adds independent control of solder, static bodies and editable
+copper colors. See the [2.2.21 release notes](docs/release-notes-v2.2.21.md).
+
 Version 2.2.20 can separate overlapping copper faces in assembly exports for display.
 See the [2.2.20 release notes](docs/release-notes-v2.2.20.md).
 

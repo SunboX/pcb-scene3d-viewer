@@ -375,3 +375,32 @@ test('PcbScene3dCameraRig fits an inspection view again after a resize', () => {
     assert.ok(Math.abs(again.x - wide.x) < 1e-9)
     assert.ok(Math.abs(again.y - wide.y) < 1e-9)
 })
+
+test('Projected fit includes visible instances and skips hidden packages', () => {
+    const scene = { board: { widthMil: 1000, heightMil: 1000 } }
+    const rig = new PcbScene3dCameraRig()
+    const camera = rig.createCamera(THREE, 0.5, 1900)
+    const controls = createControls()
+    const root = new THREE.Group()
+    const board = new THREE.Mesh(new THREE.BoxGeometry(1000, 1000, 60))
+    const strip = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(200, 200, 300),
+        board.material,
+        2
+    )
+    strip.setMatrixAt(0, new THREE.Matrix4().makeTranslation(650, 200, 180))
+    strip.setMatrixAt(1, new THREE.Matrix4().makeTranslation(-100, 200, 180))
+    const hidden = new THREE.Group()
+    hidden.visible = false
+    hidden.add(new THREE.Mesh(new THREE.BoxGeometry(5000, 5000, 5000)))
+    root.add(board, strip, hidden)
+    for (const preset of ['top', 'bottom']) {
+        rig.setView(THREE, camera, controls, scene, preset, true)
+        rig.fitView(camera, root)
+        assert.ok(Math.abs(squareBoardReach(camera).x - 0.6) < 1e-6)
+        strip.visible = false
+        rig.fitView(camera, root)
+        assert.ok(Math.abs(squareBoardReach(camera).x - 0.9) < 1e-6)
+        strip.visible = true
+    }
+})

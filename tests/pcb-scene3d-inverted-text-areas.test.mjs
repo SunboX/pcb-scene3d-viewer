@@ -30,9 +30,10 @@ const AREA = {
  * letter is half as wide as the font is high, and a tenth of it is blank on
  * both sides together.
  * @param {import('node:test').TestContext} t Test context.
+ * @param {object} [extents] Measured distances from the baseline.
  * @returns {WrittenLine[]} Visible edges and baselines, counted in mils from the upper left corner of the picture.
  */
-function writeWithFakeFont(t) {
+function writeWithFakeFont(t, extents = {}) {
     const written = []
     const kept = []
     let place = { x: 0, y: 0, scaleX: 1, scaleY: 1 }
@@ -47,7 +48,8 @@ function writeWithFakeFont(t) {
                 actualBoundingBoxLeft: -size / 20,
                 actualBoundingBoxRight: width - size / 20,
                 actualBoundingBoxAscent: size * 0.7,
-                actualBoundingBoxDescent: size * 0.2
+                actualBoundingBoxDescent: size * 0.2,
+                ...extents
             }
         },
         save: () => kept.push([place, context.fontKerning]),
@@ -212,6 +214,29 @@ function places() {
             [0, 30, 90, 200].map((rotation) => ({ side, mirrored, rotation }))
         )
     )
+}
+
+for (const [value, ascent, descent] of [
+    ['----', 32, -22],
+    ['HI', 70, 0],
+    ['__', -4, 12]
+]) {
+    test(`measured inverted ${value} respects signed baseline distances on silk and copper`, (t) => {
+        const written = writeWithFakeFont(t, {
+            actualBoundingBoxAscent: ascent,
+            actualBoundingBoxDescent: descent
+        })
+        const row = text({ value })
+        const margin = row.marginBorderWidth
+        for (const plane of show(row)) {
+            assert.equal(plane.height, ascent + descent + 2 * margin)
+            assertClose(plane.at(margin, margin + ascent), [row.x, row.y])
+        }
+        assert.deepEqual(
+            written.map((line) => line.baseline),
+            [margin + ascent, margin + ascent]
+        )
+    })
 }
 
 test('a stated area and its letters lie at their place on the board', (t) => {

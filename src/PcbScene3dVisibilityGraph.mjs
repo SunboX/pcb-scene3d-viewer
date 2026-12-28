@@ -6,6 +6,35 @@ import { PcbScene3dRenderGroupVisibility } from './PcbScene3dRenderGroupVisibili
  * Repairs ordered PCB visibility effects from explicit mutable-state changes.
  */
 export class PcbScene3dVisibilityGraph {
+    /** @returns {Record<string, boolean>} Independent initial layer switches for one view. */
+    static defaults() {
+        return {
+            'external-models': true,
+            'fallback-bodies': false,
+            'static-bodies': true,
+            'model-search-models': true,
+            solder: true,
+            copper: true
+        }
+    }
+
+    /**
+     * Apply related switches together so a bare board never draws partially populated.
+     * @param {Record<string, boolean>} toggles View state.
+     * @param {Record<string, boolean>} changes Requested states.
+     * @returns {string[][]} Paths to propagate in one pass.
+     */
+    static updateToggles(toggles, changes) {
+        const paths = []
+        for (const [key, value] of Object.entries(changes)) {
+            if (!Object.hasOwn(toggles, key) || toggles[key] === Boolean(value))
+                continue
+            toggles[key] = Boolean(value)
+            paths.push(['toggles', key])
+        }
+        return paths
+    }
+
     /** @type {SelfAdjustingComputation} */
     #computation
 

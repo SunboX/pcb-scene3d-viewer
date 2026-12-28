@@ -723,9 +723,11 @@ export class PcbScene3dTrueTypeTextFactory {
 
     /** @param {TextMetrics[]} measured @param {'actualBoundingBoxAscent' | 'actualBoundingBoxDescent'} field @param {number} fallback @returns {number} */
     static #resolveMeasuredExtent(measured, field, fallback) {
+        // Canvas reports signed distances to the baseline. A dash lies
+        // entirely above it, so its lower edge has a negative descent.
         const values = measured
-            .map((metric) => Number(metric?.[field]))
-            .filter((value) => Number.isFinite(value) && value > 0)
+            .map((metric) => metric?.[field])
+            .filter(Number.isFinite)
 
         return values.length ? Math.max(...values) : fallback
     }

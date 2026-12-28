@@ -366,3 +366,23 @@ test('PcbAssemblyStepWriter follows the clear text encoding of ISO 10303-21', ()
         )
     }
 })
+
+test('a producer changes only the STEP header and is escaped as STEP text', () => {
+    const assembly = { name: "Panel's board", meshes: [createBoxMesh()] }
+    const original = PcbAssemblyStepWriter.write(assembly)
+    const custom = PcbAssemblyStepWriter.write({
+        ...assembly,
+        producer: "Board's\nEditor"
+    })
+    const [header, data] = custom.split('\nDATA;')
+    assert.match(
+        header,
+        /FILE_DESCRIPTION\(\('Board''s Editor assembly export'/
+    )
+    assert.match(
+        header,
+        /FILE_NAME\('Panel''s board.step','',\('Board''s Editor'\)/
+    )
+    assert.equal(header.split("Board''s Editor").length, 6)
+    assert.equal(data, original.split('\nDATA;')[1])
+})

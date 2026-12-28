@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
+import { PcbScene3dBoardMaterialPalette as Palette } from '../src/PcbScene3dBoardMaterialPalette.mjs'
 import { PcbScene3dCopperOutlineTextFactory } from '../src/PcbScene3dCopperOutlineTextFactory.mjs'
 import { PcbScene3dGeneratedGeometryBuilder } from '../src/PcbScene3dGeneratedGeometryBuilder.mjs'
+import { PcbScene3dGeometryTransfer } from '../src/PcbScene3dGeometryTransfer.mjs'
 import { PcbScene3dSurfaceStack as Stack } from '../src/PcbScene3dSurfaceStack.mjs'
 
 const TRACK = 0xd68342
@@ -106,7 +108,15 @@ function assertHeight(actual, expected, message) {
 
 for (const [name, viewColors] of [
     ['both colors', { coveredTrackColor: TRACK, coveredFillColor: FILL }],
-    ['a pour color', { coveredFillColor: FILL }]
+    ['a pour color', { coveredFillColor: FILL }],
+    [
+        'editable materials of the same color',
+        {
+            separateCoveredCopper: true,
+            coveredTrackColor: FILL,
+            coveredFillColor: FILL
+        }
+    ]
 ]) {
     test(
         'routes and texts lie on top of pours on both faces with ' + name,
@@ -153,6 +163,90 @@ test('covered copper of one color stays in one plane without inner edges', () =>
         for (const value of values) assertHeight(value, Stack.covered, 'copper')
 })
 
+test('editable face colors can diverge after a worker round trip without rebuilding or tinting parts', () => {
+    const source = createScene()
+    const initial = {
+        separateCoveredCopper: true,
+        coveredTrackColor: FILL,
+        coveredFillColor: FILL,
+        bottomCoveredTrackColor: TRACK,
+        bottomCoveredFillColor: TRACK
+    }
+    const scene = Palette.forView(source, initial)
+    assert.equal(source.board.viewColors, undefined)
+    const worker = PcbScene3dGeneratedGeometryBuilder.build(
+        THREE,
+        'copper',
+        PcbScene3dGeneratedGeometryBuilder.workerInput(scene)
+    )
+    const { payload, transferables } =
+        PcbScene3dGeometryTransfer.serialize(worker)
+    const root = PcbScene3dGeometryTransfer.deserialize(
+        THREE,
+        structuredClone(payload, { transfer: transferables })
+    )
+    root.updateMatrixWorld(true)
+    const layers = []
+    root.traverse((mesh) => {
+        if (!mesh.name.startsWith('mask-covered-copper-')) return
+        const bottom = new THREE.Box3().setFromObject(mesh, true).max.z < 0
+        const color = mesh.material.color
+        assert.equal(color.getHex(), bottom ? TRACK : FILL)
+        const pour = mesh.name.endsWith('fills')
+        mesh.name = ''
+        layers.push({ mesh, color, bottom, pour })
+    })
+    assert.equal(layers.length, 8)
+    const part = new THREE.Group()
+    part.userData.scene3dSelection = { designator: 'X1' }
+    const imported = layers[0].mesh.clone()
+    imported.material = imported.material.clone()
+    const original = imported.material.color.getHex()
+    part.add(imported)
+    root.add(part)
+    Palette.paint(root, {
+        coveredTrackColor: 0,
+        coveredFillColor: 0x550000,
+        bottomCoveredTrackColor: 0x005500,
+        bottomCoveredFillColor: 0x000055
+    })
+    for (const { mesh, color, bottom, pour } of layers) {
+        assert.equal(mesh.material.color, color)
+        const expected = bottom ? [0x005500, 0x000055] : [0, 0x550000]
+        assert.equal(color.getHex(), expected[Number(pour)])
+    }
+    assert.equal(imported.material.color.getHex(), original)
+    Palette.paint(root, { coveredTrackColor: TRACK, coveredFillColor: FILL })
+    for (const { color, pour } of layers)
+        assert.equal(color.getHex(), pour ? FILL : TRACK)
+})
+
+test('editable routes survive a layer union even when a pour covers them completely', () => {
+    const scene = createScene()
+    scene.sourceFormat = 'gerber'
+    for (const primitive of Object.values(scene.detail).flat()) {
+        primitive.hasSolderMask = true
+    }
+    for (const track of scene.detail.tracks) {
+        track.x1 = -50
+        track.x2 = 50
+    }
+    for (const separateCoveredCopper of [false, true]) {
+        const copper = PcbScene3dGeneratedGeometryBuilder.build(
+            THREE,
+            'copper',
+            Palette.forView(scene, { separateCoveredCopper })
+        )
+        for (const kind of ['tracks', 'arcs']) {
+            const meshes = copper.getObjectsByProperty(
+                'name',
+                'mask-covered-copper-' + kind
+            )
+            assert.equal(meshes.length, separateCoveredCopper ? 2 : 0)
+        }
+    }
+})
+
 test('raised routes stay below via lips and the print', () => {
     assert.ok(Stack.routeRise > 0)
     assert.ok(Stack.routeRise < Stack.viaLip)
@@ -180,18 +274,21 @@ test('covered texts in outline fonts lie on top of pours of another color', (t) 
         if (before === undefined) delete globalThis.document
         else globalThis.document = before
     })
-    const place = (viewColors) => {
+    const place = (viewColors, repaint) => {
         const scene = createScene(viewColors)
         for (const text of scene.detail.copperTexts) text.fontType = 1
         const group = PcbScene3dCopperOutlineTextFactory.buildGroup(
             THREE,
             scene
         )
+        if (repaint) Palette.paint(group, repaint)
         group.updateMatrixWorld(true)
         const found = []
         group.traverse((mesh) => {
             if (!mesh.isMesh) return
             const { z } = new THREE.Box3().setFromObject(mesh, true).max
+            if (repaint)
+                assert.equal(mesh.material.color.getHex(), z < 0 ? FILL : TRACK)
             found.push(Math.abs(z) - 31)
         })
         assert.equal(found.length, 2)
@@ -201,4 +298,12 @@ test('covered texts in outline fonts lie on top of pours of another color', (t) 
     for (const height of place()) assertHeight(height, Stack.covered, 'text')
     for (const height of place({ coveredFillColor: FILL }))
         assertHeight(height, Stack.covered + Stack.routeRise, 'text')
+    for (const height of place(
+        { separateCoveredCopper: true },
+        {
+            coveredTrackColor: TRACK,
+            bottomCoveredTrackColor: FILL
+        }
+    ))
+        assertHeight(height, Stack.covered + Stack.routeRise, 'editable text')
 })

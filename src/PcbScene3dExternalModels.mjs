@@ -7,7 +7,7 @@ import { PcbScene3dExternalModelGroupLoader } from './PcbScene3dExternalModelGro
 import { PcbScene3dExternalModelOpacity } from './PcbScene3dExternalModelOpacity.mjs'
 import { PcbScene3dExternalModelPlacementRepair } from './PcbScene3dExternalModelPlacementRepair.mjs'
 import { PcbScene3dExternalModelLoadOrder } from './PcbScene3dExternalModelLoadOrder.mjs'
-import { PcbScene3dExternalModelSourceOriginPolicy } from './PcbScene3dExternalModelSourceOriginPolicy.mjs'
+import { PcbScene3dModelTransform } from './PcbScene3dModelTransform.mjs'
 import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlacementDefaults.mjs'
 import { PcbScene3dModelContacts } from './PcbScene3dModelContacts.mjs'
 import { PcbScene3dModelAlignment } from './PcbScene3dModelAlignment.mjs'
@@ -368,9 +368,7 @@ export class PcbScene3dExternalModels {
         adjustmentGroup.userData.scene3dAdjustmentTarget = true
         adjustmentGroup.userData.scene3dAdjustmentDesignator = componentKey
         adjustmentGroup.userData.scene3dAdjustmentBaseline =
-            PcbScene3dExternalModels.#normalizeModelTransform(
-                placement?.modelTransform || {}
-            )
+            PcbScene3dModelTransform.authored(placement?.modelTransform || {})
         viewCompensationGroup.userData.scene3dViewCompensation = true
         viewCompensationGroup.userData.scene3dSourceFrameScale =
             PcbScene3dExternalModels.#resolveSourceFrameScale(placement)
@@ -391,60 +389,30 @@ export class PcbScene3dExternalModels {
             viewCompensationGroup
         )
         const modelTransform = placement?.modelTransform || {}
-        const authoredModelRotation = modelTransform.rotationDeg || {}
-        const modelRotation =
-            PcbScene3dExternalModels.#resolveEmbeddedModelRotation(
-                placement,
-                modelGroup,
-                authoredModelRotation
-            )
-        if (modelRotation !== authoredModelRotation) {
-            modelGroup.userData.scene3dEmbeddedAxisTiltRepair = true
-        }
-        const modelOffset =
-            PcbScene3dExternalModels.#resolveModelOffset(modelTransform)
-        const sourceOriginAdjustment =
-            PcbScene3dExternalModels.#resolveEmbeddedSourceOriginAdjustment(
-                placement,
-                modelGroup,
-                modelRotation
-            )
-        const adjustedModelRotation = {
-            x:
-                Number(modelRotation.x || 0) +
-                sourceOriginAdjustment.rotationDeg.x,
-            y:
-                Number(modelRotation.y || 0) +
-                sourceOriginAdjustment.rotationDeg.y,
-            z:
-                Number(modelRotation.z || 0) +
-                sourceOriginAdjustment.rotationDeg.z
-        }
+        const pose = PcbScene3dModelTransform.resolve(
+            placement,
+            modelGroup.userData?.scene3dSourceBoundsMil,
+            sceneDescription
+        )
+        Object.assign(modelGroup.userData, pose.repairs)
         modelGroup.position.set(0, 0, 0)
         PcbScene3dExternalModels.#applyModelRotation(
             THREE,
             modelGroup,
-            adjustedModelRotation
+            pose.rotationDeg
         )
-        PcbScene3dExternalModels.#applyModelScale(
-            modelGroup,
-            PcbScene3dExternalModels.#resolveModelScale(modelTransform)
-        )
+        PcbScene3dExternalModels.#applyModelScale(modelGroup, pose.scale)
         const alignedGroup = PcbScene3dModelAlignment.wrap(
             THREE,
             modelGroup,
             modelTransform
         )
-        alignedGroup.position.set(
-            modelOffset.x + sourceOriginAdjustment.offset.x,
-            modelOffset.y + sourceOriginAdjustment.offset.y,
-            sourceOriginAdjustment.offset.z
-        )
+        alignedGroup.position.set(pose.offsetMil.x, pose.offsetMil.y, 0)
         PcbScene3dModelBounds.seatOnMountPlane(THREE, alignedGroup, {
             sceneDescription,
             placement
         })
-        alignedGroup.position.z += modelOffset.z
+        alignedGroup.position.z += pose.offsetMil.z
         adjustmentGroup.add(
             PcbScene3dExternalModels.#wrapTilt(THREE, alignedGroup, placement)
         )
@@ -601,186 +569,6 @@ export class PcbScene3dExternalModels {
     }
 
     /**
-     * Adjusts embedded Altium models whose source geometry is authored with a
-     * strong Z-origin bias. A signed X tilt lays those models flat correctly,
-     * but source Z becomes lateral board Y. Strongly asymmetric source centers
-     * also need an in-plane flip while preserving the body-origin offset
-     * already encoded by the source geometry.
-     * @param {{ externalModel?: { origin?: string } }} placement Placement metadata.
-     * @param {{ userData?: { scene3dSourceBoundsMil?: { centerX?: number, centerZ?: number, sizeX?: number, sizeY?: number, sizeZ?: number } } }} modelGroup Loaded model group.
-     * @param {{ x?: number }} modelRotation Model-local rotation.
-     * @returns {{ offset: { x: number, y: number, z: number }, rotationDeg: { x: number, y: number, z: number } }}
-     */
-    static #resolveEmbeddedSourceOriginAdjustment(
-        placement,
-        modelGroup,
-        modelRotation
-    ) {
-        if (placement?.externalModel?.preserveSourceOrigin) {
-            return PcbScene3dExternalModels.#emptySourceOriginAdjustment()
-        }
-        const bounds = modelGroup?.userData?.scene3dSourceBoundsMil || null
-        const centerX = Number(bounds?.centerX || 0)
-        const centerZ = Number(bounds?.centerZ || 0)
-        const maxDimension = Math.max(
-            Math.abs(Number(bounds?.sizeX || 0)),
-            Math.abs(Number(bounds?.sizeY || 0)),
-            Math.abs(Number(bounds?.sizeZ || 0))
-        )
-
-        if (
-            String(placement?.externalModel?.origin || '').toLowerCase() !==
-                'embedded' ||
-            PcbScene3dExternalModelSourceOriginPolicy.shouldSkipOwnerAnchoredAdjustment(
-                placement
-            ) ||
-            PcbScene3dExternalModels.#normalizeAngle(modelRotation?.x) !==
-                270 ||
-            !Number.isFinite(centerX) ||
-            !Number.isFinite(centerZ) ||
-            !Number.isFinite(maxDimension) ||
-            maxDimension <= 0 ||
-            Math.abs(centerZ) <= maxDimension * 0.2
-        ) {
-            return PcbScene3dExternalModels.#emptySourceOriginAdjustment()
-        }
-
-        if (Math.abs(centerX) > maxDimension * 0.2) {
-            if (centerX * centerZ <= 0) {
-                return {
-                    offset: { x: centerX * 2, y: -centerZ * 2, z: 0 },
-                    rotationDeg: { x: 0, y: 0, z: 180 }
-                }
-            }
-
-            return {
-                offset: { x: 0, y: 0, z: 0 },
-                rotationDeg: { x: 0, y: 0, z: 180 }
-            }
-        }
-
-        if (PcbScene3dExternalModels.#isDominantSourceZExtension(bounds)) {
-            return PcbScene3dExternalModels.#emptySourceOriginAdjustment()
-        }
-
-        return {
-            offset: { x: 0, y: centerZ * 2, z: 0 },
-            rotationDeg: { x: 0, y: 0, z: 0 }
-        }
-    }
-
-    /**
-     * Removes a duplicated quarter-turn when the imported STEP assembly has
-     * already exchanged its authored depth and height axes. Native STEP point
-     * envelopes describe pre-assembly coordinates, while the importer returns
-     * the fully placed mesh, so comparing both frames is required before
-     * applying the separate Altium body tilt.
-     * @param {{ externalModel?: { origin?: string }, projection?: { source?: string, boundsMil?: { depth?: number, height?: number } } }} placement Placement metadata.
-     * @param {{ userData?: { scene3dSourceBoundsMil?: { sizeY?: number, sizeZ?: number } } }} modelGroup Loaded model group.
-     * @param {{ x?: number, y?: number, z?: number }} modelRotation Authored model rotation.
-     * @returns {{ x?: number, y?: number, z?: number }}
-     */
-    static #resolveEmbeddedModelRotation(placement, modelGroup, modelRotation) {
-        if (placement?.externalModel?.preserveSourceOrigin) return modelRotation
-        const sourceBounds = modelGroup?.userData?.scene3dSourceBoundsMil || {}
-        const projectionBounds = placement?.projection?.boundsMil || {}
-        const sourceY = Math.abs(Number(sourceBounds.sizeY || 0))
-        const sourceZ = Math.abs(Number(sourceBounds.sizeZ || 0))
-        const projectedDepth = Math.abs(Number(projectionBounds.depth || 0))
-        const projectedHeight = Math.abs(Number(projectionBounds.height || 0))
-        const tilt = PcbScene3dExternalModels.#normalizeAngle(modelRotation?.x)
-        const directError =
-            PcbScene3dExternalModels.#relativeDimensionError(
-                sourceY,
-                projectedDepth
-            ) +
-            PcbScene3dExternalModels.#relativeDimensionError(
-                sourceZ,
-                projectedHeight
-            )
-        const exchangedError =
-            PcbScene3dExternalModels.#relativeDimensionError(
-                sourceY,
-                projectedHeight
-            ) +
-            PcbScene3dExternalModels.#relativeDimensionError(
-                sourceZ,
-                projectedDepth
-            )
-
-        if (
-            String(placement?.externalModel?.origin || '').toLowerCase() !==
-                'embedded' ||
-            String(placement?.projection?.source || '').toLowerCase() !==
-                'model-bounds' ||
-            (tilt !== 90 && tilt !== 270) ||
-            Math.min(sourceY, sourceZ, projectedDepth, projectedHeight) <= 0 ||
-            Math.max(projectedDepth, projectedHeight) /
-                Math.min(projectedDepth, projectedHeight) <
-                1.25 ||
-            exchangedError > 0.2 ||
-            directError - exchangedError < 0.5
-        ) {
-            return modelRotation
-        }
-
-        return { ...modelRotation, x: 0 }
-    }
-
-    /**
-     * Measures a scale-independent dimension mismatch.
-     * @param {number} actual Imported dimension.
-     * @param {number} expected Authored dimension.
-     * @returns {number}
-     */
-    static #relativeDimensionError(actual, expected) {
-        return Math.abs(actual - expected) / Math.max(actual, expected, 1)
-    }
-
-    /**
-     * Checks whether source Z is the model's intentional edge-extension axis
-     * instead of a square-package source-origin bias.
-     * @param {{ sizeX?: number, sizeY?: number, sizeZ?: number } | null} bounds Source bounds.
-     * @returns {boolean}
-     */
-    static #isDominantSourceZExtension(bounds) {
-        const sourceZ = Math.abs(Number(bounds?.sizeZ || 0))
-        const lateralSize = Math.max(
-            Math.abs(Number(bounds?.sizeX || 0)),
-            Math.abs(Number(bounds?.sizeY || 0))
-        )
-
-        return (
-            Number.isFinite(sourceZ) &&
-            Number.isFinite(lateralSize) &&
-            lateralSize > 0 &&
-            sourceZ > lateralSize * 2
-        )
-    }
-
-    /**
-     * Returns the neutral embedded-source adjustment shape.
-     * @returns {{ offset: { x: number, y: number, z: number }, rotationDeg: { x: number, y: number, z: number } }}
-     */
-    static #emptySourceOriginAdjustment() {
-        return {
-            offset: { x: 0, y: 0, z: 0 },
-            rotationDeg: { x: 0, y: 0, z: 0 }
-        }
-    }
-
-    /**
-     * Normalizes one angle into [0, 360).
-     * @param {number | string | undefined} angle Source angle.
-     * @returns {number}
-     */
-    static #normalizeAngle(angle) {
-        const normalized = Number(angle || 0) % 360
-
-        return normalized < 0 ? normalized + 360 : normalized
-    }
-
-    /**
      * Applies KiCad's 3D model rotation order to one loaded model group.
      * @param {any} THREE Three.js namespace.
      * @param {any} modelGroup Loaded model group.
@@ -809,59 +597,6 @@ export class PcbScene3dExternalModels {
         modelGroup.rotation.x = x
         modelGroup.rotation.y = y
         modelGroup.rotation.z = z
-    }
-
-    /**
-     * Normalizes optional model transform metadata.
-     * @param {object | null | undefined} modelTransform Model transform.
-     * @returns {{ rotationDeg: { x: number, y: number, z: number }, offsetMil: { x: number, y: number, z: number }, dxMil: number, dyMil: number, dzMil: number, scale: { x: number, y: number, z: number } }}
-     */
-    static #normalizeModelTransform(modelTransform) {
-        const offsetMil =
-            PcbScene3dExternalModels.#resolveModelOffset(modelTransform)
-
-        return {
-            rotationDeg: {
-                x: Number(modelTransform?.rotationDeg?.x || 0),
-                y: Number(modelTransform?.rotationDeg?.y || 0),
-                z: Number(modelTransform?.rotationDeg?.z || 0)
-            },
-            offsetMil,
-            dxMil: offsetMil.x,
-            dyMil: offsetMil.y,
-            dzMil: offsetMil.z,
-            scale: PcbScene3dExternalModels.#resolveModelScale(modelTransform)
-        }
-    }
-
-    /**
-     * Resolves model offset from current and legacy transform shapes.
-     * @param {object | null | undefined} modelTransform Model transform.
-     * @returns {{ x: number, y: number, z: number }}
-     */
-    static #resolveModelOffset(modelTransform) {
-        const offsetMil = modelTransform?.offsetMil || {}
-
-        return {
-            x: Number(offsetMil.x ?? modelTransform?.dxMil ?? 0),
-            y: Number(offsetMil.y ?? modelTransform?.dyMil ?? 0),
-            z: Number(offsetMil.z ?? modelTransform?.dzMil ?? 0)
-        }
-    }
-
-    /**
-     * Resolves model scale from current and legacy transform shapes.
-     * @param {object | null | undefined} modelTransform Model transform.
-     * @returns {{ x: number, y: number, z: number }}
-     */
-    static #resolveModelScale(modelTransform) {
-        const scale = modelTransform?.scale || {}
-
-        return {
-            x: Number(scale.x ?? 1) || 1,
-            y: Number(scale.y ?? 1) || 1,
-            z: Number(scale.z ?? 1) || 1
-        }
     }
 
     /**

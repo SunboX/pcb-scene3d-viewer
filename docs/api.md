@@ -230,6 +230,23 @@ names, and `find(model, reference)` one of them or `null`. See
 
 ## Runtime
 
+Pass `fitToView: true` to the controller or runtime to fit visible geometry
+after loading and on resize. Manual navigation takes priority. Call
+`runtime.setPreset(preset, { fit: true })` to reset the framing, or
+`runtime.zoomBy(factor)` for a manual zoom.
+
+`runtime.setToggles({ solder: false, 'static-bodies': true })` applies
+visibility together. The solder setting also covers models that finish
+loading later. `PcbScene3dSelectionMarkerFactory.indexPads(scene)` returns
+a map keyed by component. Pass its pad list and `boardSurface: true` in
+the marker options to draw a footprint on a bare board.
+
+For editable board colors, pass `separateCoveredCopper: true` in the
+palette of `PcbScene3dBoardMaterialPalette.forView(scene, colors)`. Optional
+`bottomCoveredTrackColor` and `bottomCoveredFillColor` override the top colors.
+Call `PcbScene3dBoardMaterialPalette.paint(root, colors)` to change the
+generated board materials after loading.
+
 ### `PcbScene3dVisibilityGraph`
 
 Applies render-group visibility and per-component visibility as two ordered
@@ -371,6 +388,18 @@ A `PcbScene3dController` with a `scenePrepClient` calls it as soon as it starts
 to prepare the scene, unless it has an own `createRuntime`.
 
 ## Assembly Geometry Export
+
+`PcbAssemblyGeometryBuilder.build(scene, { includeComponents: false })`
+omits imported models, fallback packages and static bodies. Supply the same
+option to the progress tracker. `PcbAssemblyGeometryBuilder.componentResolver(scene)`
+returns a function from an assembly mesh to its owning component.
+`PcbAssemblyStepWriter.write({ name, meshes, producer })` accepts a host name
+for the STEP header.
+
+The builder accepts the same packed sRGB `boardColors` palette as the
+viewer. Copper lettering uses the track color on its face. Pads and vias
+keep their metal finish. Set `separateBoardEdges: true` for a display export
+with a separate edge color. Keep it off for a closed CAD substrate.
 
 ### `PcbAssemblyGeometryBuilder.build(sceneDescription, options?)`
 

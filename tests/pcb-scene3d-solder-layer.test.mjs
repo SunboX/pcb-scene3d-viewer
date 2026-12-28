@@ -112,3 +112,25 @@ test('pending and live adjustments hide solder until the authored pose is restor
         assert.equal(joint.visible, false)
     }
 })
+
+test('the solder switch covers incoming joints and respects parts hidden while off', () => {
+    const { root, target, joint, layer } = sample()
+    layer.register(root, [target], joint)
+    layer.prepare()
+    assert.equal(joint.visible, true)
+    layer.prepare(new Set(), true, false)
+    assert.equal(joint.visible, false)
+    const incoming = sample()
+    layer.register(incoming.root, [incoming.target], incoming.joint)
+    const fallback = sample()
+    layer.register([], [fallback.target], fallback.joint, 'A1')
+    layer.prepare(new Set(), true, false)
+    assert.equal(incoming.joint.visible, false)
+    assert.equal(fallback.joint.visible, false)
+    root.parent.visible = false
+    layer.prepare(new Set(['A1']), true, true)
+    assert.equal(joint.visible, false)
+    assert.equal(incoming.joint.visible, true)
+    assert.equal(fallback.joint.visible, false)
+    assert.equal(joint.material.visible, true)
+})

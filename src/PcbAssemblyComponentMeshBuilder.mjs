@@ -8,6 +8,7 @@ import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlaceme
 import { PcbScene3dFootprintBodyBuilder } from './PcbScene3dFootprintBodyBuilder.mjs'
 import { PcbScene3dMeasuredBodies } from './PcbScene3dMeasuredBodies.mjs'
 import { PcbScene3dModelAlignment } from './PcbScene3dModelAlignment.mjs'
+import { PcbScene3dModelTransform } from './PcbScene3dModelTransform.mjs'
 import { PcbScene3dModelPlacements } from './PcbScene3dModelPlacements.mjs'
 
 /**
@@ -17,11 +18,13 @@ export class PcbAssemblyComponentMeshBuilder {
     /**
      * Builds component meshes and component-model diagnostics.
      * @param {{ components?: object[], externalPlacements?: object[], staticBodyPlacements?: object[] }} sceneDescription Prepared scene description.
-     * @param {{ modelMeshLoader?: (placement: object) => Promise<object | object[]>, includeModels?: boolean, renderFallbackBodies?: boolean }} [options] Build options.
+     * @param {{ modelMeshLoader?: (placement: object) => Promise<object | object[]>, includeComponents?: boolean, includeModels?: boolean, renderFallbackBodies?: boolean }} [options] Build options.
      * @param {{ advance?: (units: number, message: string, detail?: { stage?: string, completed?: number, total?: number }) => Promise<void> } | null} [progress] Progress tracker.
      * @returns {Promise<{ meshes: object[], diagnostics: object[] }>}
      */
     static async build(sceneDescription, options = {}, progress = null) {
+        if (options.includeComponents === false)
+            return { meshes: [], diagnostics: [] }
         const renderSceneDescription =
             PcbScene3dExternalPlacementDefaults.apply(sceneDescription)
         const diagnostics = []
@@ -74,15 +77,10 @@ export class PcbAssemblyComponentMeshBuilder {
     ) {
         const meshes = []
         const frame = PcbAssemblySceneFrame.resolve(sceneDescription)
-        const companions = new Set(
-            PcbScene3dModelPlacements.companions(sceneDescription)
-        )
-        const placements = [
-            ...PcbAssemblyComponentMeshBuilder.#array(
-                sceneDescription?.externalPlacements
-            ),
-            ...companions
-        ].filter(
+        const seating = new PcbAssemblyModelSeating(sceneDescription, frame)
+        const placements = PcbScene3dModelPlacements.resolve(
+            sceneDescription
+        ).filter(
             (placement) =>
                 placement?.externalModel &&
                 placement?.renderAsBoundingBox !== true
@@ -100,31 +98,53 @@ export class PcbAssemblyComponentMeshBuilder {
                 const loadedMeshes = (
                     Array.isArray(loaded) ? loaded : [loaded]
                 ).filter(Boolean)
-                const preparedMeshes =
-                    PcbAssemblyComponentMeshBuilder.#prepareLoadedComponentMeshes(
-                        loadedMeshes,
-                        placement
+                const embedded =
+                    String(
+                        placement.externalModel.origin || ''
+                    ).toLowerCase() === 'embedded'
+                const bounds =
+                    embedded &&
+                    !placement.externalModel.preserveSourceOrigin &&
+                    ['step', 'stp'].includes(
+                        String(
+                            placement.externalModel.format || ''
+                        ).toLowerCase()
                     )
-                // The file of a companion does not say how high it stands.
-                const seatShift = companions.has(placement)
-                    ? PcbAssemblyModelSeating.shiftZ(
-                          preparedMeshes,
-                          sceneDescription,
-                          placement
-                      )
-                    : 0
-                preparedMeshes.forEach((mesh, index) => {
-                    meshes.push(
-                        PcbAssemblyComponentMeshBuilder.#componentModelMesh(
-                            mesh,
-                            placement,
-                            seatShift,
-                            preparedMeshes.length,
-                            index,
-                            frame
-                        )
+                        ? this.#meshBounds3d(loadedMeshes)
+                        : null
+                const pose = PcbScene3dModelTransform.resolve(
+                    placement,
+                    bounds,
+                    sceneDescription
+                )
+                const preparedMeshes = this.#prepareLoadedComponentMeshes(
+                    loadedMeshes,
+                    placement,
+                    pose
+                )
+                // Companions and inferred embedded bodies have no reliable
+                // mounting plane in their source file. Native placements and
+                // model transforms with explicit origins keep their own.
+                if (embedded || placement.seatOnBoard === true) {
+                    pose.offsetMil.z += PcbAssemblyModelSeating.shiftZ(
+                        preparedMeshes,
+                        sceneDescription,
+                        placement,
+                        pose.offsetMil
                     )
-                })
+                }
+                const placed = preparedMeshes.map((mesh, index) =>
+                    this.#componentModelMesh(
+                        mesh,
+                        placement,
+                        pose.offsetMil,
+                        preparedMeshes.length,
+                        index,
+                        frame
+                    )
+                )
+                seating.seatOnCopper(placed, placement)
+                meshes.push(...placed)
                 PcbAssemblyComponentMeshBuilder.#appendModelDiagnostic(
                     placement,
                     diagnostics
@@ -162,7 +182,7 @@ export class PcbAssemblyComponentMeshBuilder {
      * Places one prepared component model mesh.
      * @param {object} prepared Model mesh, scaled and turned in its own axes.
      * @param {object} placement Component placement.
-     * @param {number} seatShift Height that puts the model on its mount plane.
+     * @param {object} offset Model offset including the shift to its mount plane.
      * @param {number} meshCount Number of loaded meshes for this placement.
      * @param {number} meshIndex Loaded mesh index.
      * @param {import('./PcbAssemblySceneFrame.mjs').SceneFrame} frame Scene frame.
@@ -171,7 +191,7 @@ export class PcbAssemblyComponentMeshBuilder {
     static #componentModelMesh(
         prepared,
         placement,
-        seatShift,
+        offset,
         meshCount,
         meshIndex,
         frame
@@ -179,16 +199,12 @@ export class PcbAssemblyComponentMeshBuilder {
         const designator = PcbAssemblyMeshUtils.safeName(
             placement?.designator || 'component'
         )
-        const offset = PcbAssemblyComponentMeshBuilder.#modelOffset(
-            placement?.modelTransform
-        )
-
         return PcbAssemblySceneFrame.placeModel(
             {
-                ...PcbAssemblyComponentMeshBuilder.#translateMesh3d(prepared, {
-                    ...offset,
-                    z: offset.z + seatShift
-                }),
+                ...PcbAssemblyComponentMeshBuilder.#translateMesh3d(
+                    prepared,
+                    offset
+                ),
                 name:
                     'component-' +
                     designator +
@@ -409,21 +425,17 @@ export class PcbAssemblyComponentMeshBuilder {
      * Applies the model-local transforms except the offset.
      * @param {object[]} meshes All loaded meshes of one model.
      * @param {object} placement Component placement.
+     * @param {object} pose Resolved model-local transform.
      * @returns {object[]}
      */
-    static #prepareLoadedComponentMeshes(meshes, placement) {
+    static #prepareLoadedComponentMeshes(meshes, placement, pose) {
         const modelTransform = placement?.modelTransform || {}
-        const scale =
-            PcbAssemblyComponentMeshBuilder.#modelScale(modelTransform)
         const boardNormalRotation =
             PcbScene3dModelAlignment.rotationDeg(modelTransform)
         const turned = meshes.map((mesh) => {
             const prepared = PcbAssemblyComponentMeshBuilder.#rotateMesh(
-                PcbAssemblyComponentMeshBuilder.#scaleMesh(
-                    PcbAssemblyComponentMeshBuilder.#cloneMesh(mesh),
-                    scale
-                ),
-                modelTransform?.rotationDeg || {}
+                PcbAssemblyComponentMeshBuilder.#scaleMesh(mesh, pose.scale),
+                pose.rotationDeg
             )
 
             return boardNormalRotation
@@ -465,24 +477,6 @@ export class PcbAssemblyComponentMeshBuilder {
                 ? PcbAssemblyComponentMeshBuilder.#scaleMesh(moved, scale)
                 : moved
         })
-    }
-
-    /**
-     * Clones mesh vertices so model-local transforms do not mutate loader output.
-     * @param {object} mesh Source mesh.
-     * @returns {object}
-     */
-    static #cloneMesh(mesh) {
-        return {
-            ...mesh,
-            vertices: PcbAssemblyComponentMeshBuilder.#array(
-                mesh?.vertices
-            ).map((vertex) => [
-                Number(vertex?.[0] || 0),
-                Number(vertex?.[1] || 0),
-                Number(vertex?.[2] || 0)
-            ])
-        }
     }
 
     /**
@@ -629,7 +623,7 @@ export class PcbAssemblyComponentMeshBuilder {
     /**
      * Computes the common 3D bounds of all meshes of one model.
      * @param {object[]} meshes Model meshes.
-     * @returns {{ minX: number, maxX: number, minY: number, maxY: number, minZ: number, maxZ: number }}
+     * @returns {object} Extents, center and size of the model in mils.
      */
     static #meshBounds3d(meshes) {
         const bounds = {
@@ -644,9 +638,7 @@ export class PcbAssemblyComponentMeshBuilder {
             for (const vertex of PcbAssemblyComponentMeshBuilder.#array(
                 mesh?.vertices
             )) {
-                const [x, y, z] = [0, 1, 2].map((axis) =>
-                    Number(vertex?.[axis] || 0)
-                )
+                const [x, y, z] = vertex
                 bounds.minX = Math.min(bounds.minX, x)
                 bounds.maxX = Math.max(bounds.maxX, x)
                 bounds.minY = Math.min(bounds.minY, y)
@@ -655,35 +647,13 @@ export class PcbAssemblyComponentMeshBuilder {
                 bounds.maxZ = Math.max(bounds.maxZ, z)
             }
         }
+        for (const axis of ['X', 'Y', 'Z']) {
+            const min = bounds['min' + axis]
+            const max = bounds['max' + axis]
+            bounds['center' + axis] = (max + min) / 2
+            bounds['size' + axis] = max - min
+        }
         return bounds
-    }
-
-    /**
-     * Resolves model-local scale.
-     * @param {object} modelTransform Model transform metadata.
-     * @returns {{ x: number, y: number, z: number }}
-     */
-    static #modelScale(modelTransform) {
-        const scale = modelTransform?.scale || {}
-        return {
-            x: Number(scale.x ?? 1) || 1,
-            y: Number(scale.y ?? 1) || 1,
-            z: Number(scale.z ?? 1) || 1
-        }
-    }
-
-    /**
-     * Resolves model-local offset.
-     * @param {object} modelTransform Model transform metadata.
-     * @returns {{ x: number, y: number, z: number }}
-     */
-    static #modelOffset(modelTransform) {
-        const offset = modelTransform?.offsetMil || {}
-        return {
-            x: Number(offset.x ?? modelTransform?.dxMil ?? 0),
-            y: Number(offset.y ?? modelTransform?.dyMil ?? 0),
-            z: Number(offset.z ?? modelTransform?.dzMil ?? 0)
-        }
     }
 
     /**
@@ -758,6 +728,9 @@ export class PcbAssemblyComponentMeshBuilder {
             const designator = String(component?.designator || '').trim()
             if (
                 !designator ||
+                component?.doNotPopulate ||
+                component?.populated === false ||
+                component?.renderFallbackBody === false ||
                 component?.externalModel ||
                 placementKeys.has(PcbScene3dComponentKey.of(component)) ||
                 staticKeys.has(PcbScene3dComponentKey.of(component))

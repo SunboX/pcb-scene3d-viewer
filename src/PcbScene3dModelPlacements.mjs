@@ -61,7 +61,7 @@ export class PcbScene3dModelPlacements {
 
     /**
      * Builds the placement of a model that is only named by a component row.
-     * @param {{ designator?: string, componentKey?: string, mountSide?: string, rotationDeg?: number, positionMil?: { x?: number, y?: number, z?: number }, body?: { sizeMil?: { height?: number } }, modelTransform?: object, externalModel?: object }} component Component row.
+     * @param {{ designator?: string, componentKey?: string, componentIndex?: number, mountSide?: string, rotationDeg?: number, positionMil?: { x?: number, y?: number, z?: number }, body?: { sizeMil?: { height?: number } }, modelTransform?: object, externalModel?: object }} component Component row.
      * @param {1 | -1} componentTurn Sense of the rotation of component rows.
      * @returns {object}
      */
@@ -78,6 +78,9 @@ export class PcbScene3dModelPlacements {
             designator: String(component?.designator || 'component'),
             ...(component?.componentKey
                 ? { componentKey: component.componentKey }
+                : {}),
+            ...(Number.isInteger(component.componentIndex)
+                ? { componentIndex: component.componentIndex }
                 : {}),
             mountSide,
             rotationDeg: Number(component?.rotationDeg || 0) * componentTurn,

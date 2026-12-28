@@ -9,7 +9,7 @@ export class PcbScene3dRenderGroupVisibility {
 
     /**
      * Applies the active 3D detail visibility state.
-     * @param {{ groups: Map<string, any>, toggles: { 'external-models': boolean, 'fallback-bodies': boolean, 'model-search-models'?: boolean, copper: boolean }, fallbackBodyRoots: Map<string, Set<any>>, loadedExternalModelDesignators: Set<string>, modelSearchExternalModelRoots?: Set<any>, hasLoadedBoardAssemblyModel?: boolean }} state Visibility state.
+     * @param {{ groups: Map<string, any>, toggles: { 'external-models': boolean, 'fallback-bodies': boolean, 'static-bodies'?: boolean, 'model-search-models'?: boolean, copper: boolean }, fallbackBodyRoots: Map<string, Set<any>>, loadedExternalModelDesignators: Set<string>, modelSearchExternalModelRoots?: Set<any>, hasLoadedBoardAssemblyModel?: boolean }} state Visibility state.
      * @returns {void}
      */
     static apply(state) {
@@ -54,6 +54,10 @@ export class PcbScene3dRenderGroupVisibility {
         PcbScene3dRenderGroupVisibility.#setVisible(
             state?.groups?.get('external-models'),
             Boolean(state?.toggles?.['external-models'])
+        )
+        PcbScene3dRenderGroupVisibility.#setVisible(
+            state?.groups?.get('static-bodies'),
+            state?.toggles?.['static-bodies'] !== false
         )
         PcbScene3dRenderGroupVisibility.#applyModelSearchExternalVisibility(
             state

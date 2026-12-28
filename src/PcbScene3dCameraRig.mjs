@@ -1,3 +1,4 @@
+import { PcbScene3dInteractionHints } from './PcbScene3dInteractionHints.mjs'
 import { PcbAssemblySceneFrame } from './PcbAssemblySceneFrame.mjs'
 
 /**
@@ -12,6 +13,92 @@ export class PcbScene3dCameraRig {
     }
 
     #bounds = null
+    #autoFit = false
+
+    /**
+     * Configures orbit and inspection controls around the board origin.
+     * @param {any} controls OrbitControls instance.
+     * @param {number} radius Initial orbit radius.
+     */
+    static configure(controls, radius) {
+        controls.enableDamping = false
+        controls.screenSpacePanning = true
+        controls.minDistance = 140
+        controls.maxDistance = radius * 8
+        controls.target.set(0, 0, 0)
+    }
+
+    /**
+     * Restore the board center for a fitted preset. A normal face change
+     * during inspection keeps the user's target and magnification instead.
+     * @param {any} THREE Three.js namespace.
+     * @param {any} camera Runtime camera.
+     * @param {any} controls Orbit controls.
+     * @param {object} scene Normalized scene.
+     * @param {string} preset View name.
+     * @param {boolean} fit Start automatic fitting.
+     */
+    setView(THREE, camera, controls, scene, preset, fit) {
+        if (fit) this.#autoFit = true
+        // A preset may arrive before the first frame and its camera.
+        if (!camera) return
+        PcbScene3dInteractionHints.configureControls(controls, THREE, preset)
+        PcbScene3dCameraRig.applyPreset(
+            camera,
+            controls,
+            preset,
+            scene,
+            this.#autoFit
+        )
+    }
+
+    /** Do not undo a gesture or a request to center a particular part. */
+    stopFitting() {
+        this.#autoFit = false
+    }
+
+    /**
+     * Set a bounded magnification without changing the orbit target.
+     * @param {any} camera Runtime camera.
+     * @param {number} factor Positive zoom multiplier.
+     */
+    static magnify(camera, factor) {
+        camera.zoom = Math.max(0.06, Math.min(12, camera.zoom * factor))
+        camera.updateProjectionMatrix()
+    }
+
+    /**
+     * Project each visible mesh separately. One world-space box would
+     * include empty corners above the board around tall connectors.
+     * @param {any} camera Runtime camera.
+     * @param {any} root Board and component placements.
+     */
+    fitView(camera, root) {
+        if (!this.#autoFit || !this.#bounds) return
+        camera.updateMatrixWorld()
+        const projection = camera.projectionMatrix
+            .clone()
+            .multiply(camera.matrixWorldInverse)
+        const matrix = projection.clone()
+        const box = this.#bounds.clone()
+        let reach = 0
+        this.#visitBounds(root, (object, bounds) => {
+            if (!object.isMesh || bounds.isEmpty()) return
+            matrix.multiplyMatrices(projection, object.matrixWorld)
+            box.copy(bounds).applyMatrix4(matrix)
+            reach = Math.max(
+                reach,
+                -box.min.x,
+                box.max.x,
+                -box.min.y,
+                box.max.y
+            )
+        })
+        if (Number.isFinite(reach) && reach > 0) {
+            // Reserve five percent on each side for the shadow.
+            PcbScene3dCameraRig.magnify(camera, 0.9 / reach)
+        }
+    }
 
     /**
      * Creates the runtime camera and its reusable world-space bounds.
@@ -41,16 +128,27 @@ export class PcbScene3dCameraRig {
      * Hidden models and replaced fallback bodies must not consume depth
      * precision. Visit parents first so each world transform is current.
      * @param {any} root Board and component placements.
+     * @param {(object: any, box: any) => void} visit Read each local bounding box.
      */
-    #measureVisibleBounds(root) {
-        const box = this.#bounds.clone()
+    #visitBounds(root, visit) {
         root.traverseVisible((object) => {
             object.updateWorldMatrix(false, false)
             if (!object.geometry) return
             // Instanced meshes have a box for the entire set of instances.
             const source = 'boundingBox' in object ? object : object.geometry
             if (!source.boundingBox) source.computeBoundingBox()
-            box.copy(source.boundingBox).applyMatrix4(object.matrixWorld)
+            visit(object, source.boundingBox)
+        })
+    }
+
+    /**
+     * Cache the bounds used by the near plane while orbiting.
+     * @param {any} root Board and component placements.
+     */
+    #measureVisibleBounds(root) {
+        const box = this.#bounds.clone()
+        this.#visitBounds(root, (object, bounds) => {
+            box.copy(bounds).applyMatrix4(object.matrixWorld)
             this.#bounds.union(box)
         })
     }
@@ -198,12 +296,21 @@ export class PcbScene3dCameraRig {
      * @param {{ target?: { x?: number, y?: number, z?: number, set?: (x: number, y: number, z: number) => void }, update?: () => void }} [controls]
      * @param {string} preset
      * @param {{ board?: { widthMil?: number, heightMil?: number }, sourceFormat?: string }} sceneDescription
+     * @param {boolean} [reset] Use the board origin and initial orbit radius in side views too.
      * @returns {{ radius: number, target: { x: number, y: number, z: number }, up: { x: number, y: number, z: number }, position: { x: number, y: number, z: number } }}
      */
-    static applyPreset(camera, controls, preset, sceneDescription) {
+    static applyPreset(
+        camera,
+        controls,
+        preset,
+        sceneDescription,
+        reset = false
+    ) {
         const normalizedPreset = String(preset || 'isometric').toLowerCase()
         const resetsView =
-            normalizedPreset === 'isometric' || normalizedPreset === 'reset'
+            reset ||
+            normalizedPreset === 'isometric' ||
+            normalizedPreset === 'reset'
         const pose = PcbScene3dCameraRig.resolvePreset(
             normalizedPreset,
             sceneDescription,

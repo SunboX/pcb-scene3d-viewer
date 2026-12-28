@@ -14,12 +14,15 @@ const TESSELLATED_VERTEX_THRESHOLD = 20000
 export class PcbAssemblyStepWriter {
     /**
      * Writes meshes to STEP text.
-     * @param {{ name?: string, meshes?: object[] }} assembly Assembly data.
+     * @param {{ name?: string, meshes?: object[], producer?: string }} assembly Assembly data and optional application name for the STEP header.
      * @returns {string}
      */
     static write(assembly = {}) {
         const writer = new PcbAssemblyStepWriter(assembly?.name || 'assembly')
-        return writer.#write(PcbAssemblyStepWriter.#array(assembly.meshes))
+        return writer.#write(
+            PcbAssemblyStepWriter.#array(assembly.meshes),
+            assembly.producer
+        )
     }
 
     /** @type {string} */
@@ -43,9 +46,10 @@ export class PcbAssemblyStepWriter {
     /**
      * Writes the full STEP file.
      * @param {object[]} meshes Assembly meshes.
+     * @param {string} [producer] Application name.
      * @returns {string}
      */
-    #write(meshes) {
+    #write(meshes, producer) {
         const solids = PcbAssemblyStepWriter.#solidsOf(meshes)
         const tessellated = !solids
         const contextIds = this.#writeContext(tessellated)
@@ -66,7 +70,7 @@ export class PcbAssemblyStepWriter {
         )
 
         return (
-            PcbAssemblyStepWriter.#header(this.#name, tessellated) +
+            PcbAssemblyStepWriter.#header(this.#name, tessellated, producer) +
             this.#entities.map((entity) => entity + ';').join('\n') +
             '\nENDSEC;\nEND-ISO-10303-21;\n'
         )
@@ -882,19 +886,25 @@ export class PcbAssemblyStepWriter {
      * Builds the STEP header.
      * @param {string} name Assembly name.
      * @param {boolean} tessellated Whether AP242 tessellated schema should be used.
+     * @param {string} [producer] Application name.
      * @returns {string}
      */
-    static #header(name, tessellated) {
+    static #header(name, tessellated, producer) {
+        const label = String(producer || '')
+            .replace(/\s+/gu, ' ')
+            .trim()
+        const app = PcbAssemblyStepWriter.#escape(label || 'ECAD Forge')
+        const description = label ? app : app + ' PCB'
         const schema = tessellated
             ? 'AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'
             : 'AUTOMOTIVE_DESIGN_CC2'
 
         return (
             'ISO-10303-21;\nHEADER;\n' +
-            "FILE_DESCRIPTION(('ECAD Forge PCB assembly export'),'2;1');\n" +
+            `FILE_DESCRIPTION(('${description} assembly export'),'2;1');\n` +
             "FILE_NAME('" +
             PcbAssemblyStepWriter.#escape(name) +
-            ".step','',('ECAD Forge'),('ECAD Forge'),'ECAD Forge','ECAD Forge','');\n" +
+            `.step','',('${app}'),('${app}'),'${app}','${app}','');\n` +
             "FILE_SCHEMA(('" +
             schema +
             "'));\n" +

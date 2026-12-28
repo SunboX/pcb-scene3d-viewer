@@ -50,7 +50,7 @@ export class PcbAssemblyGeometryBuildProgress {
      * Creates a progress tracker sized to the prepared scene detail.
      * @param {{ detail?: object, components?: object[], externalPlacements?: object[] }} sceneDescription Prepared scene description.
      * @param {((progress: { value: number, message: string, stage?: string, completed?: number, total?: number }) => void) | undefined} onProgress Progress callback.
-     * @param {{ startValue?: number, endValue?: number }} [options] Progress range options.
+     * @param {{ startValue?: number, endValue?: number, includeComponents?: boolean }} [options] Progress range and component work.
      * @returns {PcbAssemblyGeometryBuildProgress}
      */
     static create(sceneDescription, onProgress, options = {}) {
@@ -69,9 +69,11 @@ export class PcbAssemblyGeometryBuildProgress {
                 PcbAssemblyGeometryBuildProgress.#countSilkscreenUnits(
                     sceneDescription?.detail?.paste || {}
                 ) +
-                PcbAssemblyGeometryBuildProgress.#countComponentUnits(
-                    sceneDescription
-                )
+                (options.includeComponents === false
+                    ? 0
+                    : PcbAssemblyGeometryBuildProgress.#countComponentUnits(
+                          sceneDescription
+                      ))
         })
     }
 

@@ -1,7 +1,9 @@
 import { PcbAssemblyDrilledStrokeOutline } from './PcbAssemblyDrilledStrokeOutline.mjs'
+import { PcbAssemblyBoardPalette } from './PcbAssemblyBoardPalette.mjs'
 import { PcbAssemblyColor } from './PcbAssemblyColor.mjs'
 import { PcbAssemblyBoardSubstrateBuilder } from './PcbAssemblyBoardSubstrateBuilder.mjs'
 import { PcbAssemblyComponentMeshBuilder } from './PcbAssemblyComponentMeshBuilder.mjs'
+import { PcbAssemblyComponentOwners } from './PcbAssemblyComponentOwners.mjs'
 import { PcbAssemblyFillGeometryResolver } from './PcbAssemblyFillGeometryResolver.mjs'
 import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
 import { PcbAssemblyOpenings } from './PcbAssemblyOpenings.mjs'
@@ -32,7 +34,7 @@ export class PcbAssemblyGeometryBuilder {
     /**
      * Builds assembly meshes and diagnostics.
      * @param {{ board?: object, detail?: object, components?: object[], externalPlacements?: object[] }} sceneDescription Prepared scene description.
-     * @param {{ modelMeshLoader?: (placement: object) => Promise<object | object[]>, includeModels?: boolean, renderFallbackBodies?: boolean, separateCopperSurfaces?: boolean, progress?: { advance?: (units: number, message: string, detail?: { stage?: string, completed?: number, total?: number }) => Promise<void>, finish?: (message: string, detail?: { stage?: string, completed?: number, total?: number }) => Promise<void> } }} [options] Build options.
+     * @param {{ modelMeshLoader?: (placement: object) => Promise<object | object[]>, boardColors?: import('./PcbScene3dBoardMaterialPalette.mjs').BoardColors, separateBoardEdges?: boolean, includeComponents?: boolean, includeModels?: boolean, renderFallbackBodies?: boolean, separateCopperSurfaces?: boolean, progress?: { advance?: (units: number, message: string, detail?: { stage?: string, completed?: number, total?: number }) => Promise<void>, finish?: (message: string, detail?: { stage?: string, completed?: number, total?: number }) => Promise<void> } }} [options] Set includeComponents to false for an unpopulated board with its fabrication layers intact.
      * @returns {Promise<{ meshes: object[], diagnostics: object[] }>}
      */
     static async build(sceneDescription, options = {}) {
@@ -43,8 +45,15 @@ export class PcbAssemblyGeometryBuilder {
         const boardBodies = PcbAssemblyGeometryBuilder.#boardBodies(
             renderSceneDescription
         )
-        const boardMeshes =
-            PcbAssemblyGeometryBuilder.#buildBoardMeshes(boardBodies)
+        const palette = new PcbAssemblyBoardPalette(
+            options.boardColors,
+            BOARD_COLOR,
+            COPPER_COLOR
+        )
+        const boardMeshes = PcbAssemblyGeometryBuilder.#buildBoardMeshes(
+            boardBodies,
+            palette.surface
+        )
         const boardAreas = boardBodies.flatMap(({ areas }) => areas)
         const openings = PcbAssemblyOpenings.ofBoard(
             renderSceneDescription,
@@ -58,6 +67,7 @@ export class PcbAssemblyGeometryBuilder {
                 renderSceneDescription,
                 openings,
                 options.separateCopperSurfaces === true ? SURFACE_STEP_MIL : 0,
+                palette,
                 progress
             )
         const silkscreenMeshes =
@@ -73,7 +83,9 @@ export class PcbAssemblyGeometryBuilder {
             progress
         )
         const pcbMeshes = [
-            ...boardMeshes,
+            ...(options.separateBoardEdges
+                ? palette.separateEdges(boardMeshes)
+                : boardMeshes),
             ...copperMeshes,
             ...pasteMeshes,
             ...silkscreenMeshes
@@ -100,6 +112,16 @@ export class PcbAssemblyGeometryBuilder {
             meshes: meshes.filter((mesh) => mesh?.vertices?.length),
             diagnostics
         }
+    }
+
+    /**
+     * Indexes scene components once and returns the owner of each assembly
+     * mesh, or undefined for board geometry and unresolved pieces.
+     * @param {{ components?: object[] }} sceneDescription Prepared scene.
+     * @returns {(mesh: object) => object | undefined}
+     */
+    static componentResolver(sceneDescription) {
+        return PcbAssemblyComponentOwners.resolver(sceneDescription)
     }
 
     /**
@@ -168,15 +190,16 @@ export class PcbAssemblyGeometryBuilder {
     /**
      * Builds substrate meshes.
      * @param {{ thickness: number, areas: import('./PcbAssemblyAreaCut.mjs').Area[] }[]} bodies What the holes leave of each board contour.
+     * @param {number[]} color Linear board color.
      * @returns {object[]}
      */
-    static #buildBoardMeshes(bodies) {
+    static #buildBoardMeshes(bodies, color) {
         const meshes = bodies.flatMap(({ thickness, areas }) =>
             PcbAssemblyBoardSubstrateBuilder.prisms(
                 'board',
                 areas,
                 thickness,
-                BOARD_COLOR
+                color
             )
         )
         return meshes.length === 1
@@ -209,6 +232,7 @@ export class PcbAssemblyGeometryBuilder {
      * @param {{ board?: object, detail?: object }} sceneDescription Prepared scene description.
      * @param {BoardOpenings} openings Holes of the board.
      * @param {number} step Spacing of visible copper faces in mils, zero for measured geometry.
+     * @param {PcbAssemblyBoardPalette} palette Colors by face and layer.
      * @param {{ advance?: (units: number, message: string, detail?: { stage?: string, completed?: number, total?: number }) => Promise<void> } | null} progress Progress tracker.
      * @returns {Promise<object[]>}
      */
@@ -216,6 +240,7 @@ export class PcbAssemblyGeometryBuilder {
         sceneDescription,
         openings,
         step,
+        palette,
         progress = null
     ) {
         const detail = sceneDescription?.detail || {}
@@ -241,7 +266,7 @@ export class PcbAssemblyGeometryBuilder {
                         openings[side].cut(lines.take(index)),
                         side === 'bottom' ? -routeZ : routeZ,
                         COPPER_THICKNESS_MIL + step,
-                        COPPER_COLOR
+                        palette[side].tracks
                     )
                 )
             }
@@ -265,7 +290,7 @@ export class PcbAssemblyGeometryBuilder {
                         arc,
                         side === 'bottom' ? -routeZ : routeZ,
                         COPPER_THICKNESS_MIL + step,
-                        COPPER_COLOR,
+                        palette[side].tracks,
                         openings[side]
                     )
                 )
@@ -292,7 +317,7 @@ export class PcbAssemblyGeometryBuilder {
                       fill,
                       side === 'bottom' ? -topZ : topZ,
                       COPPER_THICKNESS_MIL,
-                      COPPER_COLOR,
+                      palette[side].fills,
                       openings[side]
                   )
                 : []
@@ -380,7 +405,7 @@ export class PcbAssemblyGeometryBuilder {
                         text,
                         side === 'bottom' ? -routeZ : routeZ,
                         COPPER_THICKNESS_MIL + step,
-                        COPPER_COLOR,
+                        palette[side].tracks,
                         openings[side]
                     )
                 )

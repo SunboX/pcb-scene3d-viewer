@@ -1,5 +1,6 @@
 import { PcbAssemblyDrilledStrokeOutline } from './PcbAssemblyDrilledStrokeOutline.mjs'
 import { PcbScene3dBoardMaskOpenings } from './PcbScene3dBoardMaskOpenings.mjs'
+import { PcbScene3dBoardMaterialPalette } from './PcbScene3dBoardMaterialPalette.mjs'
 import { PcbScene3dTriangleBuffer } from './PcbScene3dTriangleBuffer.mjs'
 import { PcbScene3dPadOcclusions } from './PcbScene3dPadOcclusions.mjs'
 import { PcbScene3dMaterialFinish } from './PcbScene3dMaterialFinish.mjs'
@@ -108,7 +109,7 @@ export class PcbScene3dCopperFactory {
      * @param {number} topZ
      * @param {number} bottomZ
      * @param {(x: number, y: number) => { x: number, y: number }} normalizeBoardPoint
-     * @param {{ coveredTrackColor?: number, coveredFillColor?: number, solderMaskColor?: number, occlusionCutouts?: object, occlusionCutoutsMatchMeshes?: boolean, drillCutouts?: any[], drillDetail?: object, unionCoveredLayerPrimitives?: boolean }} [options]
+     * @param {import('./PcbScene3dBoardMaterialPalette.mjs').BoardColors & { solderMaskColor?: number, occlusionCutouts?: object, occlusionCutoutsMatchMeshes?: boolean, drillCutouts?: any[], drillDetail?: object, unionCoveredLayerPrimitives?: boolean }} [options]
      * @returns {any}
      */
     static buildMaskCoveredGroup(
@@ -311,7 +312,7 @@ export class PcbScene3dCopperFactory {
      * @param {any} material Shared covered-trace material.
      * @param {{ x: number, y: number }[][]} landCutouts Pad and via faces.
      * @param {{ x: number, y: number }[][]} drillCutouts Drills and board cutouts.
-     * @param {{ coveredTrackColor?: number, coveredFillColor?: number, unionCoveredLayerPrimitives?: boolean }} [options] Build options.
+     * @param {import('./PcbScene3dBoardMaterialPalette.mjs').BoardColors & { unionCoveredLayerPrimitives?: boolean }} [options] Build options.
      * @returns {any}
      */
     static #buildMaskCoveredSideGroup(
@@ -382,7 +383,13 @@ export class PcbScene3dCopperFactory {
                 onProgress: options.onProgress
             }
         )
-        if (loopSets?.length && (trackMesh || arcMesh)) {
+        // Editable routes need their own surface even inside a pour. Still
+        // resolve overlaps between the pours themselves below.
+        if (
+            loopSets?.length &&
+            (trackMesh || arcMesh) &&
+            options.separateCoveredCopper !== true
+        ) {
             coverageContext =
                 PcbScene3dCopperFillCoverageContext.fromLoopSets(loopSets)
             if (trackMesh) {
@@ -451,11 +458,16 @@ export class PcbScene3dCopperFactory {
             normalizeBoardPoint,
             mirrorY
         )
+        const colors = PcbScene3dBoardMaterialPalette.coveredCopper(
+            options,
+            mirrorY
+        )
         return PcbScene3dMaskCoveredCopperSideGroupBuilder.build(THREE, {
             ...meshes,
             exposedMesh,
-            coveredTrackColor: options.coveredTrackColor,
-            coveredFillColor: options.coveredFillColor,
+            coveredTrackColor: colors.tracks,
+            coveredFillColor: colors.fills,
+            separateCoveredCopper: options.separateCoveredCopper === true,
             rims,
             z,
             mirrorY

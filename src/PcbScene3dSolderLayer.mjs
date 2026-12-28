@@ -14,6 +14,7 @@ export class PcbScene3dSolderLayer {
     #copper
     #entries = []
     #next = 0
+    #enabled = true
 
     /** @param {any} copper Board group that owns and disposes the joint meshes. */
     constructor(copper) {
@@ -144,16 +145,23 @@ export class PcbScene3dSolderLayer {
      * During progressive loading only the new placements need a check.
      * @param {Set<string>} [hidden] Components explicitly hidden by the user.
      * @param {boolean} [modelsVisible] Show deposits on footprints without a model.
+     * @param {boolean} [enabled] Show joints for visible, seated parts.
      */
-    prepare(hidden, modelsVisible = true) {
+    prepare(hidden, modelsVisible = true, enabled = true) {
+        if (this.#enabled !== enabled) {
+            this.#enabled = enabled
+            this.invalidate()
+        }
         for (; this.#next < this.#entries.length; this.#next++) {
             const { roots, targets, mesh, key } = this.#entries[this.#next]
             mesh.visible = Boolean(
+                enabled &&
                 (key
                     ? modelsVisible && !hidden?.has(key)
                     : roots.every(
                           (root) => root.parent?.visible && root.visible
-                      )) && targets.every(PcbScene3dSolderLayer.#atSeat)
+                      )) &&
+                targets.every(PcbScene3dSolderLayer.#atSeat)
             )
         }
     }

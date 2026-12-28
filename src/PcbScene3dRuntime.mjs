@@ -92,7 +92,7 @@ export class PcbScene3dRuntime {
     /**
      * @param {HTMLElement} viewportNode
      * @param {any} sceneDescription Scene description or CircuitJSON model.
-     * @param {{ setDiagnostics?: (messages: string[]) => void, setSelection?: (selection: any | null) => void, loadRuntimeModules?: () => Promise<{ THREE: any, OrbitControls: any }>, translate?: ((key: string) => string) | null, onProgress?: (row: { stage: string, completed?: number, total?: number, overall: number, model?: string, background?: boolean }) => void, modelLoaderOptions?: object, geometryWorkerOptions?: object }} [hooks]
+     * @param {{ setDiagnostics?: (messages: string[]) => void, setSelection?: (selection: any | null) => void, loadRuntimeModules?: () => Promise<{ THREE: any, OrbitControls: any }>, translate?: ((key: string) => string) | null, onProgress?: (row: { stage: string, completed?: number, total?: number, overall: number, model?: string, background?: boolean }) => void, modelLoaderOptions?: object, geometryWorkerOptions?: object, fitToView?: boolean }} [hooks]
      */
     constructor(viewportNode, sceneDescription, hooks = {}) {
         const renderModel =
@@ -102,12 +102,7 @@ export class PcbScene3dRuntime {
         this.#placementSceneDescription =
             PcbScene3dCompanionBasePlacementAdjuster.adjust(renderModel)
         this.#hooks = hooks
-        this.#toggles = {
-            'external-models': true,
-            'fallback-bodies': false,
-            'model-search-models': true,
-            copper: true
-        }
+        this.#toggles = PcbScene3dVisibilityGraph.defaults()
         this.#groups = new Map()
         this.#listeners = []
         this.#three = null
@@ -157,35 +152,51 @@ export class PcbScene3dRuntime {
         ])
         this.#initialize()
     }
-    /** @param {string} preset */
-    setPreset(preset) {
+    /** @param {string} preset @param {{fit?: boolean}} [options] Recenter and refit even when inspecting a face. */
+    setPreset(preset, options = {}) {
         this.#cameraGlide?.finish()
-        const normalizedPreset = this.#presetState.set(preset)
-        this.#applyViewScale(normalizedPreset)
-        PcbScene3dInteractionHints.configureControls(
-            this.#controls,
+        const view = this.#presetState.set(preset)
+        this.#applyViewScale(view)
+        const reset = view === 'isometric' || view === 'reset'
+        this.#setView(view, options.fit || (reset && this.#hooks.fitToView))
+        this.#render(true)
+    }
+    /** @param {number} factor Positive zoom multiplier, e.g. for keyboard input. */
+    zoomBy(factor) {
+        if (!this.#camera || !(factor > 0) || !Number.isFinite(factor)) return
+        this.#cameraRig.stopFitting()
+        PcbScene3dCameraRig.magnify(this.#camera, factor)
+        this.#render()
+    }
+    /** @param {string} view @param {boolean} [fit] */
+    #setView(view, fit = false) {
+        this.#cameraRig.setView(
             this.#three,
-            normalizedPreset
-        )
-        if (!this.#camera) {
-            return
-        }
-        PcbScene3dCameraRig.applyPreset(
             this.#camera,
             this.#controls,
-            normalizedPreset,
-            this.#sceneDescription
+            this.#sceneDescription,
+            view,
+            fit
         )
-        this.#render()
     }
     /** @param {string} toggleName @param {boolean} enabled */
     setToggle(toggleName, enabled) {
-        if (!(toggleName in this.#toggles)) {
-            return
-        }
-        this.#toggles[toggleName] = enabled
-        this.#applyToggleVisibility([['toggles', toggleName]])
-        this.#render()
+        this.setToggles({ [toggleName]: enabled })
+    }
+    /** @param {Record<string,boolean>} changes Layer switches to apply in one frame. */
+    setToggles(changes) {
+        const paths = PcbScene3dVisibilityGraph.updateToggles(
+            this.#toggles,
+            changes
+        )
+        if (!paths.length || !this.#renderer) return
+        this.#applyToggleVisibility(paths)
+        this.#render(
+            paths.some(
+                ([, key]) =>
+                    this.#toggles[key] && key !== 'solder' && key !== 'copper'
+            )
+        )
     }
     /** @param {string} designator */
     setSelectedDesignator(designator) {
@@ -205,6 +216,7 @@ export class PcbScene3dRuntime {
         if (!bounds || !this.#cameraGlide) {
             return
         }
+        this.#cameraRig.stopFitting()
         this.#cameraGlide.moveTo(
             PcbScene3dCameraRig.resolveCenteredPose(
                 this.#cameraGlide.restingPose,
@@ -348,7 +360,7 @@ export class PcbScene3dRuntime {
             this.#createControls()
             this.#bindSelectionInteraction()
             this.#applyToggleVisibility()
-            this.#render()
+            this.#render(true)
             this.#stages.allow('board', THREE)
             await this.#loadGeneratedGeometry('board')
             if (this.#isDisposed) return
@@ -576,7 +588,7 @@ export class PcbScene3dRuntime {
                             this.#hooks.setDiagnostics?.(diagnostics)
                         }
                         this.#applyViewScale(this.#presetState.get())
-                        this.#render()
+                        this.#render(true)
                     },
                     onError: (error) => {
                         this.#hooks.setDiagnostics?.([
@@ -756,28 +768,13 @@ export class PcbScene3dRuntime {
         if (!this.#camera || !this.#renderer || !this.#orbitControlsClass) {
             return
         }
-        const THREE = this.#three
-        const domElement = this.#renderer?.domElement
+        const domElement = this.#renderer.domElement
         if (!domElement) {
             return
         }
         this.#controls = new this.#orbitControlsClass(this.#camera, domElement)
-        this.#controls.enableDamping = false
-        this.#controls.screenSpacePanning = true
-        this.#controls.minDistance = 140
-        this.#controls.maxDistance = this.#initialRadius * 8
-        this.#controls.target.set(0, 0, 0)
-        PcbScene3dInteractionHints.configureControls(
-            this.#controls,
-            THREE,
-            this.#presetState.get()
-        )
-        PcbScene3dCameraRig.applyPreset(
-            this.#camera,
-            this.#controls,
-            this.#presetState.get(),
-            this.#sceneDescription
-        )
+        PcbScene3dCameraRig.configure(this.#controls, this.#initialRadius)
+        this.#setView(this.#presetState.get(), this.#hooks.fitToView)
         this.#bindListener(this.#controls, 'change', () => {
             this.#renderScheduler.schedule()
         })
@@ -785,9 +782,10 @@ export class PcbScene3dRuntime {
             this.#camera,
             this.#controls
         )
-        this.#bindListener(this.#controls, 'start', () =>
+        this.#bindListener(this.#controls, 'start', () => {
+            this.#cameraRig.stopFitting()
             this.#cameraGlide?.finish()
-        )
+        })
         this.#bindListener(domElement, 'contextmenu', (event) => {
             event.preventDefault?.()
         })
@@ -834,7 +832,7 @@ export class PcbScene3dRuntime {
         this.#renderer.setSize(size.width, size.height, false)
         PcbScene3dCameraRig.applyAspect(this.#camera, size.width / size.height)
         this.#controls?.update?.()
-        this.#render()
+        this.#render(true)
     }
 
     /** @param {PropertyKey[][] | null} [changedPaths] @returns {void} */
@@ -875,8 +873,8 @@ export class PcbScene3dRuntime {
         )
     }
 
-    /** @returns {void} */
-    #render() {
+    /** @param {boolean} [fit] Recalculate the framing if no user input has taken over. */
+    #render(fit = false) {
         if (!this.#renderer || !this.#scene || !this.#camera) {
             return
         }
@@ -886,8 +884,11 @@ export class PcbScene3dRuntime {
             this.#hiddenComponentDesignators,
             (this.#toggles['external-models'] &&
                 !this.#hasLoadedBoardAssemblyModel) ||
-                this.#groups.get('fallback-bodies').visible
+                this.#groups.get('fallback-bodies').visible,
+            this.#toggles.solder
         )
+        if (fit)
+            this.#cameraRig.fitView(this.#camera, this.#viewOrientationGroup)
         this.#cameraRig.fitDepth(this.#camera, this.#viewOrientationGroup)
         this.#renderer.render(this.#scene, this.#camera)
         this.#componentPointer?.refresh()

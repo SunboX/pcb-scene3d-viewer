@@ -15,9 +15,9 @@ export class PcbScene3dSelectionMarkerFactory {
      * Builds one selected-component outline marker.
      * @param {any} THREE Three.js namespace.
      * @param {object} sceneDescription Normalized scene description.
-     * @param {string} designator Selected component designator.
+     * @param {string | object} designator Selected component key or the scene component itself.
      * @param {(x: number, y: number) => { x: number, y: number }} normalizePoint Board/detail coordinate normalizer.
-     * @param {{ color?: number }} [options] Marker options.
+     * @param {{ color?: number, boardSurface?: boolean, pads?: object[] }} [options] Marker options. Use boardSurface for hidden bodies and pads to reuse the owner index.
      * @returns {any | null}
      */
     static build(
@@ -31,23 +31,24 @@ export class PcbScene3dSelectionMarkerFactory {
             return null
         }
 
-        const component = PcbScene3dMeasuredBodies.drawn(
-            PcbScene3dSelectionMarkerFactory.#componentByKey(
-                sceneDescription,
-                designator
-            )
-        )
-        if (!component) {
-            return null
-        }
+        const owner =
+            typeof designator === 'object'
+                ? designator
+                : PcbScene3dSelectionMarkerFactory.#componentByKey(
+                      sceneDescription,
+                      designator
+                  )
+        const component = PcbScene3dMeasuredBodies.drawn(owner)
+        if (!component) return null
 
+        const pads =
+            options.pads ??
+            PcbScene3dSelectionMarkerFactory.indexPads(sceneDescription).get(
+                owner
+            ) ??
+            []
         const bounds =
-            PcbScene3dSelectionMarkerFactory.#boundsFromPads(
-                PcbScene3dSelectionMarkerFactory.#componentPads(
-                    sceneDescription,
-                    component
-                )
-            ) ||
+            PcbScene3dSelectionMarkerFactory.#boundsFromPads(pads) ||
             PcbScene3dSelectionMarkerFactory.#boundsFromComponentBody(
                 component,
                 sceneDescription
@@ -60,7 +61,9 @@ export class PcbScene3dSelectionMarkerFactory {
 
         const z = PcbScene3dSelectionMarkerFactory.#markerZ(
             sceneDescription?.board,
-            component
+            options.boardSurface
+                ? { mountSide: component.mountSide }
+                : component
         )
         const points = PcbScene3dSelectionMarkerFactory.#markerPoints(
             paddedBounds,
@@ -85,7 +88,9 @@ export class PcbScene3dSelectionMarkerFactory {
 
         const root = new THREE.Group()
         root.userData.scene3dSelectionMarker = {
-            designator: String(component.designator || designator)
+            designator: String(
+                component.designator || PcbScene3dComponentKey.of(component)
+            )
         }
         root.add(line)
         return root
@@ -115,22 +120,32 @@ export class PcbScene3dSelectionMarkerFactory {
     }
 
     /**
-     * Resolves pads owned by one scene component.
-     * @param {object} sceneDescription Normalized scene description.
-     * @param {{ componentIndex?: number | null }} component Scene component.
-     * @returns {object[]}
+     * Group pads once per scene. Source indices survive omitted footprints.
+     * Older scenes without an owner index can use a unique reference.
+     * @param {object} sceneDescription Normalized scene.
+     * @returns {Map<object, object[]>} Pads by component identity.
      */
-    static #componentPads(sceneDescription, component) {
-        const componentIndex = Number(component?.componentIndex)
-        if (!Number.isFinite(componentIndex)) {
-            return []
+    static indexPads(sceneDescription) {
+        const indices = new Map()
+        const references = new Map()
+        for (const component of sceneDescription?.components || []) {
+            const index = component.componentIndex
+            if (Number.isInteger(index) && index >= 0) {
+                indices.set(index, indices.has(index) ? null : component)
+            }
+            const ref = component.designator
+            if (ref) references.set(ref, references.has(ref) ? null : component)
         }
-
-        return (
-            Array.isArray(sceneDescription?.detail?.pads)
-                ? sceneDescription.detail.pads
-                : []
-        ).filter((pad) => Number(pad?.componentIndex) === componentIndex)
+        const groups = new Map()
+        for (const pad of sceneDescription?.detail?.pads || []) {
+            const owner = indices.has(pad.componentIndex)
+                ? indices.get(pad.componentIndex)
+                : references.get(pad.footprintReference)
+            if (!owner) continue
+            if (!groups.has(owner)) groups.set(owner, [])
+            groups.get(owner).push(pad)
+        }
+        return groups
     }
 
     /**
