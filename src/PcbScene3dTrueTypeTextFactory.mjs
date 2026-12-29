@@ -1,5 +1,6 @@
 import { PcbScene3dInvertedTextArea } from './PcbScene3dInvertedTextArea.mjs'
 import { PcbScene3dOutlineTextAlignment } from './PcbScene3dOutlineTextAlignment.mjs'
+import { PcbScene3dOutlineTextLine } from './PcbScene3dOutlineTextLine.mjs'
 import { PcbScene3dMaterialFinish } from './PcbScene3dMaterialFinish.mjs'
 import { PcbScene3dTextSheets } from './PcbScene3dTextSheets.mjs'
 
@@ -318,7 +319,8 @@ export class PcbScene3dTrueTypeTextFactory {
                 false,
                 (canvas) =>
                     metrics.lines.forEach((line, index) => {
-                        canvas.fillText(
+                        PcbScene3dOutlineTextLine.write(
+                            canvas,
                             line,
                             layout.baselineX +
                                 PcbScene3dOutlineTextAlignment.indent(
@@ -326,7 +328,8 @@ export class PcbScene3dTrueTypeTextFactory {
                                     metrics.width,
                                     metrics.lineWidths[index]
                                 ),
-                            layout.baselineY + metrics.lineHeight * index
+                            layout.baselineY + metrics.lineHeight * index,
+                            metrics.lineWidths[index]
                         )
                     })
             )
@@ -690,6 +693,7 @@ export class PcbScene3dTrueTypeTextFactory {
             fontSize
         )
         context.font = font
+        PcbScene3dOutlineTextLine.keepPairsApart(context)
 
         const measured = lines.map((line) => context.measureText(line || ' '))
         const ascent = PcbScene3dTrueTypeTextFactory.#resolveMeasuredExtent(
@@ -708,7 +712,9 @@ export class PcbScene3dTrueTypeTextFactory {
             glyphHeight
         )
 
-        const lineWidths = measured.map((metric) => Number(metric.width))
+        const lineWidths = lines.map((line) =>
+            PcbScene3dOutlineTextLine.width(context, line || ' ')
+        )
 
         return {
             font,
@@ -782,6 +788,7 @@ export class PcbScene3dTrueTypeTextFactory {
                 context.fillStyle = isInverted ? COVERED : UNCOVERED
                 context.fillRect?.(0, 0, width, height)
                 context.font = font
+                PcbScene3dOutlineTextLine.keepPairsApart(context)
                 context.textAlign = 'left'
                 context.textBaseline = 'alphabetic'
                 context.fillStyle = isInverted ? UNCOVERED : COVERED

@@ -72,6 +72,11 @@ sheets of at most 2048 by 2048 pixels, and one mesh shows all texts of a sheet.
   a second geometry for that, and `PcbScene3dViewCompensation` takes the one that fits.
 - Inverted texts and texts that are larger than a sheet keep their own picture.
 
+Boards count the letters of a text by their own widths. Browsers move pairs such as `AV` closer
+together, which makes a line too narrow. `PcbScene3dOutlineTextLine` therefore adds up the widths of
+the single letters, turns the moving of pairs off, and stretches a line that a browser still writes
+narrower. Letters that are joined in writing, such as Arabic ones, are measured together.
+
 `PcbScene3dInvertedTextArea` resolves the filled area of an inverted text for the view and for
 exported boards, so both have it at the same place. It takes the area that the scene states and
 measures the letters only if there is none.

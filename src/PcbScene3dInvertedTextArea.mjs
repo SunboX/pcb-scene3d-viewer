@@ -1,4 +1,5 @@
 import { PcbScene3dOutlineTextAlignment } from './PcbScene3dOutlineTextAlignment.mjs'
+import { PcbScene3dOutlineTextLine } from './PcbScene3dOutlineTextLine.mjs'
 
 /** Lower left, counted by columns from the upper left corner. */
 const DEFAULT_POINT = 3
@@ -12,7 +13,7 @@ const DEFAULT_POINT = 3
  * @property {number} width Width in mils.
  * @property {number} height Height in mils.
  * @property {number} fontSize Size of the font em in mils.
- * @property {{ text: string, x: number, y: number, width?: number }[]} lines Lines that are cut out of the area: characters, start, and baseline. A line with a `width` starts with what is visible of its letters, and all of that is as wide as stated.
+ * @property {{ text: string, x: number, y: number, width?: number, advance?: number }[]} lines Lines that are cut out of the area: characters, start, and baseline. A line with a `width` starts with what is visible of its letters, and all of that is as wide as stated. A measured line has the `advance` of all its letters instead.
  */
 
 /**
@@ -62,7 +63,8 @@ export class PcbScene3dInvertedTextArea {
                     anchorX +
                     ((measured.width - measured.lineWidths[index]) * column) /
                         2,
-                y: baseline - anchorY + measured.lineHeight * index
+                y: baseline - anchorY + measured.lineHeight * index,
+                advance: measured.lineWidths[index]
             }))
         }
     }
@@ -74,14 +76,20 @@ export class PcbScene3dInvertedTextArea {
      * @returns {void}
      */
     static write(context, area) {
-        for (const { text, x, y, width } of area.lines) {
+        for (const { text, x, y, width, advance } of area.lines) {
             if (!width) {
-                context.fillText(text, x - area.x, y - area.y)
+                PcbScene3dOutlineTextLine.write(
+                    context,
+                    text,
+                    x - area.x,
+                    y - area.y,
+                    advance
+                )
                 continue
             }
             // Pairs of letters are not moved together. Browsers that cannot do
             // without it, or that lack the font, still fill the stated width.
-            context.fontKerning = 'none'
+            PcbScene3dOutlineTextLine.keepPairsApart(context)
             const measured = context.measureText(text)
             const left = -(measured.actualBoundingBoxLeft || 0)
             const visible =

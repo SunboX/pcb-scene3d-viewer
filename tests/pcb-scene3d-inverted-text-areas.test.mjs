@@ -297,12 +297,12 @@ test('letters of a stated area have its font size and are not moved in pairs', (
             .flat()
     )
 
-    // Other texts look the way they did.
+    // Pairs of letters stay apart in every other text as well.
     written.length = 0
     show(text({ isInverted: false }))
     show(text())
     assert.equal(written.length, 8)
-    assert.ok(written.every(({ kerning }) => kerning === 'auto'))
+    assert.ok(written.every(({ kerning }) => kerning === 'none'))
 })
 
 test('browsers that do not know the edges of letters fit their widths', (t) => {
