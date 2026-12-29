@@ -137,6 +137,9 @@ copper colors. See the [2.2.21 release notes](docs/release-notes-v2.2.21.md).
 Version 2.2.20 can separate overlapping copper faces in assembly exports for display.
 See the [2.2.20 release notes](docs/release-notes-v2.2.20.md).
 
+Version 2.2.24 highlights a selected net beneath the visible components and pins.
+See the [2.2.24 release notes](docs/release-notes-v2.2.24.md).
+
 Version 2.2.23 keeps silver connector shells satin while their pins stay polished.
 See the [2.2.23 release notes](docs/release-notes-v2.2.23.md).
 
