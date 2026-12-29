@@ -183,9 +183,18 @@ export class PcbScene3dModelContacts {
             const materials = multiple ? mesh.material : [mesh.material]
             const parts = this.#localParts(mesh.geometry, multiple)
             for (const [slot, part] of parts) {
-                const entry = { mesh, slot, part, geometry: mesh.geometry }
-                entries.push(entry)
                 const material = materials[slot]
+                // Remember the model finish before plating a soldered tab.
+                const entry = {
+                    mesh,
+                    slot,
+                    part,
+                    geometry: mesh.geometry,
+                    satin:
+                        multiple &&
+                        PcbScene3dMaterialFinish.isSatinSilver(material)
+                }
+                entries.push(entry)
                 const transmissive = material?.transmission > 0
                 if (
                     !(

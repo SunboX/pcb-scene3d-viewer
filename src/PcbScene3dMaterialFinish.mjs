@@ -20,8 +20,18 @@ export class PcbScene3dMaterialFinish {
         if (!display) return this.bodyProperties()
         if (Math.max(...display) < this.#DARK_LIMIT) return this.#plastic(true)
         if (this.#gold(display)) return this.exposedCopperProperties()
-        if (this.#silver(display)) return { roughness: 0.46, metalness: 0.76 }
+        if (this.#silver(display)) return this.#silverProperties()
         return this.bodyProperties()
+    }
+
+    /** Satin sheet metal on model bodies and shields. */
+    static #silverProperties() {
+        return { roughness: 0.46, metalness: 0.76 }
+    }
+
+    /** Whether a plain model surface has the inferred sheet metal finish. */
+    static isSatinSilver(material) {
+        return this.#has(material, this.#silverProperties())
     }
 
     /**

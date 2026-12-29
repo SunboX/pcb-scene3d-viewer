@@ -226,6 +226,14 @@ housing, so they keep a broader, duller reflection. CAD models often draw a pin 
 parts, of which only one meets the board. The other parts take the same finish if they have exactly
 its color and none of their pieces is thicker than a confirmed contact.
 
+Soldered mounting tabs can belong to a folded metal shell. In a grouped model the
+viewer follows connected faces of the same inferred silver across draw groups.
+A sheet that encloses the insulating body in all three axes retains the satin finish
+of a shield. The insert must span at least a third of the sheet along each axis,
+so a small marking cannot turn a bent pin into a shield. A shared buffer view
+assigns the finish to the shell triangles alone. Separate pins in the same group
+keep their reflections, and the original triangles still determine solder joints.
+
 Gold and tin on components have no diffuse share and reflect a second small panorama with soft
 bands. An upright pin shows only a few degrees of its surroundings, so the bands give its flat
 sides a gradient. Tin reflects all colors alike and takes a smaller part of this light, otherwise
