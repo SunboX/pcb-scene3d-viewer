@@ -2,7 +2,6 @@ import { PcbScene3dInkSupport } from './PcbScene3dInkSupport.mjs'
 import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
 import { PcbScene3dCameraGlide } from './PcbScene3dCameraGlide.mjs'
 import { PcbScene3dCameraRig } from './PcbScene3dCameraRig.mjs'
-import { PcbScene3dCircuitJsonAdapter } from './PcbScene3dCircuitJsonAdapter.mjs'
 import { PcbScene3dComponentVisibility } from './PcbScene3dComponentVisibility.mjs'
 import { PcbScene3dComponentAdjustment } from './PcbScene3dComponentAdjustment.mjs'
 import { PcbScene3dComponentAdjustmentRegistry } from './PcbScene3dComponentAdjustmentRegistry.mjs'
@@ -19,14 +18,15 @@ import { PcbScene3dGeometryTransfer } from './PcbScene3dGeometryTransfer.mjs'
 import { PcbScene3dGeometryWorkerClient } from './PcbScene3dGeometryWorkerClient.mjs'
 import { PcbScene3dExternalCompanionFallback } from './PcbScene3dExternalCompanionFallback.mjs'
 import { PcbScene3dExternalModels } from './PcbScene3dExternalModels.mjs'
-import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlacementDefaults.mjs'
 import { PcbScene3dFallbackBodyFactory } from './PcbScene3dFallbackBodyFactory.mjs'
 import { PcbScene3dFallbackVisibility } from './PcbScene3dFallbackVisibility.mjs'
 import { PcbScene3dInteractionHints } from './PcbScene3dInteractionHints.mjs'
 import { PcbScene3dLoadProgress } from './PcbScene3dLoadProgress.mjs'
 import { PcbScene3dModelMeshJoiner } from './PcbScene3dModelMeshJoiner.mjs'
 import { PcbScene3dModelSearchPlacement } from './PcbScene3dModelSearchPlacement.mjs'
+import { PcbScene3dNetHighlight } from './PcbScene3dNetHighlight.mjs'
 import { PcbScene3dPresetState } from './PcbScene3dPresetState.mjs'
+import { PcbScene3dRenderModel } from './PcbScene3dRenderModel.mjs'
 import { PcbScene3dRenderScheduler } from './PcbScene3dRenderScheduler.mjs'
 import { PcbScene3dRuntimeBoardMeshes } from './PcbScene3dRuntimeBoardMeshes.mjs'
 import { PcbScene3dRuntimeHelpers } from './PcbScene3dRuntimeHelpers.mjs'
@@ -75,6 +75,7 @@ export class PcbScene3dRuntime {
     #loadedExternalModelDesignators
     #modelSearchExternalModelRoots
     #selectionMarkerOverlay
+    #netHighlight
     #hasLoadedBoardAssemblyModel
     #selectedDesignator
     #initialRadius
@@ -95,13 +96,16 @@ export class PcbScene3dRuntime {
      * @param {{ setDiagnostics?: (messages: string[]) => void, setSelection?: (selection: any | null) => void, loadRuntimeModules?: () => Promise<{ THREE: any, OrbitControls: any }>, translate?: ((key: string) => string) | null, onProgress?: (row: { stage: string, completed?: number, total?: number, overall: number, model?: string, background?: boolean }) => void, modelLoaderOptions?: object, geometryWorkerOptions?: object, fitToView?: boolean }} [hooks]
      */
     constructor(viewportNode, sceneDescription, hooks = {}) {
-        const renderModel =
-            PcbScene3dRuntime.#normalizeSceneDescription(sceneDescription)
+        const renderModel = PcbScene3dRenderModel.normalize(sceneDescription)
         this.#viewportNode = viewportNode
         this.#sceneDescription = renderModel
         this.#placementSceneDescription =
             PcbScene3dCompanionBasePlacementAdjuster.adjust(renderModel)
         this.#hooks = hooks
+        this.#netHighlight = new PcbScene3dNetHighlight(
+            () => this.#render(),
+            hooks.geometryWorkerOptions
+        )
         this.#toggles = PcbScene3dVisibilityGraph.defaults()
         this.#groups = new Map()
         this.#listeners = []
@@ -202,6 +206,11 @@ export class PcbScene3dRuntime {
     setSelectedDesignator(designator) {
         this.#setSelectedDesignator(designator)
     }
+    /** @param {string} netName Net to highlight, or an empty string to clear it. */
+    setSelectedNet(netName) {
+        if (!this.#isDisposed && this.#netHighlight.select(netName))
+            this.#render()
+    }
     /**
      * Moves the selected component to the middle of the view. The direction
      * and the zoom stay.
@@ -299,6 +308,7 @@ export class PcbScene3dRuntime {
         this.#lighting?.dispose()
         this.#lighting = null
         this.#solder = null
+        this.#netHighlight.dispose()
         this.#renderer?.dispose?.()
         if (this.#renderer?.domElement?.remove) {
             this.#renderer.domElement.remove()
@@ -391,6 +401,7 @@ export class PcbScene3dRuntime {
         this.#renderer = new THREE.WebGLRenderer({
             antialias: true,
             alpha: true,
+            stencil: true,
             powerPreference: 'high-performance'
         })
         this.#renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
@@ -650,7 +661,9 @@ export class PcbScene3dRuntime {
             three: this.#three,
             groups: this.#groups,
             sceneDescription: this.#sceneDescription,
-            normalizePoint: (x, y) => this.#normalizeDetailPoint(x, y),
+            normalizePoint: PcbScene3dDetailCoordinateNormalizer.create(
+                this.#sceneDescription
+            ),
             shouldContinue: () => !this.#isDisposed,
             onProgress: this.#progress.observer('artwork')
         })
@@ -868,7 +881,7 @@ export class PcbScene3dRuntime {
                 this.#hiddenComponentDesignators,
                 this.#selectedDesignator
             ),
-            (x, y) => this.#normalizeDetailPoint(x, y),
+            PcbScene3dDetailCoordinateNormalizer.create(this.#sceneDescription),
             { color: SELECTION_HIGHLIGHT_COLOR }
         )
     }
@@ -890,7 +903,21 @@ export class PcbScene3dRuntime {
         if (fit)
             this.#cameraRig.fitView(this.#camera, this.#viewOrientationGroup)
         this.#cameraRig.fitDepth(this.#camera, this.#viewOrientationGroup)
-        this.#renderer.render(this.#scene, this.#camera)
+        this.#netHighlight.drawScene(
+            this.#renderer,
+            this.#scene,
+            this.#camera,
+            this.#groups,
+            this.#toggles.copper
+        )
+        this.#netHighlight.render(
+            this.#three,
+            this.#renderer,
+            this.#camera,
+            this.#rootGroup,
+            this.#sceneDescription,
+            this.#toggles.copper
+        )
         this.#componentPointer?.refresh()
     }
 
@@ -902,20 +929,6 @@ export class PcbScene3dRuntime {
         this.#hasSettledReady = true
         this.#resolveReadyPromise?.()
         this.#resolveReadyPromise = null
-    }
-
-    /**
-     * Normalizes one detail coordinate into the scene's centered board plane.
-     * @param {number} x
-     * @param {number} y
-     * @returns {{ x: number, y: number }}
-     */
-    #normalizeDetailPoint(x, y) {
-        return PcbScene3dDetailCoordinateNormalizer.normalize(
-            this.#sceneDescription,
-            x,
-            y
-        )
     }
 
     /**
@@ -968,21 +981,6 @@ export class PcbScene3dRuntime {
         this.#applyToggleVisibility([['componentRevision']])
         this.#updateSelectionMarker()
         this.#render()
-    }
-
-    /**
-     * Converts direct CircuitJSON inputs into the renderer scene model.
-     * @param {any} sceneDescription Scene description or CircuitJSON model.
-     * @returns {any}
-     */
-    static #normalizeSceneDescription(sceneDescription) {
-        const normalizedScene =
-            PcbScene3dCircuitJsonAdapter.isDirectCircuitJsonModel(
-                sceneDescription
-            )
-                ? PcbScene3dCircuitJsonAdapter.build(sceneDescription)
-                : sceneDescription
-        return PcbScene3dExternalPlacementDefaults.apply(normalizedScene)
     }
 
     /**

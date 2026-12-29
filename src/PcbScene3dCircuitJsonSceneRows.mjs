@@ -1,4 +1,5 @@
 import { PcbScene3dCircuitJsonLayer } from './PcbScene3dCircuitJsonLayer.mjs'
+import { PcbScene3dCircuitJsonNetNames } from './PcbScene3dCircuitJsonNetNames.mjs'
 import { PcbScene3dCircuitJsonSourceLayer } from './PcbScene3dCircuitJsonSourceLayer.mjs'
 
 /** Rows that belong to every scene. */
@@ -58,17 +59,21 @@ export class PcbScene3dCircuitJsonSceneRows {
      */
     static select(rows, options = {}) {
         const showsNotes = options?.showPcbNotes === true
-        return rows.filter((row) => {
-            const type = row?.type
-            if (NOTE_TYPES.has(type)) {
-                return (
-                    showsNotes || PcbScene3dCircuitJsonSceneRows.#isOnFace(row)
-                )
-            }
-            return FACE_TYPES.has(type)
-                ? !PcbScene3dCircuitJsonLayer.isInner(row.layer)
-                : SCENE_TYPES.has(type)
-        })
+        const names = PcbScene3dCircuitJsonNetNames.fromRows(rows)
+        return rows
+            .filter((row) => {
+                const type = row?.type
+                if (NOTE_TYPES.has(type)) {
+                    return (
+                        showsNotes ||
+                        PcbScene3dCircuitJsonSceneRows.#isOnFace(row)
+                    )
+                }
+                return FACE_TYPES.has(type)
+                    ? !PcbScene3dCircuitJsonLayer.isInner(row.layer)
+                    : SCENE_TYPES.has(type)
+            })
+            .map((row) => names.withName(row))
     }
 
     /**

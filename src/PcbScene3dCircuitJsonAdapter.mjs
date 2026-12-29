@@ -15,6 +15,7 @@ import { PcbScene3dCircuitJsonCopperTextBuilder } from './PcbScene3dCircuitJsonC
 import { PcbScene3dCircuitJsonSilkscreenDetailBuilder } from './PcbScene3dCircuitJsonSilkscreenDetailBuilder.mjs'
 import { PcbScene3dFootprintBodyBuilder } from './PcbScene3dFootprintBodyBuilder.mjs'
 import { PcbScene3dCircuitJsonLayer } from './PcbScene3dCircuitJsonLayer.mjs'
+import { PcbScene3dCircuitJsonNetNames } from './PcbScene3dCircuitJsonNetNames.mjs'
 import { PcbScene3dCircuitJsonInput } from './PcbScene3dCircuitJsonInput.mjs'
 import { PcbScene3dCircuitJsonRowAngles } from './PcbScene3dCircuitJsonRowAngles.mjs'
 import { PcbScene3dCircuitJsonRowConventions } from './PcbScene3dCircuitJsonRowConventions.mjs'
@@ -126,7 +127,7 @@ export class PcbScene3dCircuitJsonAdapter {
         )
         const ownership = new PcbScene3dCircuitJsonPadOwnership(index)
         const detail = PcbScene3dCircuitJsonAdapter.#buildDetail(
-            flatIndex,
+            PcbScene3dCircuitJsonNetNames.apply(flatIndex),
             ownership,
             {
                 ...resolvedOptions,
@@ -284,7 +285,7 @@ export class PcbScene3dCircuitJsonAdapter {
                     componentIndex,
                     componentNames
                 )
-                const mountSide = PcbScene3dCircuitJsonAdapter.#layerSide(
+                const mountSide = PcbScene3dCircuitJsonLayer.side(
                     component?.layer
                 )
                 const bodySize = PcbScene3dCircuitJsonBodySize.resolve(
@@ -479,7 +480,7 @@ export class PcbScene3dCircuitJsonAdapter {
             cadIndex
         )
 
-        const mountSide = PcbScene3dCircuitJsonAdapter.#layerSide(
+        const mountSide = PcbScene3dCircuitJsonLayer.side(
             component?.layer || cadComponent?.layer
         )
         return {
@@ -786,7 +787,7 @@ export class PcbScene3dCircuitJsonAdapter {
             (pad) => !PcbScene3dCircuitJsonLayer.isInner(pad?.layer)
         )
         return pads.map((pad) => {
-            const side = PcbScene3dCircuitJsonAdapter.#layerSide(pad?.layer)
+            const side = PcbScene3dCircuitJsonLayer.side(pad?.layer)
             const rotation = Number(pad?.ccw_rotation || 0)
             const outline = outlines.resolve(
                 String(pad?.shape || '') === 'polygon' ? pad.points : [],
@@ -802,6 +803,7 @@ export class PcbScene3dCircuitJsonAdapter {
                 )
             return {
                 ...ownership.fieldsFor(pad),
+                ...PcbScene3dCircuitJsonNetNames.fields(pad),
                 x: outline?.center.x ?? CircuitJsonUnits.mmToMil(pad?.x, 0),
                 y: outline?.center.y ?? CircuitJsonUnits.mmToMil(pad?.y, 0),
                 rotation,
@@ -860,6 +862,7 @@ export class PcbScene3dCircuitJsonAdapter {
                     )
                 return {
                     ...ownership.fieldsFor(hole),
+                    ...PcbScene3dCircuitJsonNetNames.fields(hole),
                     x: center.x,
                     y: center.y,
                     rotation,
@@ -985,14 +988,5 @@ export class PcbScene3dCircuitJsonAdapter {
             return false
         }
         return null
-    }
-
-    /**
-     * Resolves a board side from a CircuitJSON layer name.
-     * @param {unknown} layer Layer value.
-     * @returns {'top' | 'bottom'}
-     */
-    static #layerSide(layer) {
-        return PcbScene3dCircuitJsonLayer.side(layer)
     }
 }

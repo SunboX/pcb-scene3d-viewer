@@ -76,6 +76,9 @@ adapter and asset options.
 Methods:
 
 - `getDocumentModel()`: returns the mounted document model.
+- `setSelectedNet(netName)` highlights the named net beneath visible components.
+  Pass the original board name, including any sheet path. During startup the
+  latest selection wins. An empty string clears the highlight.
 - `setSelectedComponent(componentKey, options?)`: highlights and inspects a
   component. With `{ center: true }` a component that was not selected yet also
   moves to the middle of the view, at the same direction and zoom. Passing the
@@ -332,6 +335,10 @@ Methods:
   `fallback-bodies`, or `copper`.
 - `setSelectedDesignator(designator)`: updates highlighted component. Pass the
   `componentKey` for a component that shares its designator.
+- `setSelectedNet(netName)` marks the matching copper on both faces without
+  changing the camera. It matches `selectionNetName` or `netName` on detail
+  primitives. Hiding copper hides the highlight. Clearing the selection
+  releases its geometry and worker.
 - `getComponentSourceType(designator)`: tells as what the component is drawn:
   `external-model` for a loaded model, `static-body` for a body of the board file,
   `component` for a simple body, and an empty text without any of them.

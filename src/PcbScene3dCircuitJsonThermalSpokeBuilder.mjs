@@ -1,5 +1,6 @@
 import { CircuitJsonUnits } from 'circuitjson-toolkit'
 import { PcbScene3dCircuitJsonLayer } from './PcbScene3dCircuitJsonLayer.mjs'
+import { PcbScene3dCircuitJsonNetNames } from './PcbScene3dCircuitJsonNetNames.mjs'
 
 /**
  * Converts thermal-spoke metadata into surface copper track details.
@@ -75,6 +76,7 @@ export class PcbScene3dCircuitJsonThermalSpokeBuilder {
             const cos = Math.cos(angle)
             const sin = Math.sin(angle)
             return {
+                ...PcbScene3dCircuitJsonNetNames.fields(spoke, hole),
                 sourceType: 'pcb_thermal_spoke',
                 sourceId: String(spoke?.pcb_thermal_spoke_id || ''),
                 x1: center.x + cos * innerRadius,

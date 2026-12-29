@@ -1,5 +1,26 @@
 # Drawing large boards
 
+## Selected nets
+
+The viewer builds a separate mesh of tracks, arcs, pads and vias using the
+existing geometry worker. Pours stay in the background so that a ground plane
+leaves the connections visible. CircuitJSON rows carry the original net name before the
+worker drops the connectivity graph. Names used for selection leave the
+solder calculation unchanged.
+
+The normal depth test writes a stencil value for each visible surface.
+Components, including their pins, mask both the cyan center and the blue rim.
+The board covers parts on the far side. A separate camera-aligned mask of
+the selected copper keeps the rim the same width on screen when zooming.
+Turning off copper or clearing the selection restores the ordinary scene.
+The highlight contributes nothing to hit tests, bounds or exported models.
+
+The host can set `--scene-3d-net-core`, `--scene-3d-net-edge` and
+`--scene-3d-net-veil` to CSS colors on the viewer. The numeric
+`--scene-3d-net-opacity` controls the veil alone.
+
+## Drawing cost
+
 A board can have thousands of pads, vias, and drills, and a single model hundreds of bodies. Every
 mesh costs time in each frame, no matter how small it is, and every vertex costs memory. The
 runtime therefore builds few meshes, without changing the picture.

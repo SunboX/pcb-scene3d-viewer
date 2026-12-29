@@ -3,8 +3,8 @@ import { PcbScene3dAdjustmentControlBinder } from './PcbScene3dAdjustmentControl
 import { PcbScene3dBoardMaterialPalette } from './PcbScene3dBoardMaterialPalette.mjs'
 import { PcbScene3dCircuitJsonAdapter } from './PcbScene3dCircuitJsonAdapter.mjs'
 import { PcbScene3dDiagnosticsPanel } from './PcbScene3dDiagnosticsPanel.mjs'
-import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlacementDefaults.mjs'
 import { PcbScene3dPreloader } from './PcbScene3dPreloader.mjs'
+import { PcbScene3dRenderModel } from './PcbScene3dRenderModel.mjs'
 import { PcbScene3dRuntime } from './PcbScene3dRuntime.mjs'
 import { PcbScene3dSelectionInspectorRenderer } from './PcbScene3dSelectionInspectorRenderer.mjs'
 import { PcbScene3dSelectionIndexBuilder } from './PcbScene3dSelectionIndexBuilder.mjs'
@@ -42,6 +42,7 @@ export class PcbScene3dController {
     #componentAdjustments
     /** @type {string} */
     #selectedComponentKey
+    #selectedNet = ''
     /** @type {any | null} */
     #runtime
     /** @type {any | null} */
@@ -87,7 +88,7 @@ export class PcbScene3dController {
     /**
      * @param {HTMLElement} viewportNode
      * @param {any} documentModel
-     * @param {{ rootNode?: HTMLElement | null, documentId?: string, onComponentSelectionChange?: ((change: { documentId: string, componentKey: string, source?: string }) => void) | null, sessionAssets?: any[], autoSearchMissingModels?: boolean, circuitJson?: object[], sceneDescription?: any, fitToView?: boolean, boardColors?: import('./PcbScene3dBoardMaterialPalette.mjs').BoardColors, modelLoaderOptions?: object, buildScene?: (documentModel: any, options: { modelRegistry: any }) => any, createModelRegistry?: (documentModel: any, sessionAssets: any[]) => any, createRuntime?: (viewportNode: HTMLElement, sceneDescription: any, hooks: { setDiagnostics: (messages: string[]) => void, setSelection: (selection: any | null) => void, translate?: ((key: string) => string) | null, modelLoaderOptions?: object }) => { setPreset?: (preset: string) => void, setToggle?: (toggleName: string, enabled: boolean) => void, dispose?: () => void, whenReady?: () => Promise<void> | void }, scenePrepClient?: { prepareScene?: (documentModel: any, sessionAssets?: any[]) => Promise<any>, dispose?: () => void } | null, exportArchive?: (options: { archiveBaseName?: string, sceneDescription?: any }) => Promise<{ archiveName: string, archiveBytes: Uint8Array, exportedEntries: any[], skippedEntries: any[] }>, downloadArchive?: (archiveName: string, archiveBytes: Uint8Array) => Promise<void> | void, onProgress?: (row: { stage: string, completed?: number, total?: number, overall?: number, model?: string, background?: boolean }) => void, renderAdjustmentControlsInSelection?: boolean, setLoadingVisible?: (visible: boolean) => void, translate?: ((key: string) => string) | null }} [options]
+     * @param {{ rootNode?: HTMLElement | null, documentId?: string, onComponentSelectionChange?: ((change: { documentId: string, componentKey: string, source?: string }) => void) | null, sessionAssets?: any[], autoSearchMissingModels?: boolean, circuitJson?: object[], sceneDescription?: any, fitToView?: boolean, boardColors?: import('./PcbScene3dBoardMaterialPalette.mjs').BoardColors, modelLoaderOptions?: object, buildScene?: (documentModel: any, options: { modelRegistry: any }) => any, createModelRegistry?: (documentModel: any, sessionAssets: any[]) => any, createRuntime?: (viewportNode: HTMLElement, sceneDescription: any, hooks: { setDiagnostics: (messages: string[]) => void, setSelection: (selection: any | null) => void, translate?: ((key: string) => string) | null, modelLoaderOptions?: object }) => { setPreset?: (preset: string) => void, setToggle?: (toggleName: string, enabled: boolean) => void, setSelectedNet?: (netName: string) => void, dispose?: () => void, whenReady?: () => Promise<void> | void }, scenePrepClient?: { prepareScene?: (documentModel: any, sessionAssets?: any[]) => Promise<any>, dispose?: () => void } | null, exportArchive?: (options: { archiveBaseName?: string, sceneDescription?: any }) => Promise<{ archiveName: string, archiveBytes: Uint8Array, exportedEntries: any[], skippedEntries: any[] }>, downloadArchive?: (archiveName: string, archiveBytes: Uint8Array) => Promise<void> | void, onProgress?: (row: { stage: string, completed?: number, total?: number, overall?: number, model?: string, background?: boolean }) => void, renderAdjustmentControlsInSelection?: boolean, setLoadingVisible?: (visible: boolean) => void, translate?: ((key: string) => string) | null }} [options]
      */
     constructor(viewportNode, documentModel, options = {}) {
         this.#viewportNode = viewportNode
@@ -217,7 +218,7 @@ export class PcbScene3dController {
     /**
      * Mounts an already-prepared scene description.
      * @param {any} sceneDescription Prepared scene description.
-     * @param {{ createRuntime?: (viewportNode: HTMLElement, sceneDescription: any, hooks: { setDiagnostics: (messages: string[]) => void, setSelection: (selection: any | null) => void }) => { setPreset?: (preset: string) => void, setToggle?: (toggleName: string, enabled: boolean) => void, dispose?: () => void, whenReady?: () => Promise<void> | void } }} options Controller options.
+     * @param {{ createRuntime?: (viewportNode: HTMLElement, sceneDescription: any, hooks: { setDiagnostics: (messages: string[]) => void, setSelection: (selection: any | null) => void }) => { setPreset?: (preset: string) => void, setToggle?: (toggleName: string, enabled: boolean) => void, setSelectedNet?: (netName: string) => void, dispose?: () => void, whenReady?: () => Promise<void> | void } }} options Controller options.
      * @returns {void}
      */
     #initializePreparedScene(sceneDescription, options) {
@@ -258,6 +259,12 @@ export class PcbScene3dController {
         if (isNew && options?.center) {
             this.#runtime?.centerSelectedComponent?.()
         }
+    }
+
+    /** @param {string} netName Net to highlight, or an empty string to clear it. */
+    setSelectedNet(netName) {
+        this.#selectedNet = String(netName ?? '').trim()
+        this.#runtime?.setSelectedNet?.(this.#selectedNet)
     }
 
     /**
@@ -335,6 +342,7 @@ export class PcbScene3dController {
         this.#selectionNode = null
         this.#adjustmentHostNode = null
         this.#selectedComponentKey = ''
+        this.#selectedNet = ''
         this.#exportArchive = async () => ({
             archiveName: '',
             archiveBytes: new Uint8Array(),
@@ -349,7 +357,7 @@ export class PcbScene3dController {
     /**
      * Builds the scene description, mounts the runtime, and settles loading
      * only after the runtime is fully ready.
-     * @param {{ sessionAssets?: any[], buildScene?: (documentModel: any, options: { modelRegistry: any }) => any, createRuntime?: (viewportNode: HTMLElement, sceneDescription: any, hooks: { setDiagnostics: (messages: string[]) => void, setSelection: (selection: any | null) => void }) => { setPreset?: (preset: string) => void, setToggle?: (toggleName: string, enabled: boolean) => void, dispose?: () => void, whenReady?: () => Promise<void> | void } }} options
+     * @param {{ sessionAssets?: any[], buildScene?: (documentModel: any, options: { modelRegistry: any }) => any, createRuntime?: (viewportNode: HTMLElement, sceneDescription: any, hooks: { setDiagnostics: (messages: string[]) => void, setSelection: (selection: any | null) => void }) => { setPreset?: (preset: string) => void, setToggle?: (toggleName: string, enabled: boolean) => void, setSelectedNet?: (netName: string) => void, dispose?: () => void, whenReady?: () => Promise<void> | void } }} options
      * @returns {Promise<void>}
      */
     async #initializeScene(options) {
@@ -384,7 +392,7 @@ export class PcbScene3dController {
     /**
      * Initializes the local fallback scene path synchronously so the existing
      * non-worker controller behavior remains unchanged.
-     * @param {{ sessionAssets?: any[], buildScene?: (documentModel: any, options: { modelRegistry: any }) => any, createRuntime?: (viewportNode: HTMLElement, sceneDescription: any, hooks: { setDiagnostics: (messages: string[]) => void, setSelection: (selection: any | null) => void }) => { setPreset?: (preset: string) => void, setToggle?: (toggleName: string, enabled: boolean) => void, dispose?: () => void, whenReady?: () => Promise<void> | void } }} options
+     * @param {{ sessionAssets?: any[], buildScene?: (documentModel: any, options: { modelRegistry: any }) => any, createRuntime?: (viewportNode: HTMLElement, sceneDescription: any, hooks: { setDiagnostics: (messages: string[]) => void, setSelection: (selection: any | null) => void }) => { setPreset?: (preset: string) => void, setToggle?: (toggleName: string, enabled: boolean) => void, setSelectedNet?: (netName: string) => void, dispose?: () => void, whenReady?: () => Promise<void> | void } }} options
      * @returns {void}
      */
     #initializeSceneSync(options) {
@@ -461,11 +469,11 @@ export class PcbScene3dController {
     /**
      * Mounts the runtime for one prepared scene description.
      * @param {any} sceneDescription
-     * @param {{ fitToView?: boolean, boardColors?: import('./PcbScene3dBoardMaterialPalette.mjs').BoardColors, modelLoaderOptions?: object, createRuntime?: (viewportNode: HTMLElement, sceneDescription: any, hooks: { setDiagnostics: (messages: string[]) => void, setSelection: (selection: any | null) => void, translate?: ((key: string) => string) | null, modelLoaderOptions?: object }) => { setPreset?: (preset: string) => void, setToggle?: (toggleName: string, enabled: boolean) => void, dispose?: () => void, whenReady?: () => Promise<void> | void } }} options
+     * @param {{ fitToView?: boolean, boardColors?: import('./PcbScene3dBoardMaterialPalette.mjs').BoardColors, modelLoaderOptions?: object, createRuntime?: (viewportNode: HTMLElement, sceneDescription: any, hooks: { setDiagnostics: (messages: string[]) => void, setSelection: (selection: any | null) => void, translate?: ((key: string) => string) | null, modelLoaderOptions?: object }) => { setPreset?: (preset: string) => void, setToggle?: (toggleName: string, enabled: boolean) => void, setSelectedNet?: (netName: string) => void, dispose?: () => void, whenReady?: () => Promise<void> | void } }} options
      * @returns {void}
      */
     #mountScene(sceneDescription, options) {
-        const renderModel = PcbScene3dController.#normalizeSceneDescription(
+        const renderModel = PcbScene3dRenderModel.normalize(
             sceneDescription,
             options
         )
@@ -497,6 +505,8 @@ export class PcbScene3dController {
         if (this.#selectedComponentKey) {
             this.#applySelectedComponent()
         }
+        if (this.#selectedNet)
+            this.#runtime?.setSelectedNet?.(this.#selectedNet)
     }
 
     /**
@@ -915,21 +925,6 @@ export class PcbScene3dController {
             return PcbScene3dCircuitJsonAdapter.prepare(documentModel)
         }
         return null
-    }
-
-    /**
-     * @param {any} sceneDescription Scene description or CircuitJSON model.
-     * @param {object} options Controller options forwarded to CircuitJSON adaptation.
-     * @returns {any}
-     */
-    static #normalizeSceneDescription(sceneDescription, options) {
-        const normalizedScene =
-            PcbScene3dCircuitJsonAdapter.isDirectCircuitJsonModel(
-                sceneDescription
-            )
-                ? PcbScene3dCircuitJsonAdapter.build(sceneDescription, options)
-                : sceneDescription
-        return PcbScene3dExternalPlacementDefaults.apply(normalizedScene)
     }
 
     /**

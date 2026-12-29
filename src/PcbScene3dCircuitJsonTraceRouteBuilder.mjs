@@ -1,5 +1,6 @@
 import { CircuitJsonUnits } from 'circuitjson-toolkit'
 import { PcbScene3dCircuitJsonLayer } from './PcbScene3dCircuitJsonLayer.mjs'
+import { PcbScene3dCircuitJsonNetNames } from './PcbScene3dCircuitJsonNetNames.mjs'
 import { PcbScene3dViaLayerSpan } from './PcbScene3dViaLayerSpan.mjs'
 
 /**
@@ -30,10 +31,14 @@ export class PcbScene3dCircuitJsonTraceRouteBuilder {
                 viasByPlace,
                 via
             )
-            const isKnown = others.some((other) =>
+            const known = others.find((other) =>
                 PcbScene3dCircuitJsonTraceRouteBuilder.#includesVia(other, via)
             )
-            if (!isKnown) vias.push(via)
+            // A standalone via can supply the drill while the route names its net.
+            if (!known) vias.push(via)
+            else if (!known.selectionNetName && via.selectionNetName) {
+                known.selectionNetName = via.selectionNetName
+            }
         }
         return vias
     }
@@ -134,6 +139,7 @@ export class PcbScene3dCircuitJsonTraceRouteBuilder {
         }
 
         return {
+            ...PcbScene3dCircuitJsonNetNames.fields(trace),
             x1: start.x,
             y1: start.y,
             x2: end.x,
@@ -161,6 +167,7 @@ export class PcbScene3dCircuitJsonTraceRouteBuilder {
             const isTented =
                 PcbScene3dCircuitJsonTraceRouteBuilder.#isSolderMaskCovered(via)
             return {
+                ...PcbScene3dCircuitJsonNetNames.fields(via),
                 x: CircuitJsonUnits.mmToMil(via?.x, 0),
                 y: CircuitJsonUnits.mmToMil(via?.y, 0),
                 diameter: CircuitJsonUnits.mmToMil(
@@ -198,7 +205,10 @@ export class PcbScene3dCircuitJsonTraceRouteBuilder {
                     return
                 }
                 vias.push(
-                    PcbScene3dCircuitJsonTraceRouteBuilder.#routeVia(entry)
+                    PcbScene3dCircuitJsonTraceRouteBuilder.#routeVia(
+                        entry,
+                        trace
+                    )
                 )
             })
         })
@@ -208,9 +218,10 @@ export class PcbScene3dCircuitJsonTraceRouteBuilder {
     /**
      * Builds one route via primitive.
      * @param {object} via Route via entry.
+     * @param {object} trace Parent trace.
      * @returns {object}
      */
-    static #routeVia(via) {
+    static #routeVia(via, trace) {
         const diameter = CircuitJsonUnits.mmToMil(
             via?.via_diameter ?? via?.diameter ?? via?.outer_diameter,
             0
@@ -226,6 +237,7 @@ export class PcbScene3dCircuitJsonTraceRouteBuilder {
             PcbScene3dCircuitJsonTraceRouteBuilder.#isSolderMaskCovered(via)
 
         return {
+            ...PcbScene3dCircuitJsonNetNames.fields(trace),
             x: CircuitJsonUnits.mmToMil(via?.x, 0),
             y: CircuitJsonUnits.mmToMil(via?.y, 0),
             diameter,
@@ -254,6 +266,7 @@ export class PcbScene3dCircuitJsonTraceRouteBuilder {
         }
 
         return {
+            ...PcbScene3dCircuitJsonNetNames.fields(trace),
             x1: CircuitJsonUnits.mmToMil(start?.x, 0),
             y1: CircuitJsonUnits.mmToMil(start?.y, 0),
             x2: CircuitJsonUnits.mmToMil(end?.x, 0),
