@@ -235,6 +235,20 @@ Canonical/session asset aliases resolve exact case-sensitive paths first. A
 case-insensitive fallback is accepted only when unique, preventing collisions
 between files that differ only by case.
 
+A file is also found by its name alone, which helps boards whose paths are out of
+date. Footprints from part libraries often name their model without a folder, and
+authors add a second row with the right path. ECAD programs skip the first row, as
+no file lies there. `CircuitJsonLeftoverModelRows` therefore leaves out rows of a
+part that another row replaces:
+
+- One file lies in one place. If differing rows of a part lead to the same file,
+  the one that agrees best with its place counts. Rows that state the same path,
+  or two names under which the file is known, all count.
+- A row that is found by its file name only does not count if another row of the
+  part leads to a file in its folder.
+
+A part whose only row is found by its file name keeps that model.
+
 Raw model archives use one unique pattern directory per source. The main file
 keeps its original source basename, and safe relative GLTF buffers/images, OBJ
 resources, and WRL textures are emitted beneath the same directory so their

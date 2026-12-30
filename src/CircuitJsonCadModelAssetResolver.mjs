@@ -8,6 +8,17 @@ import { PcbScene3dModelContent } from './PcbScene3dModelContent.mjs'
 import { PcbScene3dModelIdentity } from './PcbScene3dModelIdentity.mjs'
 
 const AMBIGUOUS_ASSET = Symbol('ambiguous-model-asset')
+const MODEL_URL_FIELDS = [
+    'model_step_url',
+    'model_stp_url',
+    'model_3mf_url',
+    'model_wrl_url',
+    'model_vrml_url',
+    'model_glb_url',
+    'model_gltf_url',
+    'model_stl_url',
+    'model_obj_url'
+]
 
 /**
  * Bridges CAD component model asset metadata to scene model resolution.
@@ -142,14 +153,14 @@ export class CircuitJsonCadModelAssetResolver {
      */
     static withSessionAssetResolver(options = {}, documentAssets = []) {
         const safeOptions = PcbScene3dDescriptorSafeRecord.copy(options)
-        const sessionAssets = CircuitJsonCadModelAssetResolver.#denseArray(
+        const sessionAssets = PcbScene3dDescriptorSafeRecord.array(
             CircuitJsonCadModelAssetResolver.#ownData(
                 safeOptions,
                 'sessionAssets'
             )
         )
         const canonicalAssets =
-            CircuitJsonCadModelAssetResolver.#denseArray(documentAssets)
+            PcbScene3dDescriptorSafeRecord.array(documentAssets)
         const sessionAssetIndex =
             CircuitJsonCadModelAssetResolver.#assetIndex(sessionAssets)
         const documentAssetIndex = CircuitJsonCadModelAssetResolver.#assetIndex(
@@ -178,13 +189,13 @@ export class CircuitJsonCadModelAssetResolver {
         }
 
         const safeOptions = PcbScene3dDescriptorSafeRecord.copy(options)
-        const sessionAssets = CircuitJsonCadModelAssetResolver.#denseArray(
+        const sessionAssets = PcbScene3dDescriptorSafeRecord.array(
             CircuitJsonCadModelAssetResolver.#ownData(
                 safeOptions,
                 'sessionAssets'
             )
         )
-        const canonicalAssets = CircuitJsonCadModelAssetResolver.#denseArray(
+        const canonicalAssets = PcbScene3dDescriptorSafeRecord.array(
             context.assets
         )
         const sessionAssetIndex =
@@ -241,8 +252,49 @@ export class CircuitJsonCadModelAssetResolver {
                     sessionAssetIndex,
                     documentAssetIndex,
                     callerResolver
+                ),
+            modelRowMatcher: (cadComponent) =>
+                CircuitJsonCadModelAssetResolver.#rowMatch(
+                    cadComponent,
+                    sessionAssetIndex,
+                    documentAssetIndex
                 )
         }
+    }
+
+    /**
+     * Finds the file of one CAD component row, and tells where it lies.
+     * @param {object} cadComponent CAD component row.
+     * @param {Map<string, object>} sessionAssetIndex Session asset index.
+     * @param {Map<string, object>} documentAssetIndex Canonical document asset index.
+     * @returns {import('./CircuitJsonLeftoverModelRows.mjs').ModelMatch | null}
+     */
+    static #rowMatch(cadComponent, sessionAssetIndex, documentAssetIndex) {
+        const context = { cadComponent }
+        const url = MODEL_URL_FIELDS.map((field) =>
+            CircuitJsonCadModelAssetResolver.#key(
+                CircuitJsonCadModelAssetResolver.#ownData(cadComponent, field)
+            )
+        ).find(Boolean)
+        const references = [
+            ...CircuitJsonCadModelAssetResolver.#urlCandidates(url, context)
+        ]
+        const match =
+            references.length &&
+            CircuitJsonCadModelAssetResolver.#matchedEntry(
+                references[0],
+                context,
+                sessionAssetIndex,
+                documentAssetIndex
+            )
+        return match
+            ? {
+                  references,
+                  file: match.entry.asset,
+                  places: match.entry.places,
+                  path: match.path
+              }
+            : null
     }
 
     /**
@@ -320,30 +372,13 @@ export class CircuitJsonCadModelAssetResolver {
         documentAssetIndex,
         callerResolver
     ) {
-        let resolvedUrl = url
-        let matchedEntry =
-            CircuitJsonCadModelAssetResolver.#matchingIndexedEntry(
-                url,
-                context,
-                sessionAssetIndex
-            ) ||
-            CircuitJsonCadModelAssetResolver.#matchingIndexedEntry(
-                url,
-                context,
-                documentAssetIndex
-            )
-        if (!matchedEntry) {
-            const relocated =
-                CircuitJsonCadModelAssetResolver.#relocatedIndexedEntry(
-                    url,
-                    context,
-                    [sessionAssetIndex, documentAssetIndex]
-                )
-            if (relocated) {
-                matchedEntry = relocated.entry
-                resolvedUrl = relocated.path
-            }
-        }
+        const match = CircuitJsonCadModelAssetResolver.#matchedEntry(
+            url,
+            context,
+            sessionAssetIndex,
+            documentAssetIndex
+        )
+        const matchedEntry = match?.entry
         const matchedAsset = matchedEntry
             ? CircuitJsonCadModelAssetResolver.#resolvedIndexedAsset(
                   matchedEntry
@@ -353,13 +388,40 @@ export class CircuitJsonCadModelAssetResolver {
             return CircuitJsonCadModelAssetResolver.#withCompanionResources(
                 matchedAsset,
                 matchedEntry,
-                resolvedUrl,
+                match.path,
                 context,
                 sessionAssetIndex,
                 documentAssetIndex
             )
         }
         return callerResolver ? callerResolver(url, context) : null
+    }
+
+    /**
+     * Finds the indexed asset of one model URL, first where the URL points and
+     * then in the enclosing directories.
+     * @param {string} url Model URL.
+     * @param {object} context Resolver context.
+     * @param {Map<string, object>} sessionAssetIndex Session asset index.
+     * @param {Map<string, object>} documentAssetIndex Canonical document asset index.
+     * @returns {{ entry: object, path: string } | null}
+     */
+    static #matchedEntry(url, context, sessionAssetIndex, documentAssetIndex) {
+        const assetIndexes = [sessionAssetIndex, documentAssetIndex]
+        for (const assetIndex of assetIndexes) {
+            const entry =
+                CircuitJsonCadModelAssetResolver.#matchingIndexedEntry(
+                    url,
+                    context,
+                    assetIndex
+                )
+            if (entry) return { entry, path: url }
+        }
+        return CircuitJsonCadModelAssetResolver.#relocatedIndexedEntry(
+            url,
+            context,
+            assetIndexes
+        )
     }
 
     /**
@@ -502,7 +564,7 @@ export class CircuitJsonCadModelAssetResolver {
         if (!companions.length) return matchedAsset
 
         const field = format === 'gltf' ? 'externalBuffers' : 'resources'
-        const existing = CircuitJsonCadModelAssetResolver.#denseArray(
+        const existing = PcbScene3dDescriptorSafeRecord.array(
             CircuitJsonCadModelAssetResolver.#ownData(matchedAsset, field)
         )
         return {
@@ -523,7 +585,7 @@ export class CircuitJsonCadModelAssetResolver {
         if (format === 'gltf') {
             try {
                 const document = JSON.parse(text)
-                return CircuitJsonCadModelAssetResolver.#denseArray(
+                return PcbScene3dDescriptorSafeRecord.array(
                     CircuitJsonCadModelAssetResolver.#ownData(
                         document,
                         'buffers'
@@ -676,16 +738,18 @@ export class CircuitJsonCadModelAssetResolver {
         const exact = new Map()
         const folded = new Map()
         assets.forEach((asset, assetIndex) => {
+            const aliases =
+                CircuitJsonCadModelAssetResolver.#assetAliases(asset)
+            const places = CircuitJsonCadModelAssetResolver.#assetPlaces(asset)
             const entry = {
                 asset,
+                places: places.length ? places : [...aliases],
                 canonical,
                 index: assetIndex,
                 materialized: false,
                 resolvedAsset: null
             }
-            for (const alias of CircuitJsonCadModelAssetResolver.#assetAliases(
-                asset
-            )) {
+            for (const alias of aliases) {
                 const exactPrevious = exact.get(alias)
                 if (!exactPrevious) {
                     exact.set(alias, entry)
@@ -702,45 +766,6 @@ export class CircuitJsonCadModelAssetResolver {
             }
         })
         return { exact, folded }
-    }
-
-    /**
-     * Copies a dense ordinary array without invoking element accessors.
-     * @param {unknown} value Array candidate.
-     * @returns {unknown[]}
-     */
-    static #denseArray(value) {
-        let descriptors
-        let prototype
-        try {
-            if (!Array.isArray(value)) return []
-            descriptors = Object.getOwnPropertyDescriptors(value)
-            prototype = Object.getPrototypeOf(value)
-        } catch {
-            return []
-        }
-        const length = descriptors.length?.value
-        if (
-            prototype !== Array.prototype ||
-            !Number.isSafeInteger(length) ||
-            length < 0
-        ) {
-            return []
-        }
-
-        const result = new Array(length)
-        for (let index = 0; index < length; index += 1) {
-            const descriptor = descriptors[String(index)]
-            if (
-                !descriptor ||
-                descriptor.enumerable !== true ||
-                !Object.hasOwn(descriptor, 'value')
-            ) {
-                return []
-            }
-            result[index] = descriptor.value
-        }
-        return result
     }
 
     /**
@@ -781,42 +806,40 @@ export class CircuitJsonCadModelAssetResolver {
      * @returns {Set<string>}
      */
     static #assetAliases(asset) {
-        const source = CircuitJsonCadModelAssetResolver.#ownData(
-            asset,
-            'source'
+        const name = CircuitJsonCadModelAssetResolver.#key(
+            CircuitJsonCadModelAssetResolver.#ownData(asset, 'name')
         )
-        const explicitAliases = CircuitJsonCadModelAssetResolver.#denseArray(
-            CircuitJsonCadModelAssetResolver.#ownData(asset, 'aliases')
-        ).filter((value) => typeof value === 'string')
-        return new Set(
-            [
-                CircuitJsonCadModelAssetResolver.#ownData(
-                    asset,
-                    'relativePath'
-                ),
-                CircuitJsonCadModelAssetResolver.#ownData(asset, 'sourceUrl'),
-                CircuitJsonCadModelAssetResolver.#ownData(asset, 'url'),
-                CircuitJsonCadModelAssetResolver.#ownData(asset, 'name'),
-                CircuitJsonCadModelAssetResolver.#ownData(source, 'entryName'),
-                CircuitJsonCadModelAssetResolver.#ownData(
-                    source,
-                    'projectRelativePath'
-                ),
-                CircuitJsonCadModelAssetResolver.#ownData(
-                    source,
-                    'project_relative_path'
-                ),
-                CircuitJsonCadModelAssetResolver.#ownData(
-                    source,
-                    'relativePath'
-                ),
-                CircuitJsonCadModelAssetResolver.#ownData(source, 'url'),
-                CircuitJsonCadModelAssetResolver.#ownData(source, 'uri'),
-                ...explicitAliases
-            ]
-                .map((value) => CircuitJsonCadModelAssetResolver.#key(value))
-                .filter(Boolean)
-        )
+        return new Set([
+            ...CircuitJsonCadModelAssetResolver.#assetPlaces(asset),
+            ...(name ? [name] : [])
+        ])
+    }
+
+    /**
+     * Reads the places under which a file is known. The display name is left
+     * out, as files in any folder can have it.
+     * @param {object} asset Asset row.
+     * @returns {string[]}
+     */
+    static #assetPlaces(asset) {
+        const read = CircuitJsonCadModelAssetResolver.#ownData
+        const source = read(asset, 'source')
+        return [
+            read(asset, 'relativePath'),
+            read(asset, 'sourceUrl'),
+            read(asset, 'url'),
+            read(source, 'entryName'),
+            read(source, 'projectRelativePath'),
+            read(source, 'project_relative_path'),
+            read(source, 'relativePath'),
+            read(source, 'url'),
+            read(source, 'uri'),
+            ...PcbScene3dDescriptorSafeRecord.array(
+                read(asset, 'aliases')
+            ).filter((value) => typeof value === 'string')
+        ]
+            .map((value) => CircuitJsonCadModelAssetResolver.#key(value))
+            .filter(Boolean)
     }
 
     /**
@@ -872,17 +895,7 @@ export class CircuitJsonCadModelAssetResolver {
      * @returns {boolean}
      */
     static #hasModelUrl(element) {
-        return [
-            'model_step_url',
-            'model_stp_url',
-            'model_3mf_url',
-            'model_wrl_url',
-            'model_vrml_url',
-            'model_glb_url',
-            'model_gltf_url',
-            'model_stl_url',
-            'model_obj_url'
-        ].some((field) =>
+        return MODEL_URL_FIELDS.some((field) =>
             String(
                 CircuitJsonCadModelAssetResolver.#ownData(element, field) || ''
             ).trim()

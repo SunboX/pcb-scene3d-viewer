@@ -25,6 +25,7 @@ import { PcbScene3dCircuitJsonThermalSpokeBuilder } from './PcbScene3dCircuitJso
 import { PcbScene3dCircuitJsonModelUrlResolver } from './PcbScene3dCircuitJsonModelUrlResolver.mjs'
 import { PcbScene3dCircuitJsonSolderPasteBuilder } from './PcbScene3dCircuitJsonSolderPasteBuilder.mjs'
 import { CircuitJsonCadModelAssetResolver } from './CircuitJsonCadModelAssetResolver.mjs'
+import { CircuitJsonLeftoverModelRows } from './CircuitJsonLeftoverModelRows.mjs'
 import { PcbScene3dDescriptorSafeRecord } from './PcbScene3dDescriptorSafeRecord.mjs'
 import { PcbScene3dCircuitJsonModelAsset } from './PcbScene3dCircuitJsonModelAsset.mjs'
 import { PcbScene3dCircuitJsonBodySize } from './PcbScene3dCircuitJsonBodySize.mjs'
@@ -105,14 +106,18 @@ export class PcbScene3dCircuitJsonAdapter {
      */
     static build(circuitJson, options = {}) {
         const context = PcbScene3dCircuitJsonAdapter.prepare(circuitJson)
-        const index = context.getIndex('elements')
+        const elements = context.getIndex('elements')
         const resolvedOptions =
-            PcbScene3dCircuitJsonAdapter.#hasExternalModelReferences(index)
+            PcbScene3dCircuitJsonAdapter.#hasExternalModelReferences(elements)
                 ? CircuitJsonCadModelAssetResolver.withContextAssetResolver(
                       options,
                       context
                   )
                 : options
+        const index = CircuitJsonLeftoverModelRows.omit(
+            elements,
+            resolvedOptions?.modelRowMatcher
+        )
         const conventions = PcbScene3dCircuitJsonRowConventions.resolve(
             index,
             context.source?.format

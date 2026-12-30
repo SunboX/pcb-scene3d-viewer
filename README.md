@@ -143,6 +143,9 @@ See the [2.2.24 release notes](docs/release-notes-v2.2.24.md).
 Version 2.2.25 gives texts in outline fonts the width that they have in Altium Designer. See the
 [2.2.25 release notes](docs/release-notes-v2.2.25.md).
 
+Version 2.2.26 no longer draws parts twice whose footprint still names an old model file. See the
+[2.2.26 release notes](docs/release-notes-v2.2.26.md).
+
 Version 2.2.23 keeps silver connector shells satin while their pins stay polished.
 See the [2.2.23 release notes](docs/release-notes-v2.2.23.md).
 

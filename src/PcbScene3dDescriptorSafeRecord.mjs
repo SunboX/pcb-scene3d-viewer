@@ -35,4 +35,43 @@ export class PcbScene3dDescriptorSafeRecord {
         }
         return result
     }
+
+    /**
+     * Copies a dense ordinary array without invoking element accessors.
+     * @param {unknown} value Array candidate.
+     * @returns {unknown[]}
+     */
+    static array(value) {
+        let descriptors
+        let prototype
+        try {
+            if (!Array.isArray(value)) return []
+            descriptors = Object.getOwnPropertyDescriptors(value)
+            prototype = Object.getPrototypeOf(value)
+        } catch {
+            return []
+        }
+        const length = descriptors.length?.value
+        if (
+            prototype !== Array.prototype ||
+            !Number.isSafeInteger(length) ||
+            length < 0
+        ) {
+            return []
+        }
+
+        const result = new Array(length)
+        for (let index = 0; index < length; index += 1) {
+            const descriptor = descriptors[String(index)]
+            if (
+                !descriptor ||
+                descriptor.enumerable !== true ||
+                !Object.hasOwn(descriptor, 'value')
+            ) {
+                return []
+            }
+            result[index] = descriptor.value
+        }
+        return result
+    }
 }
