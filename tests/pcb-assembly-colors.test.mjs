@@ -11,6 +11,7 @@ import { PcbAssemblyGltfWriter } from '../src/PcbAssemblyGltfWriter.mjs'
 import { PcbAssemblyModelMeshLoader } from '../src/PcbAssemblyModelMeshLoader.mjs'
 import { PcbAssemblyStepWriter } from '../src/PcbAssemblyStepWriter.mjs'
 import { PcbAssemblyWrlWriter } from '../src/PcbAssemblyWrlWriter.mjs'
+import { PcbScene3dCircuitJsonAdapter } from '../src/PcbScene3dCircuitJsonAdapter.mjs'
 import { PcbScene3dExternalModelGroupLoader } from '../src/PcbScene3dExternalModelGroupLoader.mjs'
 import { AssemblyExportFixtures } from './helpers/AssemblyExportFixtures.mjs'
 import { ColoredModelFixtures as Models } from './helpers/ColoredModelFixtures.mjs'
@@ -267,4 +268,51 @@ test('display colors survive the way into linear values and back', () => {
         [0, 1, 1, 0.5]
     )
     assert.deepEqual(PcbAssemblyColor.toDisplay([0, 1, 1, 0.5]).at(-1), 0.5)
+})
+
+test('every exported board has the solder mask color of its file', async () => {
+    const masks = ['#17396b', 'black', undefined]
+    const scene = PcbScene3dCircuitJsonAdapter.build(
+        masks.map((mask, index) => ({
+            type: 'pcb_board',
+            pcb_board_id: 'board_' + index,
+            width: 10,
+            height: 10,
+            thickness: 1.6,
+            center: { x: 12 * index, y: 0 },
+            solder_mask_color: mask
+        }))
+    )
+    const boards = async (boardColors) =>
+        (
+            await PcbAssemblyGeometryBuilder.build(scene, { boardColors })
+        ).meshes.filter(({ name }) => /^board-\d+$/u.test(name))
+    const meshes = await boards()
+    const glb = await reloadGlb(meshes)
+    const wrl = new VRMLLoader().parse(
+        PcbAssemblyWrlWriter.write({ meshes }),
+        ''
+    )
+    const step = await stepLoader.loadModel({
+        name: 'boards.step',
+        payloadText: PcbAssemblyStepWriter.write({ meshes })
+    })
+    const colors = ['17396b', '000000', '0d522e']
+
+    assert.deepEqual(
+        meshes.map(({ name }) => drawnColors(glb.getObjectByName(name))),
+        colors.map((color) => [color])
+    )
+    assert.deepEqual(drawnColors(wrl), [...colors].sort())
+    assert.deepEqual(
+        [
+            ...new Set(step.meshPayloads.map(({ color }) => Models.hex(color)))
+        ].sort(),
+        [...colors].sort()
+    )
+
+    // A color chosen for the display wins on all of them.
+    for (const { color } of await boards({ surfaceColor: 0xff0000 })) {
+        assert.deepEqual(color, [1, 0, 0])
+    }
 })

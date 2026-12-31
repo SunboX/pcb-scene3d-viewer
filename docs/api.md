@@ -421,7 +421,8 @@ returns a function from an assembly mesh to its owning component.
 for the STEP header.
 
 The builder accepts the same packed sRGB `boardColors` palette as the
-viewer. Copper lettering uses the track color on its face. Pads and vias
+viewer. Without `boardColors.surfaceColor`, every board body has the
+`surfaceColor` of its own contour, or the default green. Copper lettering uses the track color on its face. Pads and vias
 keep their metal finish. Set `separateBoardEdges: true` for a display export
 with a separate edge color. Keep it off for a closed CAD substrate.
 

@@ -5,12 +5,12 @@ import { PcbScene3dBoardMaterialPalette } from './PcbScene3dBoardMaterialPalette
 export class PcbAssemblyBoardPalette {
     /**
      * @param {import('./PcbScene3dBoardMaterialPalette.mjs').BoardColors} colors Display overrides.
-     * @param {number[]} surface Default board color.
+     * @param {number[]} surface Board color where neither a display override nor the board states one.
      * @param {number[]} copper Default copper finish.
      */
     constructor(colors, surface, copper) {
-        this.surface =
-            PcbAssemblyBoardPalette.#linear(colors?.surfaceColor) || surface
+        this.surface = surface
+        this.override = PcbAssemblyBoardPalette.#linear(colors?.surfaceColor)
         this.edge = PcbAssemblyBoardPalette.#linear(colors?.edgeColor)
         for (const side of ['top', 'bottom']) {
             const { tracks, fills } =
@@ -23,6 +23,20 @@ export class PcbAssemblyBoardPalette {
                 fills: PcbAssemblyBoardPalette.#linear(fills) || copper
             }
         }
+    }
+
+    /**
+     * Resolves the face color of one board in the order of the 3D view: the
+     * display override, then the solder mask of the board file.
+     * @param {{ surfaceColor?: number|null }} [contour] Board contour.
+     * @returns {number[]} Linear RGB.
+     */
+    face(contour) {
+        return (
+            this.override ||
+            PcbAssemblyBoardPalette.#linear(contour?.surfaceColor) ||
+            this.surface
+        )
     }
 
     /**

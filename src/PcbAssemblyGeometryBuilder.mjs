@@ -52,7 +52,7 @@ export class PcbAssemblyGeometryBuilder {
         )
         const boardMeshes = PcbAssemblyGeometryBuilder.#buildBoardMeshes(
             boardBodies,
-            palette.surface
+            palette
         )
         const boardAreas = boardBodies.flatMap(({ areas }) => areas)
         const openings = PcbAssemblyOpenings.ofBoard(
@@ -189,17 +189,17 @@ export class PcbAssemblyGeometryBuilder {
 
     /**
      * Builds substrate meshes.
-     * @param {{ thickness: number, areas: import('./PcbAssemblyAreaCut.mjs').Area[] }[]} bodies What the holes leave of each board contour.
-     * @param {number[]} color Linear board color.
+     * @param {{ contour: object, thickness: number, areas: import('./PcbAssemblyAreaCut.mjs').Area[] }[]} bodies What the holes leave of each board contour.
+     * @param {PcbAssemblyBoardPalette} palette Colors by face and layer.
      * @returns {object[]}
      */
-    static #buildBoardMeshes(bodies, color) {
-        const meshes = bodies.flatMap(({ thickness, areas }) =>
+    static #buildBoardMeshes(bodies, palette) {
+        const meshes = bodies.flatMap(({ contour, thickness, areas }) =>
             PcbAssemblyBoardSubstrateBuilder.prisms(
                 'board',
                 areas,
                 thickness,
-                color
+                palette.face(contour)
             )
         )
         return meshes.length === 1
