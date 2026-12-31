@@ -95,6 +95,14 @@ offset controls in the inspector. Edits are kept in memory for the mounted
 controller only and are forwarded to the runtime through
 `setComponentAdjustment()`.
 
+The eye beside the inspector title controls the entire component. When two
+or more external models have loaded on that component, each file also has
+its own eye. Repeated files have numbered rows. The
+`data-scene-3d-model-visibility` attribute holds the zero-based model index
+within the selected component. A host that supplies a runtime can call
+`hooks.onSelectedModelsChanged()` as models finish loading to refresh an
+already open inspector.
+
 The optional `onProgress(row)` callback reports how far the view has loaded.
 
 - `overall` is the finished share of the loading time, from 0 to 1. It never
@@ -243,6 +251,15 @@ visibility together. The solder setting also covers models that finish
 loading later. `PcbScene3dSelectionMarkerFactory.indexPads(scene)` returns
 a map keyed by component. Pass its pad list and `boardSurface: true` in
 the marker options to draw a footprint on a bare board.
+
+For components with several loaded models, the inspector shows an eye
+button for each placement. `runtime.getComponentModels(componentKey)`
+returns an array of `{ index, name, hidden }` entries for the current view.
+Use `runtime.setModelHidden(componentKey, index, hidden)` to change one
+entry. Indices follow the order in which the models finish loading. Two
+placements may use the same file. Query the indices again after loading a
+new scene. A component or group switch can hide a model without changing
+its own switch. The source document and exported files stay unchanged.
 
 For editable board colors, pass `separateCoveredCopper: true` in the
 palette of `PcbScene3dBoardMaterialPalette.forView(scene, colors)`. Optional

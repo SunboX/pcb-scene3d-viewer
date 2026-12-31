@@ -235,3 +235,90 @@ test('PcbScene3dController hides and restores the selected component', () => {
 
     controller.dispose()
 })
+
+test('the inspector lists loaded models independently even for repeated names and component references', async () => {
+    const root = new FakeSceneRootNode()
+    const panel = root.getSelectionNode()
+    const part = { designator: 'X1', componentKey: 'row_2' }
+    const models = [{ index: 0, name: 'case.step', hidden: false }]
+    let hooks
+    const changes = []
+    const controller = new PcbScene3dController(
+        new FakeViewportNode(root),
+        {},
+        {
+            sceneDescription: {
+                board: {},
+                components: [{ ...part, componentKey: 'row_1' }, part],
+                externalPlacements: [
+                    {
+                        ...part,
+                        externalModel: { name: 'case.step', format: 'step' }
+                    }
+                ],
+                detail: {}
+            },
+            createRuntime(_viewport, _scene, callbacks) {
+                hooks = callbacks
+                return {
+                    getComponentSourceType: () => 'external-model',
+                    getComponentModels: (key) =>
+                        key === part.componentKey ? models : [],
+                    setModelHidden(key, index, hidden) {
+                        changes.push({ key, index, hidden })
+                        models[index].hidden = hidden
+                    }
+                }
+            }
+        }
+    )
+    try {
+        controller.setSelectedComponent(part.componentKey)
+        assert.match(panel.innerHTML, /<dt>Model<\/dt><dd>case.step \(step\)/)
+        assert.doesNotMatch(panel.innerHTML, /data-scene-3d-model-visibility/)
+        // A second model loads without changing the source type, before ready.
+        models.push({ index: 1, name: 'case.step', hidden: false })
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        assert.doesNotMatch(panel.innerHTML, /<dt>Model<\/dt>/)
+        assert.match(
+            panel.innerHTML,
+            /data-scene-3d-component-visibility="row_2"/
+        )
+        assert.match(panel.innerHTML, /aria-label="Hide model 1. case.step"/)
+        assert.match(panel.innerHTML, /aria-label="Hide model 2. case.step"/)
+        assert.ok(
+            panel.innerHTML.indexOf('data-scene-3d-model-visibility="0"') <
+                panel.innerHTML.indexOf('<dl')
+        )
+        // Further placements can finish while the view is already interactive.
+        models.push({ index: 2, name: '<x "a">&.step', hidden: false })
+        hooks.onSelectedModelsChanged()
+        assert.match(panel.innerHTML, /data-scene-3d-model-visibility="2"/)
+        assert.match(panel.innerHTML, /&lt;x &quot;a&quot;&gt;&amp;.step/)
+        assert.doesNotMatch(panel.innerHTML, /<x /)
+        const button = {
+            getAttribute: (name) =>
+                name === 'data-scene-3d-model-visibility' ? '1' : null
+        }
+        const icon = {
+            closest: (selector) =>
+                selector === '[data-scene-3d-model-visibility]' ? button : null
+        }
+        panel.dispatchFrom('click', icon)
+        assert.match(
+            panel.innerHTML,
+            /aria-label="Show model 2. case.step"[^>]+aria-pressed="true"/
+        )
+        assert.match(panel.innerHTML, /aria-label="Hide model 1. case.step"/)
+        assert.match(panel.innerHTML, /aria-label="Hide selected component"/)
+        panel.dispatchFrom('click', icon)
+        assert.deepEqual(changes, [
+            { key: part.componentKey, index: 1, hidden: true },
+            { key: part.componentKey, index: 1, hidden: false }
+        ])
+        controller.setSelectedComponent('row_1')
+        assert.doesNotMatch(panel.innerHTML, /data-scene-3d-model-visibility/)
+    } finally {
+        controller.dispose()
+    }
+})

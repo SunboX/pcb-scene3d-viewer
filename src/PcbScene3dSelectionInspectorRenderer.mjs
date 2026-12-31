@@ -1,3 +1,5 @@
+/** @typedef {{ index: number, name: string, hidden: boolean }} InspectorModel */
+
 const SOURCE_TYPE_TEXT_KEYS = new Map([
     ['external-model', 'scene3d.externalModel'],
     ['static-body', 'scene3d.staticBody'],
@@ -71,7 +73,7 @@ export class PcbScene3dSelectionInspectorRenderer {
 
     /**
      * Renders selected component details and optional editable transform controls.
-     * @param {{ designator: string, hidden?: boolean, selection?: { sourceType?: string } | null, selectionEntry: { component: any | null, externalPlacement: any | null, staticBodyPlacement?: any | null }, adjustment: { scale: { x: number, y: number, z: number }, rotationDeg: { x: number, y: number, z: number }, offsetMil: { x: number, y: number, z: number } }, includeControls?: boolean, translate: (key: string) => string }} options Render options.
+     * @param {{ designator: string, hidden?: boolean, models?: InspectorModel[], selection?: { sourceType?: string } | null, selectionEntry: { component: any | null, externalPlacement: any | null, staticBodyPlacement?: any | null }, adjustment: { scale: { x: number, y: number, z: number }, rotationDeg: { x: number, y: number, z: number }, offsetMil: { x: number, y: number, z: number } }, includeControls?: boolean, translate: (key: string) => string }} options Render options.
      * @returns {string}
      */
     static renderSelected(options) {
@@ -84,7 +86,7 @@ export class PcbScene3dSelectionInspectorRenderer {
                 options.designator,
                 options.selectionEntry
             )
-        const hidden = options.hidden === true
+        const models = options.models?.length > 1 ? options.models : null
         const fields = [
             [options.translate('scene3d.designator'), displayDesignator],
             [
@@ -137,10 +139,12 @@ export class PcbScene3dSelectionInspectorRenderer {
             ],
             [
                 options.translate('scene3d.model'),
-                PcbScene3dSelectionInspectorRenderer.#formatModelName(
-                    externalPlacement,
-                    component
-                )
+                models
+                    ? ''
+                    : PcbScene3dSelectionInspectorRenderer.#formatModelName(
+                          externalPlacement,
+                          component
+                      )
             ],
             [
                 options.translate('scene3d.bodyPosition'),
@@ -181,13 +185,10 @@ export class PcbScene3dSelectionInspectorRenderer {
                 options.translate('scene3d.componentInspector')
             ) +
             '</h4>' +
-            PcbScene3dSelectionInspectorRenderer.#renderVisibilityToggle(
-                options.designator,
-                options.selection?.sourceType || '',
-                hidden,
-                options.translate
-            ) +
-            '</div><dl class="scene-3d__selection-list">' +
+            this.#renderVisibilityToggle(options) +
+            '</div>' +
+            (models ? this.#renderModels(options, models) : '') +
+            '<dl class="scene-3d__selection-list">' +
             fields
                 .map(
                     ([label, value]) =>
@@ -518,26 +519,77 @@ export class PcbScene3dSelectionInspectorRenderer {
     }
 
     /**
-     * Renders the selected-component visibility toggle.
-     * @param {string} designator Selected component designator.
-     * @param {string} sourceType Selection source type.
-     * @param {boolean} hidden Whether the component is hidden.
-     * @param {(key: string) => string} translate Translation lookup.
-     * @returns {string}
+     * Renders independently loaded models in their runtime order. For repeated
+     * files the placement number also distinguishes the buttons by voice.
+     * @param {object} options Selected component and translation lookup.
+     * @param {InspectorModel[]} models Loaded component models.
+     * @returns {string} Visibility controls.
      */
-    static #renderVisibilityToggle(designator, sourceType, hidden, translate) {
-        const label = hidden
-            ? translate('scene3d.showSelectedComponent')
-            : translate('scene3d.hideSelectedComponent')
+    static #renderModels(options, models) {
+        const heading = this.#escapeHtml(
+            options.translate('scene3d.externalModels')
+        )
+        const numberRows =
+            new Set(models.map((model) => model.name)).size < models.length
+        const rows = models.map((model) => {
+            const file = model.name || options.translate('scene3d.model')
+            const name =
+                numberRows || !model.name ? model.index + 1 + '. ' + file : file
+            const text = this.#escapeHtml(name)
+            return (
+                '<div class="scene-3d__selection-model">' +
+                '<span class="scene-3d__selection-model-name" title="' +
+                text +
+                '">' +
+                text +
+                '</span>' +
+                this.#renderVisibilityToggle(options, { ...model, name }) +
+                '</div>'
+            )
+        })
+        return (
+            '<div class="scene-3d__selection-models" role="group" aria-label="' +
+            heading +
+            '"><span aria-hidden="true">' +
+            heading +
+            '</span>' +
+            rows.join('') +
+            '</div>'
+        )
+    }
+
+    /**
+     * Renders the eye button for a component or one of its models.
+     * @param {{ designator: string, selection?: object, hidden?: boolean, translate: (key:string)=>string }} options Inspector state.
+     * @param {InspectorModel|null} [model] One loaded model within the component.
+     * @returns {string} Button markup.
+     */
+    static #renderVisibilityToggle(options, model = null) {
+        const hidden = model ? model.hidden : options.hidden === true
+        const label = model
+            ? options.translate(
+                  hidden ? 'scene3d.showModel' : 'scene3d.hideModel'
+              ) +
+              ' ' +
+              model.name
+            : options.translate(
+                  hidden
+                      ? 'scene3d.showSelectedComponent'
+                      : 'scene3d.hideSelectedComponent'
+              )
+        const attribute = model
+            ? 'data-scene-3d-model-visibility="' + this.#escapeHtml(model.index)
+            : 'data-scene-3d-component-visibility="' +
+              this.#escapeHtml(options.designator)
         const iconClass = hidden
             ? 'scene-3d__selection-eye-icon scene-3d__selection-eye-off-icon'
             : 'scene-3d__selection-eye-icon'
 
         return (
-            '<button class="scene-3d__selection-visibility" type="button" data-scene-3d-component-visibility="' +
-            PcbScene3dSelectionInspectorRenderer.#escapeHtml(designator) +
+            '<button class="scene-3d__selection-visibility" type="button" ' +
+            attribute +
             '" data-scene-3d-component-source="' +
-            PcbScene3dSelectionInspectorRenderer.#escapeHtml(sourceType) +
+            this.#escapeHtml(options.selection?.sourceType || '') +
             '" aria-label="' +
             PcbScene3dSelectionInspectorRenderer.#escapeHtml(label) +
             '" title="' +

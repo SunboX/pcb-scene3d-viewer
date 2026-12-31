@@ -3,7 +3,6 @@ import { PcbScene3dComponentKey } from './PcbScene3dComponentKey.mjs'
 import { PcbScene3dCameraGlide } from './PcbScene3dCameraGlide.mjs'
 import { PcbScene3dCameraRig } from './PcbScene3dCameraRig.mjs'
 import { PcbScene3dComponentVisibility } from './PcbScene3dComponentVisibility.mjs'
-import { PcbScene3dComponentAdjustment } from './PcbScene3dComponentAdjustment.mjs'
 import { PcbScene3dComponentAdjustmentRegistry } from './PcbScene3dComponentAdjustmentRegistry.mjs'
 import { PcbScene3dComponentBounds } from './PcbScene3dComponentBounds.mjs'
 import { PcbScene3dComponentPicker } from './PcbScene3dComponentPicker.mjs'
@@ -93,7 +92,7 @@ export class PcbScene3dRuntime {
     /**
      * @param {HTMLElement} viewportNode
      * @param {any} sceneDescription Scene description or CircuitJSON model.
-     * @param {{ setDiagnostics?: (messages: string[]) => void, setSelection?: (selection: any | null) => void, loadRuntimeModules?: () => Promise<{ THREE: any, OrbitControls: any }>, translate?: ((key: string) => string) | null, onProgress?: (row: { stage: string, completed?: number, total?: number, overall: number, model?: string, background?: boolean }) => void, modelLoaderOptions?: object, geometryWorkerOptions?: object, fitToView?: boolean }} [hooks]
+     * @param {{ setDiagnostics?: (messages: string[]) => void, setSelection?: (selection: any | null) => void, onSelectedModelsChanged?: () => void, loadRuntimeModules?: () => Promise<{ THREE: any, OrbitControls: any }>, translate?: ((key: string) => string) | null, onProgress?: (row: { stage: string, completed?: number, total?: number, overall: number, model?: string, background?: boolean }) => void, modelLoaderOptions?: object, geometryWorkerOptions?: object, fitToView?: boolean }} [hooks]
      */
     constructor(viewportNode, sceneDescription, hooks = {}) {
         const renderModel = PcbScene3dRenderModel.normalize(sceneDescription)
@@ -240,15 +239,27 @@ export class PcbScene3dRuntime {
     }
     /** @param {string} designator @param {boolean} hidden */
     setComponentHidden(designator, hidden) {
-        if (
-            !PcbScene3dComponentVisibility.setHidden(
-                this.#hiddenComponentDesignators,
-                designator,
-                hidden
-            )
-        ) {
-            return
-        }
+        const changed = PcbScene3dComponentVisibility.setHidden(
+            this.#hiddenComponentDesignators,
+            designator,
+            hidden
+        )
+        if (changed) this.#refreshComponents()
+    }
+    /** @param {string} key Component key. @returns {Array<{index:number,name:string,hidden:boolean}>} */
+    getComponentModels(key) {
+        return PcbScene3dComponentVisibility.models(
+            this.#selectionRoots.get(key)
+        )
+    }
+    /** @param {string} key Component key. @param {number} index Loaded placement. @param {boolean} hidden Hide flag. */
+    setModelHidden(key, index, hidden) {
+        const roots = this.#selectionRoots.get(key)
+        if (PcbScene3dComponentVisibility.setModelHidden(roots, index, hidden))
+            this.#refreshComponents()
+    }
+    /** Re-evaluate the selected and hidden roots together with their solder and shadows. */
+    #refreshComponents() {
         this.#applyToggleVisibility([['componentRevision']])
         this.#updateSelectionMarker()
         this.#render()
@@ -398,17 +409,7 @@ export class PcbScene3dRuntime {
     #createRenderer() {
         const THREE = this.#three
         const size = PcbScene3dViewportResize.resolveSize(this.#viewportNode)
-        this.#renderer = new THREE.WebGLRenderer({
-            antialias: true,
-            alpha: true,
-            stencil: true,
-            powerPreference: 'high-performance'
-        })
-        this.#renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
-        this.#renderer.setSize(size.width, size.height, false)
-        this.#renderer.domElement.className = 'scene-3d__canvas'
-        this.#renderer.domElement.style.width = '100%'
-        this.#renderer.domElement.style.height = '100%'
+        this.#renderer = PcbScene3dRuntimeHelpers.createRenderer(THREE, size)
         this.#scene = new THREE.Scene()
         this.#camera = this.#cameraRig.createCamera(
             THREE,
@@ -740,15 +741,17 @@ export class PcbScene3dRuntime {
                         this.#sceneDescription
                     )
                 )
+                PcbScene3dComponentVisibility.registerModel(
+                    placementGroup,
+                    placement.externalModel
+                )
                 this.#registerSelectionRoot(componentKey, placementGroup)
-                const targets =
-                    PcbScene3dComponentAdjustment.findTargets(placementGroup)
-                for (const target of targets) {
-                    this.#componentAdjustmentRegistry.register(
-                        componentKey,
-                        target
-                    )
-                }
+                if (componentKey && componentKey === this.#selectedDesignator)
+                    this.#hooks.onSelectedModelsChanged?.()
+                const targets = this.#componentAdjustmentRegistry.registerRoot(
+                    componentKey,
+                    placementGroup
+                )
                 this.#solder.register(placementGroup, targets, solder)
                 PcbScene3dModelSearchPlacement.registerRoot(
                     placement,
@@ -877,10 +880,7 @@ export class PcbScene3dRuntime {
             this.#three,
             this.#sceneDescription,
             this.#selectedDesignator,
-            PcbScene3dComponentVisibility.isHidden(
-                this.#hiddenComponentDesignators,
-                this.#selectedDesignator
-            ),
+            this.isComponentHidden(this.#selectedDesignator),
             PcbScene3dDetailCoordinateNormalizer.create(this.#sceneDescription),
             { color: SELECTION_HIGHLIGHT_COLOR }
         )
@@ -978,9 +978,7 @@ export class PcbScene3dRuntime {
             SELECTION_HIGHLIGHT_COLOR
         )
         this.#selectedDesignator = normalizedDesignator
-        this.#applyToggleVisibility([['componentRevision']])
-        this.#updateSelectionMarker()
-        this.#render()
+        this.#refreshComponents()
     }
 
     /**

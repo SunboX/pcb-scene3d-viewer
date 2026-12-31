@@ -3,6 +3,27 @@
  */
 export class PcbScene3dRuntimeHelpers {
     /**
+     * Creates the viewport canvas and applies the initial display resolution.
+     * @param {any} THREE Runtime graphics module.
+     * @param {{width:number,height:number}} size Viewport size in CSS pixels.
+     * @returns {any} WebGL renderer.
+     */
+    static createRenderer(THREE, size) {
+        const renderer = new THREE.WebGLRenderer({
+            antialias: true,
+            alpha: true,
+            stencil: true,
+            powerPreference: 'high-performance'
+        })
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+        renderer.setSize(size.width, size.height, false)
+        renderer.domElement.className = 'scene-3d__canvas'
+        renderer.domElement.style.width = '100%'
+        renderer.domElement.style.height = '100%'
+        return renderer
+    }
+
+    /**
      * Yields one turn so the browser can present a rendered frame.
      * @param {typeof globalThis} globalScope Runtime global object.
      * @returns {Promise<void>}

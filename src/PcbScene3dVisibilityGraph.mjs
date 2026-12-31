@@ -73,13 +73,16 @@ export class PcbScene3dVisibilityGraph {
                 name: 'render-groups',
                 computation: (current) => {
                     void current.groupRevision
-                    PcbScene3dRenderGroupVisibility.apply(current)
+                    PcbScene3dRenderGroupVisibility.applyGroups(current)
                 }
             },
             {
                 name: 'components',
                 computation: (current) => {
                     void current.componentRevision
+                    // A change to copper alone can skip this stage. All writes
+                    // to individual roots must run together when it does run.
+                    PcbScene3dRenderGroupVisibility.applyRoots(current)
                     PcbScene3dComponentVisibility.apply(current)
                 }
             }

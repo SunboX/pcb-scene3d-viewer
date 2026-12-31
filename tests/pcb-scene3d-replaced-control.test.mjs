@@ -131,3 +131,38 @@ test('hiding a part keeps the focus on its button', () => {
         panel.querySelector('[data-scene-3d-component-visibility]')
     )
 })
+
+test('the same model eye keeps keyboard focus without moving the panel', () => {
+    const attribute = 'data-scene-3d-model-visibility'
+    const { page, panel, render, press } = createPanel(attribute)
+    const normal = panel.querySelector
+    const current = () => normal('[' + attribute + ']')
+    const update = () => {
+        render()
+        current().getAttribute = (name) => (name === attribute ? '0' : null)
+    }
+    update()
+    panel.querySelector = (selector) =>
+        selector === '[' + attribute + '="0"]' ? current() : null
+    const binder = new PcbScene3dSelectionVisibilityBinder({
+        resolveDesignator: () => 'X1',
+        resolveModels: () => [
+            { index: 0, hidden: false },
+            { index: 1, hidden: false }
+        ],
+        setModelHidden: (key, index, hidden) =>
+            assert.deepEqual([key, index, hidden], ['X1', 0, true]),
+        refreshSelection: update
+    })
+    binder.bindSelectionNode(panel)
+    const original = current()
+    original.focus()
+    press()
+    assert.notEqual(page.activeElement, original)
+    assert.equal(page.activeElement, current())
+    assert.deepEqual(page.activeElement.focusOptions, {
+        preventScroll: true,
+        focusVisible: true
+    })
+    binder.dispose()
+})

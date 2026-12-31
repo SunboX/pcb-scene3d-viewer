@@ -1,7 +1,7 @@
 import { PcbScene3dReplacedControl } from './PcbScene3dReplacedControl.mjs'
 
 /**
- * Binds the selected-component visibility toggle in the inspector.
+ * Binds component and model visibility toggles in the inspector.
  */
 export class PcbScene3dSelectionVisibilityBinder {
     /** @type {HTMLElement | null} */
@@ -19,11 +19,17 @@ export class PcbScene3dSelectionVisibilityBinder {
     /** @type {(designator: string, hidden: boolean) => void} */
     #setHidden
 
+    /** @type {(key: string) => { index: number, hidden: boolean }[] | undefined} */
+    #resolveModels
+
+    /** @type {(key: string, index: number, hidden: boolean) => void} */
+    #setModelHidden
+
     /** @type {(designator: string, sourceType: string) => void} */
     #refreshSelection
 
     /**
-     * @param {{ resolveDesignator: () => string, resolveHidden: (designator: string) => boolean, setHidden: (designator: string, hidden: boolean) => void, refreshSelection: (designator: string, sourceType: string) => void }} options Binder callbacks.
+     * @param {{ resolveDesignator: () => string, resolveHidden: (designator: string) => boolean, setHidden: (designator: string, hidden: boolean) => void, resolveModels?: (key: string) => { index: number, hidden: boolean }[] | undefined, setModelHidden?: (key: string, index: number, hidden: boolean) => void, refreshSelection: (designator: string, sourceType: string) => void }} options Binder callbacks.
      */
     constructor(options) {
         this.#selectionNode = null
@@ -31,6 +37,8 @@ export class PcbScene3dSelectionVisibilityBinder {
         this.#resolveDesignator = options.resolveDesignator
         this.#resolveHidden = options.resolveHidden
         this.#setHidden = options.setHidden
+        this.#resolveModels = options.resolveModels
+        this.#setModelHidden = options.setModelHidden
         this.#refreshSelection = options.refreshSelection
     }
 
@@ -95,20 +103,39 @@ export class PcbScene3dSelectionVisibilityBinder {
             return
         }
 
-        this.#setHidden(designator, !this.#resolveHidden(designator))
+        const index = button.getAttribute('data-scene-3d-model-visibility')
+        const model =
+            index == null
+                ? null
+                : this.#resolveModels?.(designator)?.find(
+                      (entry) => String(entry.index) === index
+                  )
+        // A stale model control must never fall back to hiding the component.
+        if (index != null && !model) return
+
+        const selector = model
+            ? '[data-scene-3d-model-visibility="' + model.index + '"]'
+            : '[data-scene-3d-component-visibility]'
+        const source =
+            button.getAttribute('data-scene-3d-component-source') || ''
         PcbScene3dReplacedControl.use({
             control: button,
-            container: event?.currentTarget,
-            selector: '[data-scene-3d-component-visibility]',
-            action: () =>
-                this.#refreshSelection(
-                    designator,
-                    String(
-                        button?.getAttribute?.(
-                            'data-scene-3d-component-source'
-                        ) || ''
+            container: event.currentTarget,
+            selector,
+            action: () => {
+                if (model)
+                    this.#setModelHidden?.(
+                        designator,
+                        model.index,
+                        !model.hidden
                     )
-                )
+                else
+                    this.#setHidden(
+                        designator,
+                        !this.#resolveHidden(designator)
+                    )
+                this.#refreshSelection(designator, source)
+            }
         })
     }
 
@@ -118,12 +145,14 @@ export class PcbScene3dSelectionVisibilityBinder {
      * @returns {any | null}
      */
     static #closestVisibilityButton(target) {
-        const closest = target?.closest?.(
-            '[data-scene-3d-component-visibility]'
-        )
-        return closest ||
-            target?.getAttribute?.('data-scene-3d-component-visibility')
-            ? closest || target
-            : null
+        for (const attribute of [
+            'data-scene-3d-model-visibility',
+            'data-scene-3d-component-visibility'
+        ]) {
+            const button = target?.closest?.('[' + attribute + ']')
+            if (button) return button
+            if (target?.getAttribute?.(attribute) != null) return target
+        }
+        return null
     }
 }

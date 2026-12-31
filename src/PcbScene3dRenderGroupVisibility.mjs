@@ -13,6 +13,15 @@ export class PcbScene3dRenderGroupVisibility {
      * @returns {void}
      */
     static apply(state) {
+        PcbScene3dRenderGroupVisibility.applyGroups(state)
+        PcbScene3dRenderGroupVisibility.applyRoots(state)
+    }
+
+    /**
+     * Applies the parent switches without overwriting individual model choices.
+     * @param {object} state Visibility state.
+     */
+    static applyGroups(state) {
         const boardAssemblyActive =
             Boolean(state?.hasLoadedBoardAssemblyModel) &&
             Boolean(state?.toggles?.['external-models'])
@@ -46,11 +55,6 @@ export class PcbScene3dRenderGroupVisibility {
             showFallbackBodies
         )
 
-        PcbScene3dFallbackVisibility.applyVisibility(
-            state?.fallbackBodyRoots,
-            state?.loadedExternalModelDesignators,
-            state?.toggles
-        )
         PcbScene3dRenderGroupVisibility.#setVisible(
             state?.groups?.get('external-models'),
             Boolean(state?.toggles?.['external-models'])
@@ -58,6 +62,18 @@ export class PcbScene3dRenderGroupVisibility {
         PcbScene3dRenderGroupVisibility.#setVisible(
             state?.groups?.get('static-bodies'),
             state?.toggles?.['static-bodies'] !== false
+        )
+    }
+
+    /**
+     * Sets individual defaults in the same pass as selection and hiding.
+     * @param {object} state Visibility state.
+     */
+    static applyRoots(state) {
+        PcbScene3dFallbackVisibility.applyVisibility(
+            state?.fallbackBodyRoots,
+            state?.loadedExternalModelDesignators,
+            state?.toggles
         )
         PcbScene3dRenderGroupVisibility.#applyModelSearchExternalVisibility(
             state

@@ -47,6 +47,61 @@ export class PcbScene3dComponentVisibility {
     }
 
     /**
+     * Remember only the title on the independently placed root. A file can
+     * occur several times, even on one component, with different transforms.
+     * @param {any} root Placement group.
+     * @param {object} model External asset reference.
+     */
+    static registerModel(root, model) {
+        const path = String(model?.name || model?.relativePath || '')
+        root.userData ??= {}
+        root.userData.scene3dModelName = path.split(/[\\/]/).pop() || ''
+    }
+
+    /**
+     * Only successfully loaded models get an index. The selection set grows
+     * in insertion order, so later loads cannot change an existing index.
+     * @param {Set<any> | undefined} roots Selection roots for one component.
+     * @returns {any[]} External placements in this view.
+     */
+    static #models(roots) {
+        return Array.from(roots || []).filter(
+            (root) => typeof root?.userData?.scene3dModelName === 'string'
+        )
+    }
+
+    /**
+     * Read each model's own switch independently of group visibility.
+     * @param {Set<any> | undefined} roots Selection roots for one component.
+     * @returns {Array<{index:number, name:string, hidden:boolean}>}
+     */
+    static models(roots) {
+        return PcbScene3dComponentVisibility.#models(roots).map(
+            ({ userData }, index) => ({
+                index,
+                name: userData.scene3dModelName,
+                hidden: userData.scene3dModelHidden === true
+            })
+        )
+    }
+
+    /**
+     * Changes a single switch for the lifetime of the placement group.
+     * @param {Set<any> | undefined} roots Selection roots for one component.
+     * @param {number} index Model index returned by models().
+     * @param {boolean} hidden Whether to hide this model.
+     * @returns {boolean} Whether the scene needs a redraw.
+     */
+    static setModelHidden(roots, index, hidden) {
+        if (!Number.isInteger(index) || index < 0) return false
+        const root = PcbScene3dComponentVisibility.#models(roots)[index]
+        if (!root || Boolean(root.userData.scene3dModelHidden) === hidden)
+            return false
+        root.userData.scene3dModelHidden = hidden
+        return true
+    }
+
+    /**
      * Applies component visibility to all selectable render roots.
      * @param {{ selectionRoots?: Map<string, Set<any>>, selectedDesignator?: string, hiddenDesignators?: Set<string>, fallbackBodyRoots?: Map<string, Set<any>>, loadedExternalModelDesignators?: Set<string>, modelSearchExternalModelRoots?: Set<any>, toggles?: { 'external-models'?: boolean, 'fallback-bodies'?: boolean, 'model-search-models'?: boolean }, hasLoadedBoardAssemblyModel?: boolean }} state Visibility state.
      * @returns {void}
@@ -69,6 +124,7 @@ export class PcbScene3dComponentVisibility {
                 }
 
                 rootObject.visible =
+                    !rootObject.userData?.scene3dModelHidden &&
                     !PcbScene3dComponentVisibility.isHidden(
                         state?.hiddenDesignators,
                         designator

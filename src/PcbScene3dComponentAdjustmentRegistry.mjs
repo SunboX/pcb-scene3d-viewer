@@ -46,6 +46,19 @@ export class PcbScene3dComponentAdjustmentRegistry {
     }
 
     /**
+     * Registers every adjustment target on a loaded model before its solder
+     * contacts are attached to the same set of transforms.
+     * @param {string} key Component selection key.
+     * @param {any} root Model placement.
+     * @returns {any[]} Registered transform targets.
+     */
+    registerRoot(key, root) {
+        const targets = PcbScene3dComponentAdjustment.findTargets(root)
+        for (const target of targets) this.register(key, target)
+        return targets
+    }
+
+    /**
      * Registers one model-local transform adjustment target.
      * @param {string | undefined} designator Component designator.
      * @param {any} target Target object.

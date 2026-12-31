@@ -84,11 +84,12 @@ export class PcbScene3dController {
 
     /** @type {string} */
     #shownSourceType
+    #shownModelCount = 0
 
     /**
      * @param {HTMLElement} viewportNode
      * @param {any} documentModel
-     * @param {{ rootNode?: HTMLElement | null, documentId?: string, onComponentSelectionChange?: ((change: { documentId: string, componentKey: string, source?: string }) => void) | null, sessionAssets?: any[], autoSearchMissingModels?: boolean, circuitJson?: object[], sceneDescription?: any, fitToView?: boolean, boardColors?: import('./PcbScene3dBoardMaterialPalette.mjs').BoardColors, modelLoaderOptions?: object, buildScene?: (documentModel: any, options: { modelRegistry: any }) => any, createModelRegistry?: (documentModel: any, sessionAssets: any[]) => any, createRuntime?: (viewportNode: HTMLElement, sceneDescription: any, hooks: { setDiagnostics: (messages: string[]) => void, setSelection: (selection: any | null) => void, translate?: ((key: string) => string) | null, modelLoaderOptions?: object }) => { setPreset?: (preset: string) => void, setToggle?: (toggleName: string, enabled: boolean) => void, setSelectedNet?: (netName: string) => void, dispose?: () => void, whenReady?: () => Promise<void> | void }, scenePrepClient?: { prepareScene?: (documentModel: any, sessionAssets?: any[]) => Promise<any>, dispose?: () => void } | null, exportArchive?: (options: { archiveBaseName?: string, sceneDescription?: any }) => Promise<{ archiveName: string, archiveBytes: Uint8Array, exportedEntries: any[], skippedEntries: any[] }>, downloadArchive?: (archiveName: string, archiveBytes: Uint8Array) => Promise<void> | void, onProgress?: (row: { stage: string, completed?: number, total?: number, overall?: number, model?: string, background?: boolean }) => void, renderAdjustmentControlsInSelection?: boolean, setLoadingVisible?: (visible: boolean) => void, translate?: ((key: string) => string) | null }} [options]
+     * @param {{ rootNode?: HTMLElement | null, documentId?: string, onComponentSelectionChange?: ((change: { documentId: string, componentKey: string, source?: string }) => void) | null, sessionAssets?: any[], autoSearchMissingModels?: boolean, circuitJson?: object[], sceneDescription?: any, fitToView?: boolean, boardColors?: import('./PcbScene3dBoardMaterialPalette.mjs').BoardColors, modelLoaderOptions?: object, buildScene?: (documentModel: any, options: { modelRegistry: any }) => any, createModelRegistry?: (documentModel: any, sessionAssets: any[]) => any, createRuntime?: (viewportNode: HTMLElement, sceneDescription: any, hooks: { setDiagnostics: (messages: string[]) => void, setSelection: (selection: any | null) => void, onSelectedModelsChanged: () => void, translate?: ((key: string) => string) | null, modelLoaderOptions?: object }) => { setPreset?: (preset: string) => void, setToggle?: (toggleName: string, enabled: boolean) => void, setSelectedNet?: (netName: string) => void, dispose?: () => void, whenReady?: () => Promise<void> | void }, scenePrepClient?: { prepareScene?: (documentModel: any, sessionAssets?: any[]) => Promise<any>, dispose?: () => void } | null, exportArchive?: (options: { archiveBaseName?: string, sceneDescription?: any }) => Promise<{ archiveName: string, archiveBytes: Uint8Array, exportedEntries: any[], skippedEntries: any[] }>, downloadArchive?: (archiveName: string, archiveBytes: Uint8Array) => Promise<void> | void, onProgress?: (row: { stage: string, completed?: number, total?: number, overall?: number, model?: string, background?: boolean }) => void, renderAdjustmentControlsInSelection?: boolean, setLoadingVisible?: (visible: boolean) => void, translate?: ((key: string) => string) | null }} [options]
      */
     constructor(viewportNode, documentModel, options = {}) {
         this.#viewportNode = viewportNode
@@ -141,6 +142,7 @@ export class PcbScene3dController {
         this.#selectionIndex = new Map()
         this.#componentAdjustments = new Map()
         this.#selectedComponentKey = ''
+        const refreshSelection = this.#refreshSelection.bind(this)
         this.#adjustmentControls = new PcbScene3dAdjustmentControlBinder({
             resolveDesignator: () => this.#selectedComponentKey,
             resolveCurrentAdjustment: (designator) =>
@@ -161,14 +163,7 @@ export class PcbScene3dController {
                     suppressed ? '' : this.#selectedComponentKey
                 )
             },
-            refreshSelection: (designator, sourceType) => {
-                this.#setSelection({
-                    designator,
-                    sourceType:
-                        sourceType ||
-                        this.#resolveSelectionSourceType(designator)
-                })
-            }
+            refreshSelection
         })
         this.#visibilityControls = new PcbScene3dSelectionVisibilityBinder({
             resolveDesignator: () => this.#selectedComponentKey,
@@ -177,13 +172,10 @@ export class PcbScene3dController {
             setHidden: (designator, hidden) => {
                 this.#runtime?.setComponentHidden?.(designator, hidden)
             },
-            refreshSelection: (designator, source) => {
-                this.#setSelection({
-                    designator,
-                    sourceType:
-                        source || this.#resolveSelectionSourceType(designator)
-                })
-            }
+            resolveModels: (key) => this.#runtime?.getComponentModels?.(key),
+            setModelHidden: (key, index, hidden) =>
+                this.#runtime?.setModelHidden?.(key, index, hidden),
+            refreshSelection
         })
         this.#bindPresets()
         this.#setActivePresetButton('isometric')
@@ -469,7 +461,7 @@ export class PcbScene3dController {
     /**
      * Mounts the runtime for one prepared scene description.
      * @param {any} sceneDescription
-     * @param {{ fitToView?: boolean, boardColors?: import('./PcbScene3dBoardMaterialPalette.mjs').BoardColors, modelLoaderOptions?: object, createRuntime?: (viewportNode: HTMLElement, sceneDescription: any, hooks: { setDiagnostics: (messages: string[]) => void, setSelection: (selection: any | null) => void, translate?: ((key: string) => string) | null, modelLoaderOptions?: object }) => { setPreset?: (preset: string) => void, setToggle?: (toggleName: string, enabled: boolean) => void, setSelectedNet?: (netName: string) => void, dispose?: () => void, whenReady?: () => Promise<void> | void } }} options
+     * @param {{ fitToView?: boolean, boardColors?: import('./PcbScene3dBoardMaterialPalette.mjs').BoardColors, modelLoaderOptions?: object, createRuntime?: (viewportNode: HTMLElement, sceneDescription: any, hooks: { setDiagnostics: (messages: string[]) => void, setSelection: (selection: any | null) => void, onSelectedModelsChanged: () => void, translate?: ((key: string) => string) | null, modelLoaderOptions?: object }) => { setPreset?: (preset: string) => void, setToggle?: (toggleName: string, enabled: boolean) => void, setSelectedNet?: (netName: string) => void, dispose?: () => void, whenReady?: () => Promise<void> | void } }} options
      * @returns {void}
      */
     #mountScene(sceneDescription, options) {
@@ -493,6 +485,7 @@ export class PcbScene3dController {
             setDiagnostics: (messages) => this.#diagnostics.show(messages),
             setSelection: (selection) =>
                 this.#handleRuntimeSelection(selection),
+            onSelectedModelsChanged: () => this.#refreshLoadedSelection(),
             translate: this.#translate,
             fitToView: options.fitToView,
             modelLoaderOptions: options.modelLoaderOptions,
@@ -721,28 +714,38 @@ export class PcbScene3dController {
      */
     #showReady() {
         this.#isReady = true
-        if (
-            this.#selectedComponentKey &&
-            this.#shownSourceType !==
-                this.#resolveSelectionSourceType(this.#selectedComponentKey)
-        ) {
-            this.#refreshSelection()
-        }
+        this.#refreshLoadedSelection()
         this.#setLoadingVisible(false)
     }
 
+    /** Models can arrive after the initial view is ready. Skip unchanged panels. */
+    #refreshLoadedSelection() {
+        const key = this.#selectedComponentKey
+        if (!key || this.#isDisposed) return
+        const count = this.#runtime?.getComponentModels?.(key)?.length || 0
+        if (
+            this.#shownSourceType !== this.#resolveSelectionSourceType(key) ||
+            this.#shownModelCount !== (count > 1 ? count : 0)
+        )
+            this.#refreshSelection()
+    }
+
     /**
-     * Shows the stored selected component in the inspector.
-     * @returns {void}
+     * Repaints a pick after an adjustment, visibility or selection change.
+     * @param {string} [designator] Component key.
+     * @param {string} [sourceType] Picked source when available.
      */
-    #refreshSelection() {
+    #refreshSelection(
+        designator = this.#selectedComponentKey,
+        sourceType = ''
+    ) {
         this.#setSelection(
-            this.#selectedComponentKey
+            designator
                 ? {
-                      designator: this.#selectedComponentKey,
-                      sourceType: this.#resolveSelectionSourceType(
-                          this.#selectedComponentKey
-                      )
+                      designator,
+                      sourceType:
+                          sourceType ||
+                          this.#resolveSelectionSourceType(designator)
                   }
                 : null
         )
@@ -785,9 +788,12 @@ export class PcbScene3dController {
 
         const adjustment = this.#resolveCurrentAdjustment(designator)
         if (this.#selectionNode) {
+            const models = this.#runtime?.getComponentModels?.(designator) || []
+            this.#shownModelCount = models.length > 1 ? models.length : 0
             this.#selectionNode.innerHTML =
                 PcbScene3dSelectionInspectorRenderer.renderSelected({
                     designator,
+                    models,
                     hidden: Boolean(
                         this.#runtime?.isComponentHidden?.(designator)
                     ),
