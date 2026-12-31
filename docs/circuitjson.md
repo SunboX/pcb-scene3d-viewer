@@ -249,6 +249,12 @@ child `pcb_board` rows are not duplicated as substrate. Without panels, every
 aggregate bounds; `board.contours` carries each physical outline, thickness,
 and targeted cutouts for runtime rendering and assembly export.
 
+The 3D view reads `solder_mask_color` on each board. Use a CSS hex color
+such as `#183769` or a common color name such as `black`. The coating is
+opaque. The first contour supplies the mask tint for shared copper details.
+Unknown or missing colors use the default green. A view's
+`boardColors.surfaceColor` takes precedence over the file color.
+
 `cad_component` records with `show_as_bounding_box: true` are exported as
 procedural component bodies. If `size` or `model_size` is present, those
 dimensions drive the generated body; otherwise the paired `pcb_component`

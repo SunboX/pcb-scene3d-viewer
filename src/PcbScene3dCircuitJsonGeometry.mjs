@@ -5,6 +5,21 @@ const DEFAULT_BOARD_HEIGHT_MM = 25.4
 const DEFAULT_BOARD_THICKNESS_MM = 1.6
 const DEFAULT_FAUX_BOARD_SIZE_MM = 10
 const FAUX_BOARD_MARGIN_MM = 2
+// Common CSS mask colors. Scene preparation also runs in workers without a DOM.
+const MASK_COLORS = new Map([
+    ['black', 0x000000],
+    ['white', 0xffffff],
+    ['green', 0x008000],
+    ['blue', 0x0000ff],
+    ['red', 0xff0000],
+    ['yellow', 0xffff00],
+    ['purple', 0x800080],
+    ['orange', 0xffa500],
+    ['brown', 0xa52a2a],
+    ['gray', 0x808080],
+    ['grey', 0x808080],
+    ['pink', 0xffc0cb]
+])
 const CIRCLE_CUTOUT_POINTS = 32
 const DRILL_QUALITY_POINTS = {
     low: 16,
@@ -79,7 +94,7 @@ export class PcbScene3dCircuitJsonGeometry {
             segments: primary.segments,
             cutouts: PcbScene3dCircuitJsonGeometry.#uniqueCutouts(contours),
             contours,
-            surfaceColor: null,
+            surfaceColor: primary.surfaceColor,
             edgeColor: null
         }
     }
@@ -142,9 +157,31 @@ export class PcbScene3dCircuitJsonGeometry {
                 boardElement,
                 options
             ),
-            surfaceColor: null,
+            surfaceColor: PcbScene3dCircuitJsonGeometry.#maskColor(
+                boardElement?.solder_mask_color
+            ),
             edgeColor: null
         }
+    }
+
+    /**
+     * Reads an opaque solder mask. Keep black distinct from absent or invalid
+     * colors so the runtime can apply the default only where needed.
+     * @param {unknown} value CircuitJSON solder mask color.
+     * @returns {number|null} Packed sRGB or no authored color.
+     */
+    static #maskColor(value) {
+        if (typeof value !== 'string' || value.length > 64) return null
+        const token = value.trim().toLowerCase()
+        if (!token.startsWith('#')) return MASK_COLORS.get(token) ?? null
+        if (!/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.test(token))
+            return null
+        // The film is opaque even when a CSS or CAD color includes alpha.
+        const rgb =
+            token.length <= 5
+                ? token.slice(1, 4).replace(/./g, '$&$&')
+                : token.slice(1, 7)
+        return Number.parseInt(rgb, 16)
     }
 
     /**
