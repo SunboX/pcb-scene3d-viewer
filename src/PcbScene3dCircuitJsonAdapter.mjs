@@ -774,7 +774,7 @@ export class PcbScene3dCircuitJsonAdapter {
             embeddedFonts: [],
             silkscreen,
             ...(paste ? { paste } : {}),
-            ...PcbScene3dCircuitJsonMaskOpeningBuilder.detail(index),
+            ...PcbScene3dCircuitJsonMaskOpeningBuilder.detail(index, options),
             drillQuality: PcbScene3dCircuitJsonGeometry.normalizeDrillQuality(
                 options?.boardDrillQuality
             )

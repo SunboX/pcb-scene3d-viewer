@@ -1,4 +1,5 @@
 import { CircuitJsonUnits } from 'circuitjson-toolkit'
+import { PcbScene3dCircuitJsonCopperTextBuilder } from './PcbScene3dCircuitJsonCopperTextBuilder.mjs'
 import { PcbScene3dCircuitJsonSourceLayer } from './PcbScene3dCircuitJsonSourceLayer.mjs'
 import { PcbScene3dPadOutline } from './PcbScene3dPadOutline.mjs'
 
@@ -14,17 +15,18 @@ const SHAPE_TYPES = [
 const CORNER_STEPS = 12
 
 /**
- * Reads the shapes that a board or a footprint draws into its solder mask.
+ * Reads what a board or a footprint draws and writes into its solder mask.
  *
  * @typedef {import('./PcbScene3dDrawnMaskOpenings.mjs').MaskOpening} MaskOpening
  */
 export class PcbScene3dCircuitJsonMaskOpeningBuilder {
     /**
-     * Builds the field of a scene detail.
+     * Builds the fields of a scene detail.
      * @param {{ elementsByType: Map<string, object[]> }} index CircuitJSON index.
-     * @returns {{ maskOpenings?: MaskOpening[] }} Nothing for boards without such a drawing.
+     * @param {{ yAxis?: 'up' | 'down', bottomTextsMirrorAngles?: boolean }} [conventions] How the text rows count.
+     * @returns {{ maskOpenings?: MaskOpening[], maskTexts?: object[] }} Nothing for boards without such a drawing.
      */
-    static detail(index) {
+    static detail(index, conventions) {
         const maskOpenings = SHAPE_TYPES.flatMap(
             (type) => index.elementsByType.get(type) || []
         ).flatMap((row) => {
@@ -33,7 +35,13 @@ export class PcbScene3dCircuitJsonMaskOpeningBuilder {
                 ? PcbScene3dCircuitJsonMaskOpeningBuilder.#shape(row, side)
                 : []
         })
-        return maskOpenings.length ? { maskOpenings } : {}
+        return {
+            ...(maskOpenings.length ? { maskOpenings } : {}),
+            ...PcbScene3dCircuitJsonCopperTextBuilder.maskDetail(
+                index,
+                conventions
+            )
+        }
     }
 
     /**

@@ -41,7 +41,7 @@ export class PcbAssemblyGeometryBuilder {
      * @returns {Promise<{ meshes: object[], diagnostics: object[] }>}
      */
     static async build(sceneDescription, options = {}) {
-        const renderSceneDescription = PcbScene3dDrawnMaskOpenings.applyToVias(
+        const renderSceneDescription = PcbScene3dDrawnMaskOpenings.apply(
             PcbScene3dExternalPlacementDefaults.apply(sceneDescription)
         )
         const diagnostics = []

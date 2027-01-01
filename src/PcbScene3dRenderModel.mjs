@@ -7,7 +7,7 @@ export class PcbScene3dRenderModel {
     /**
      * @param {any} sceneDescription Scene description or CircuitJSON model.
      * @param {object} [options] Options forwarded to CircuitJSON adaptation.
-     * @returns {any} Scene with placement defaults and with the vias opened that lie in drawn mask openings.
+     * @returns {any} Scene with placement defaults whose drawings and texts on the mask layers open the mask.
      */
     static normalize(sceneDescription, options) {
         const normalizedScene =
@@ -16,7 +16,7 @@ export class PcbScene3dRenderModel {
             )
                 ? PcbScene3dCircuitJsonAdapter.build(sceneDescription, options)
                 : sceneDescription
-        return PcbScene3dDrawnMaskOpenings.applyToVias(
+        return PcbScene3dDrawnMaskOpenings.apply(
             PcbScene3dExternalPlacementDefaults.apply(normalizedScene)
         )
     }

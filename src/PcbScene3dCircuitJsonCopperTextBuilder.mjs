@@ -45,6 +45,42 @@ export class PcbScene3dCircuitJsonCopperTextBuilder {
     }
 
     /**
+     * Builds the texts that open the solder mask. Inverted ones would open the
+     * frame around their letters, which their rows do not state.
+     * @param {{ elementsByType: Map<string, object[]> }} index CircuitJSON index.
+     * @param {{ yAxis?: 'up' | 'down', bottomTextsMirrorAngles?: boolean }} [conventions] How the rows count.
+     * @returns {{ maskTexts?: object[] }} Nothing for boards without such a text.
+     */
+    static maskDetail(index, conventions = {}) {
+        const maskTexts = TEXT_TYPES.flatMap(
+            (type) => index.elementsByType.get(type) || []
+        ).flatMap((text) => {
+            const side = PcbScene3dCircuitJsonCopperTextBuilder.#maskSide(text)
+            return side &&
+                text.is_knockout !== true &&
+                PcbScene3dCircuitJsonCopperTextBuilder.#isVisibleText(text)
+                ? [
+                      {
+                          side,
+                          ...PcbScene3dCircuitJsonCopperTextBuilder.#sceneFields(
+                              PcbScene3dCircuitJsonCopperTextBuilder.#textGeometry(
+                                  text,
+                                  side
+                              ),
+                              side,
+                              conventions
+                          ),
+                          ...PcbScene3dCircuitJsonCopperTextBuilder.#letters(
+                              text
+                          )
+                      }
+                  ]
+                : []
+        })
+        return maskTexts.length ? { maskTexts } : {}
+    }
+
+    /**
      * Indexes projected mask geometry by side and exact rendered text.
      * @param {object[]} maskTexts Solder-mask source text rows.
      * @returns {Map<string, object[]>}
@@ -130,17 +166,53 @@ export class PcbScene3dCircuitJsonCopperTextBuilder {
         return {
             sourceId: PcbScene3dCircuitJsonCopperTextBuilder.#sourceId(text),
             sourceType: String(text?.source_type || text?.sourceType || ''),
-            ...geometry,
-            ...PcbScene3dCircuitJsonRowConventions.textFields(
-                conventions,
+            ...PcbScene3dCircuitJsonCopperTextBuilder.#sceneFields(
                 geometry,
-                side
+                side,
+                conventions
             ),
             layer: side === 'bottom' ? 'B.Cu' : 'F.Cu',
             side: side === 'bottom' ? 'back' : 'front',
             layerId: PcbScene3dCircuitJsonLayer.layerId(side),
             hasSolderMask: !solderMaskOpening,
             solderMaskOpening
+        }
+    }
+
+    /**
+     * Reads the letters of a text in an outline font that its row states.
+     * @param {{ letter_outlines?: { x: number, y: number }[][][] }} text CircuitJSON text element.
+     * @returns {{ letterOutlines?: { x: number, y: number }[][][] }} Shapes, each an outer ring and its holes.
+     */
+    static #letters({ letter_outlines: letters }) {
+        if (!Array.isArray(letters) || !letters.length) return {}
+        return {
+            letterOutlines: letters.map((rings) =>
+                rings.map((ring) =>
+                    ring.map(({ x, y }) => ({
+                        x: CircuitJsonUnits.mmToMil(x, 0),
+                        y: CircuitJsonUnits.mmToMil(y, 0)
+                    }))
+                )
+            )
+        }
+    }
+
+    /**
+     * Completes the geometry of a text with the way that its row counts.
+     * @param {object} geometry Text geometry.
+     * @param {'top' | 'bottom'} side Board side that shows the text.
+     * @param {{ yAxis?: 'up' | 'down', bottomTextsMirrorAngles?: boolean }} conventions How the rows count.
+     * @returns {object}
+     */
+    static #sceneFields(geometry, side, conventions) {
+        return {
+            ...geometry,
+            ...PcbScene3dCircuitJsonRowConventions.textFields(
+                conventions,
+                geometry,
+                side
+            )
         }
     }
 

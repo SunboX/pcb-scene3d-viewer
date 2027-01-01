@@ -1,6 +1,7 @@
 import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
 import { PcbScene3dContourIndex } from './PcbScene3dContourIndex.mjs'
 import { PcbScene3dHoleUnion } from './PcbScene3dHoleUnion.mjs'
+import { PcbScene3dMaskTexts } from './PcbScene3dMaskTexts.mjs'
 import { PcbScene3dPadOutline } from './PcbScene3dPadOutline.mjs'
 import { PcbScene3dViaLayerSpan } from './PcbScene3dViaLayerSpan.mjs'
 
@@ -37,12 +38,25 @@ export class PcbScene3dDrawnMaskOpenings {
     }
 
     /**
+     * Opens the mask of a scene where its board draws or writes into it.
+     * @param {object | null | undefined} scene Scene description.
+     * @returns {object | null | undefined} The scene itself if nothing changes.
+     */
+    static apply(scene) {
+        return PcbScene3dDrawnMaskOpenings.#openVias(
+            scene?.detail?.maskTexts
+                ? { ...scene, detail: PcbScene3dMaskTexts.open(scene.detail) }
+                : scene
+        )
+    }
+
+    /**
      * Opens the faces of vias whose whole copper lies in drawn openings. The
      * tenting of a via states only that the via itself opens no mask.
      * @param {object | null | undefined} scene Scene description.
      * @returns {object | null | undefined} The scene itself if no via changes.
      */
-    static applyToVias(scene) {
+    static #openVias(scene) {
         const { maskOpenings, vias } = scene?.detail || {}
         if (!maskOpenings?.length || !vias?.length) return scene
 

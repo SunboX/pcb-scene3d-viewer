@@ -36,6 +36,7 @@ toolkits are responsible for creating this data.
         polygons: [],
         copperTexts: [],
         maskOpenings: [], // optional
+        maskTexts: [], // optional
         silkscreen: {
             top: {},
             bottom: {}
@@ -456,6 +457,18 @@ bare. A covered via becomes bare where the openings hold all of its copper; its
 tenting only says that the via itself opens no mask. Entries must not change
 after the first use. CircuitJSON boards state these shapes as notes on `F.Mask`
 and `B.Mask`, and `PcbScene3dCircuitJsonAdapter` reads them from there.
+
+`detail.maskTexts` holds the texts on the solder mask layers, with the fields of
+`detail.copperTexts` and a `side` of `top` or `bottom`. The viewer turns their
+letters into openings. A text can state their shapes as `letterOutlines`, a list
+of shapes that are each an outer ring and its holes, all with places of the
+detail. CircuitJSON rows of kicad-toolkit state them as `letter_outlines`, since
+KiCad stores the letters of outline fonts. Without them the letters have the
+shapes of exported texts, so those of outline fonts are written in the stroke
+font at the size of their own.
+
+A text in an outline font often stands on the copper below as well, with the same
+place, size, and font. Then the copper text is bare as a whole, in its own font.
 
 Filled `contours` may contain point loops or line/arc segment loops. Segment
 records are recognized by their type or start endpoint before point conversion;

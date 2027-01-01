@@ -36,7 +36,7 @@ export class PcbAssemblyTextMeshBuilder {
      */
     static build(name, text, z, thickness, color, openings) {
         const shapes = openings.cut(
-            PcbAssemblyTextMeshBuilder.#shapes(text).map(
+            PcbAssemblyTextMeshBuilder.shapes(text).map(
                 ([outer, ...holes]) => ({ outer, holes })
             )
         )
@@ -60,7 +60,7 @@ export class PcbAssemblyTextMeshBuilder {
      * @param {object} text Text primitive of the scene.
      * @returns {number[][][][]} Outer loop and holes of every shape.
      */
-    static #shapes(text) {
+    static shapes(text) {
         if (!PcbScene3dTrueTypeTextFactory.isTrueTypeText(text)) {
             return PcbAssemblyTextMeshBuilder.#union(
                 PcbAssemblyTextMeshBuilder.#strokePolygons(text)
