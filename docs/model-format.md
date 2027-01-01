@@ -35,6 +35,7 @@ toolkits are responsible for creating this data.
         vias: [],
         polygons: [],
         copperTexts: [],
+        maskOpenings: [], // optional
         silkscreen: {
             top: {},
             bottom: {}
@@ -435,6 +436,26 @@ truthy field adds a solder-mask ring on that board surface while the plated
 through-hole barrel remains copper. A mixed via therefore renders one covered
 annulus and one exposed annulus; a via with both fields explicitly false stays
 on the exposed-copper path. The source toolkit owns this classification.
+
+`detail.maskOpenings` holds what a board or a footprint draws into its solder
+mask beside the openings of its pads and vias. Each entry is a shape of one face:
+
+```js
+{
+    side: 'top', // or 'bottom'
+    points: [{ x, y }], // like all places of the detail
+    isFilled: true, // the area within the points is open
+    width: 0, // a line of this width along the points is open as well
+    holes: [[{ x, y }]] // optional places that stay covered
+}
+```
+
+An outline with a width states its first point again at its end. The mask of the
+3D view and of exported assemblies is open there, and copper in such a place is
+bare. A covered via becomes bare where the openings hold all of its copper; its
+tenting only says that the via itself opens no mask. Entries must not change
+after the first use. CircuitJSON boards state these shapes as notes on `F.Mask`
+and `B.Mask`, and `PcbScene3dCircuitJsonAdapter` reads them from there.
 
 Filled `contours` may contain point loops or line/arc segment loops. Segment
 records are recognized by their type or start endpoint before point conversion;

@@ -147,7 +147,8 @@ export class PcbScene3dCopperFactory {
                 ),
                 copperTexts: detail?.copperTexts || [],
                 pads: lands?.pads,
-                vias: lands?.vias
+                vias: lands?.vias,
+                maskOpenings: lands?.maskOpenings
             },
             Math.abs(Number(topZ || 0)),
             normalizeBoardPoint,
@@ -171,7 +172,8 @@ export class PcbScene3dCopperFactory {
                 ),
                 copperTexts: detail?.copperTexts || [],
                 pads: lands?.pads,
-                vias: lands?.vias
+                vias: lands?.vias,
+                maskOpenings: lands?.maskOpenings
             },
             Math.abs(Number(bottomZ || 0)),
             normalizeBoardPoint,

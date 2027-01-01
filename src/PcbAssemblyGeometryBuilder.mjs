@@ -16,6 +16,7 @@ import { PcbAssemblySilkscreenClip } from './PcbAssemblySilkscreenClip.mjs'
 import { PcbAssemblyTextMeshBuilder } from './PcbAssemblyTextMeshBuilder.mjs'
 import { PcbAssemblyTrackLines } from './PcbAssemblyTrackLines.mjs'
 import { PcbAssemblyViaMeshBuilder } from './PcbAssemblyViaMeshBuilder.mjs'
+import { PcbScene3dDrawnMaskOpenings } from './PcbScene3dDrawnMaskOpenings.mjs'
 import { PcbScene3dExternalPlacementDefaults } from './PcbScene3dExternalPlacementDefaults.mjs'
 
 const COPPER_THICKNESS_MIL = 2.2
@@ -40,8 +41,9 @@ export class PcbAssemblyGeometryBuilder {
      * @returns {Promise<{ meshes: object[], diagnostics: object[] }>}
      */
     static async build(sceneDescription, options = {}) {
-        const renderSceneDescription =
+        const renderSceneDescription = PcbScene3dDrawnMaskOpenings.applyToVias(
             PcbScene3dExternalPlacementDefaults.apply(sceneDescription)
+        )
         const diagnostics = []
         const progress = options.progress || null
         const boardBodies = PcbAssemblyGeometryBuilder.#boardBodies(

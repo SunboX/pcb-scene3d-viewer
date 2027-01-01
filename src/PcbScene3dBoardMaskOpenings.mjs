@@ -1,3 +1,4 @@
+import { PcbScene3dDrawnMaskOpenings } from './PcbScene3dDrawnMaskOpenings.mjs'
 import { PcbScene3dPadCopperSide } from './PcbScene3dPadCopperSide.mjs'
 import { PcbScene3dPadFactory } from './PcbScene3dPadFactory.mjs'
 import { PcbScene3dPadOutline } from './PcbScene3dPadOutline.mjs'
@@ -8,7 +9,8 @@ import { PcbScene3dViaLayerSpan } from './PcbScene3dViaLayerSpan.mjs'
 /** Finds where an authored mask opening can expose the laminate beside copper. */
 export class PcbScene3dBoardMaskOpenings {
     /**
-     * Only clearances and mask-only apertures reveal substrate. When a pad
+     * Only clearances, mask-only apertures, and openings that were drawn into
+     * the mask reveal substrate. When a pad
      * completely covers its aperture, its own mesh already hides the film.
      * @param {object} detail Board primitives in mils.
      * @param {'top' | 'bottom'} side Board face.
@@ -27,6 +29,16 @@ export class PcbScene3dBoardMaskOpenings {
      * @yields {{ points: { x:number, y:number }[], clearance: number }} One aperture loop.
      */
     static *#apertures(detail, side, normalize) {
+        for (const shape of detail?.maskOpenings || []) {
+            if (shape.side !== side) continue
+            for (const points of PcbScene3dDrawnMaskOpenings.loops(shape)) {
+                yield {
+                    clearance: 0,
+                    points: points.map(({ x, y }) => normalize(x, y))
+                }
+            }
+        }
+
         const bottom = side === 'bottom'
         const tented = bottom ? 'isTentingBottom' : 'isTentingTop'
         const open = bottom

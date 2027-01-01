@@ -5,6 +5,8 @@ import { PcbScene3dAabbIndex } from './PcbScene3dAabbIndex.mjs'
  */
 export class PcbScene3dPolygonOverlap {
     static #DEFAULT_EPSILON = 0.001
+    /** Distance at which edges still count as near each other. */
+    static #EDGE_REACH = 0.05
 
     /**
      * Returns polygons that overlap at least one sibling polygon.
@@ -58,33 +60,66 @@ export class PcbScene3dPolygonOverlap {
     }
 
     /**
-     * Returns true when two polygon interiors or borders overlap. Their bounds
-     * are known to do so.
+     * Returns true when two polygon interiors or borders overlap. Polygons
+     * whose borders do not meet are apart, or one holds the other completely,
+     * so that one point of each tells which. Borders can meet only where the
+     * bounds of both polygons do.
      * @param {{ x: number, y: number }[]} first
      * @param {{ x: number, y: number }[]} second
      * @param {number} [epsilon]
      * @returns {boolean}
      */
     static overlap(first, second, epsilon = this.#DEFAULT_EPSILON) {
+        if (
+            this.#isPointInsideOrOnPolygon(first[0], second, epsilon) ||
+            this.#isPointInsideOrOnPolygon(second[0], first, epsilon)
+        ) {
+            return true
+        }
+
+        const others = this.#edgesWithin(second, this.bounds(first))
         return (
-            first.some((point) =>
-                this.#isPointInsideOrOnPolygon(point, second, epsilon)
-            ) ||
-            second.some((point) =>
-                this.#isPointInsideOrOnPolygon(point, first, epsilon)
-            ) ||
-            first.some((start, index) =>
-                second.some((otherStart, otherIndex) =>
-                    this.#segmentsIntersect(
-                        start,
-                        first[(index + 1) % first.length],
-                        otherStart,
-                        second[(otherIndex + 1) % second.length],
-                        epsilon
-                    )
+            others.length > 0 &&
+            this.#edgesWithin(first, this.bounds(second)).some((edge) =>
+                others.some(
+                    (other) =>
+                        this.#boundsOverlap(edge, other, this.#EDGE_REACH) &&
+                        this.#segmentsIntersect(
+                            edge.start,
+                            edge.end,
+                            other.start,
+                            other.end,
+                            epsilon
+                        )
                 )
             )
         )
+    }
+
+    /**
+     * Lists the edges of a polygon that reach into bounds.
+     * @param {{ x: number, y: number }[]} polygon
+     * @param {{ minX: number, maxX: number, minY: number, maxY: number }} bounds
+     * @returns {{ start: { x: number, y: number }, end: { x: number, y: number }, minX: number, maxX: number, minY: number, maxY: number }[]}
+     */
+    static #edgesWithin(polygon, bounds) {
+        const edges = []
+        for (let index = 0; index < polygon.length; index += 1) {
+            const start = polygon[index]
+            const end = polygon[(index + 1) % polygon.length]
+            const edge = {
+                start,
+                end,
+                minX: Math.min(start.x, end.x),
+                maxX: Math.max(start.x, end.x),
+                minY: Math.min(start.y, end.y),
+                maxY: Math.max(start.y, end.y)
+            }
+            if (this.#boundsOverlap(edge, bounds, this.#EDGE_REACH)) {
+                edges.push(edge)
+            }
+        }
+        return edges
     }
 
     /**

@@ -41,6 +41,8 @@ scene descriptions.
   pour. Keep the middle of the core and plated walls independent.
   The shaded board has no line overlay on its perimeter. Only print on the
   face towards the camera is visible, including during free rotation.
+- Shapes that a board draws into its solder mask open it. Copper below them is
+  bare in the interactive view and in assembly exports.
 - Board, copper, via, drill, silkscreen, solder-mask, and fallback package mesh
   factories.
 - The interactive view and assembly exports clip silkscreen strokes, fills

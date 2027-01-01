@@ -17,7 +17,7 @@ import { PcbScene3dViaLayerSpan } from './PcbScene3dViaLayerSpan.mjs'
  *
  * @typedef {import('./PcbAssemblyAreaCut.mjs').Area} Area
  * @typedef {{ suffix: string, color: number[], openings: Pick<PcbAssemblyOpenings, 'cut'> }} CutPart Piece of a shape in one color: what its name adds to that of the shape, and the cutter for its builder.
- * @typedef {{ bodies: PcbAssemblyOpenings, openings: PcbAssemblyOpenings }} BarePlaces Bare shapes with a body of their own, and openings of the mask around them.
+ * @typedef {{ bodies: PcbAssemblyOpenings, openings: PcbAssemblyOpenings, vias: PcbAssemblyOpenings }} BarePlaces Bare shapes with a body of their own, openings of the mask around them, and covered vias.
  */
 export class PcbAssemblyCopperFinish {
     static #SIDES = ['top', 'bottom']
@@ -80,8 +80,7 @@ export class PcbAssemblyCopperFinish {
             return { areas, color: this.#plain(side, role), bare: [] }
         }
 
-        const { bodies, openings } = this.#bare[side]
-        const { outside, inside } = openings.split(bodies.cut(areas))
+        const { outside, inside } = this.#split(side, areas)
         return {
             areas: outside,
             color: this.#palette.covered(side, role, areas[0].outer),
@@ -161,8 +160,7 @@ export class PcbAssemblyCopperFinish {
      * @returns {CutPart[]}
      */
     #cutParts(item, side, holes) {
-        const { bodies, openings } = this.#bare[side]
-        const split = (areas) => openings.split(bodies.cut(holes.cut(areas)))
+        const split = (areas) => this.#split(side, holes.cut(areas))
         return [
             {
                 suffix: '',
@@ -179,6 +177,20 @@ export class PcbAssemblyCopperFinish {
                 openings: { cut: (areas) => split(areas).inside }
             }
         ]
+    }
+
+    /**
+     * Divides areas at the openings of the mask. Bare bodies take the place of
+     * covered ones. A covered via that lies partly in an opening takes the
+     * place of the bare piece, so that no two colors share one surface.
+     * @param {'top' | 'bottom'} side Board face.
+     * @param {Area[]} areas Areas of covered copper.
+     * @returns {{ outside: Area[], inside: Area[] }}
+     */
+    #split(side, areas) {
+        const { bodies, openings, vias } = this.#bare[side]
+        const { outside, inside } = openings.split(bodies.cut(areas))
+        return { outside, inside: inside.length ? vias.cut(inside) : inside }
     }
 
     /**
@@ -217,7 +229,10 @@ export class PcbAssemblyCopperFinish {
         return Object.fromEntries(
             PcbAssemblyCopperFinish.#SIDES.map((side) => {
                 const bodies = this.#openShapes(detail, side)
-                const openings = []
+                const openings = PcbAssemblyCopperFinish.#maskLoops(
+                    { maskOpenings: detail.maskOpenings },
+                    side
+                )
                 for (const pad of detail.pads || []) {
                     if (PcbAssemblyCopperFinish.#isClosed(pad, side)) continue
 
@@ -233,12 +248,16 @@ export class PcbAssemblyCopperFinish {
                         )
                     }
                 }
+                const vias = []
                 for (const via of detail.vias || []) {
                     if (
                         via?.barrelOnly ||
-                        this.#isViaCovered(via, side) ||
                         !PcbScene3dViaLayerSpan.reachesSide(via, side)
                     ) {
+                        continue
+                    }
+                    if (this.#isViaCovered(via, side)) {
+                        vias.push(PcbAssemblyViaMeshBuilder.loop(via))
                         continue
                     }
                     openings.push(
@@ -253,7 +272,8 @@ export class PcbAssemblyCopperFinish {
                     side,
                     {
                         bodies: new PcbAssemblyOpenings(bodies),
-                        openings: new PcbAssemblyOpenings(openings)
+                        openings: new PcbAssemblyOpenings(openings),
+                        vias: new PcbAssemblyOpenings(vias)
                     }
                 ]
             })
@@ -307,8 +327,9 @@ export class PcbAssemblyCopperFinish {
     }
 
     /**
-     * Returns the openings of the mask that reach past pads or vias.
-     * @param {{ pads?: object[], vias?: object[] }} detail Pads or vias.
+     * Returns the openings of the mask that were drawn or reach past pads or
+     * vias.
+     * @param {{ pads?: object[], vias?: object[], maskOpenings?: object[] }} detail Pads, vias, or drawn openings.
      * @param {'top' | 'bottom'} side Board face.
      * @returns {number[][][]}
      */

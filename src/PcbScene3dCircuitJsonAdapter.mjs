@@ -15,6 +15,7 @@ import { PcbScene3dCircuitJsonCopperTextBuilder } from './PcbScene3dCircuitJsonC
 import { PcbScene3dCircuitJsonSilkscreenDetailBuilder } from './PcbScene3dCircuitJsonSilkscreenDetailBuilder.mjs'
 import { PcbScene3dFootprintBodyBuilder } from './PcbScene3dFootprintBodyBuilder.mjs'
 import { PcbScene3dCircuitJsonLayer } from './PcbScene3dCircuitJsonLayer.mjs'
+import { PcbScene3dCircuitJsonMaskOpeningBuilder } from './PcbScene3dCircuitJsonMaskOpeningBuilder.mjs'
 import { PcbScene3dCircuitJsonNetNames } from './PcbScene3dCircuitJsonNetNames.mjs'
 import { PcbScene3dCircuitJsonInput } from './PcbScene3dCircuitJsonInput.mjs'
 import { PcbScene3dCircuitJsonRowAngles } from './PcbScene3dCircuitJsonRowAngles.mjs'
@@ -773,6 +774,7 @@ export class PcbScene3dCircuitJsonAdapter {
             embeddedFonts: [],
             silkscreen,
             ...(paste ? { paste } : {}),
+            ...PcbScene3dCircuitJsonMaskOpeningBuilder.detail(index),
             drillQuality: PcbScene3dCircuitJsonGeometry.normalizeDrillQuality(
                 options?.boardDrillQuality
             )
@@ -981,10 +983,6 @@ export class PcbScene3dCircuitJsonAdapter {
         if (typeof value === 'boolean') {
             return value
         }
-        if (value === undefined || value === null || value === '') {
-            return null
-        }
-
         const text = String(value).trim().toLowerCase()
         if (text === 'true') {
             return true
