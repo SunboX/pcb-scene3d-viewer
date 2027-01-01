@@ -28,10 +28,7 @@ export class PcbAssemblyPadMeshBuilder {
         if (!size) return []
 
         const shape = PcbScene3dPadSurfaceShape.resolve(pad, size, side)
-        const copper = PcbScene3dPadOutline.boardRegions(
-            pad,
-            PcbScene3dPadSurfaceShape.regions(shape)
-        )
+        const copper = PcbAssemblyPadMeshBuilder.#copper(pad, shape)
         const drill = PcbAssemblyPadMeshBuilder.#drill(pad)
         if (drill && PcbAssemblyPadMeshBuilder.#drillCovers(drill, copper)) {
             return []
@@ -69,6 +66,40 @@ export class PcbAssemblyPadMeshBuilder {
                       )
             })
             .filter(Boolean)
+    }
+
+    /**
+     * Returns the outlines of the bodies that `buildAll` builds without a cut.
+     * Their drill does not count.
+     * @param {object} pad Pad primitive.
+     * @param {'top' | 'bottom'} side Pad side.
+     * @returns {number[][][]} Loops in board coordinates, none for a face without copper.
+     */
+    static loops(pad, side) {
+        const size = PcbAssemblyPadMeshBuilder.#padSize(pad, side)
+        if (!size) return []
+
+        const copper = PcbAssemblyPadMeshBuilder.#copper(
+            pad,
+            PcbScene3dPadSurfaceShape.resolve(pad, size, side)
+        )
+        const drill = PcbAssemblyPadMeshBuilder.#drill(pad)
+        return drill && PcbAssemblyPadMeshBuilder.#drillCovers(drill, copper)
+            ? []
+            : PcbScene3dPadOutline.polygons(copper)
+    }
+
+    /**
+     * Resolves the copper of a pad face in board coordinates.
+     * @param {object} pad Pad primitive.
+     * @param {object} shape Shape of the face.
+     * @returns {number[][][][]}
+     */
+    static #copper(pad, shape) {
+        return PcbScene3dPadOutline.boardRegions(
+            pad,
+            PcbScene3dPadSurfaceShape.regions(shape)
+        )
     }
 
     /**

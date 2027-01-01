@@ -251,7 +251,8 @@ and targeted cutouts for runtime rendering and assembly export.
 
 The 3D view and the assembly export read `solder_mask_color` on each board. Use a CSS hex color
 such as `#183769` or a common color name such as `black`. The coating is
-opaque. The first contour supplies the mask tint for shared copper details.
+opaque. In the 3D view the first contour supplies the mask tint for shared
+copper details; exported copper has the tint of the board it lies on.
 Unknown or missing colors use the default green. `boardColors.surfaceColor`
 of a view or an export takes precedence over the file color.
 

@@ -22,4 +22,8 @@ test('scene3d entrypoint exports the same runtime APIs', () => {
         scene3d.PcbScene3dExternalModels,
         viewer.PcbScene3dExternalModels
     )
+    assert.equal(
+        typeof scene3d.PcbScene3dMaskCoveredCopperMaterial.resolveColor(0),
+        'number'
+    )
 })

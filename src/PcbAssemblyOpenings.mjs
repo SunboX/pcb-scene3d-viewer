@@ -72,6 +72,26 @@ export class PcbAssemblyOpenings {
     }
 
     /**
+     * Divides the areas of one body at the edges of the openings.
+     * @param {Area[]} areas Areas.
+     * @returns {{ outside: Area[], inside: Area[] }} Outside are the areas themselves if they cover no opening.
+     */
+    split(areas) {
+        const inside = []
+        const outside = areas.flatMap((area) => {
+            const near = this.#index.query(
+                PcbAssemblyOpening.boundsOf(area.outer)
+            )
+            if (!near.length) return [area]
+
+            const parts = PcbAssemblyAreaCut.split(area, near)
+            inside.push(...parts.inside)
+            return parts.outside
+        })
+        return inside.length ? { outside, inside } : { outside: areas, inside }
+    }
+
+    /**
      * Builds a finder for places where a board has material.
      * @param {Area[]} body Areas of the board body.
      * @returns {(x: number, y: number) => boolean}

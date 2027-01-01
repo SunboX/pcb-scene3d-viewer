@@ -1,9 +1,11 @@
 import { PcbAssemblyDrilledStrokeOutline } from './PcbAssemblyDrilledStrokeOutline.mjs'
+import { PcbAssemblyBareCopper } from './PcbAssemblyBareCopper.mjs'
 import { PcbAssemblyBoardPalette } from './PcbAssemblyBoardPalette.mjs'
 import { PcbAssemblyColor } from './PcbAssemblyColor.mjs'
 import { PcbAssemblyBoardSubstrateBuilder } from './PcbAssemblyBoardSubstrateBuilder.mjs'
 import { PcbAssemblyComponentMeshBuilder } from './PcbAssemblyComponentMeshBuilder.mjs'
 import { PcbAssemblyComponentOwners } from './PcbAssemblyComponentOwners.mjs'
+import { PcbAssemblyCopperFinish } from './PcbAssemblyCopperFinish.mjs'
 import { PcbAssemblyFillGeometryResolver } from './PcbAssemblyFillGeometryResolver.mjs'
 import { PcbAssemblyMeshUtils } from './PcbAssemblyMeshUtils.mjs'
 import { PcbAssemblyOpenings } from './PcbAssemblyOpenings.mjs'
@@ -48,7 +50,7 @@ export class PcbAssemblyGeometryBuilder {
         const palette = new PcbAssemblyBoardPalette(
             options.boardColors,
             BOARD_COLOR,
-            COPPER_COLOR
+            boardBodies
         )
         const boardMeshes = PcbAssemblyGeometryBuilder.#buildBoardMeshes(
             boardBodies,
@@ -251,6 +253,29 @@ export class PcbAssemblyGeometryBuilder {
         const routeZ = topZ + step / 2
         const padZ = topZ + step
         const meshes = []
+        const finish = new PcbAssemblyCopperFinish(
+            sceneDescription,
+            palette,
+            COPPER_COLOR
+        )
+        const bare = new PcbAssemblyBareCopper()
+        // Puts one shape on its face. What shows of it in openings of the
+        // solder mask follows with that of all other shapes.
+        const append = (name, item, side, role, areas, height, thickness) => {
+            const z = side === 'bottom' ? -height : height
+            const open = openings[side].cut(areas)
+            const shape = finish.divide(item, side, role, open)
+            bare.add(side, shape.bare)
+            meshes.push(
+                ...PcbAssemblyMeshUtils.areaPrisms(
+                    name,
+                    shape.areas,
+                    z,
+                    thickness,
+                    shape.color
+                )
+            )
+        }
 
         const tracks = PcbAssemblyGeometryBuilder.#array(detail.tracks)
         const lines = new PcbAssemblyTrackLines(
@@ -260,14 +285,14 @@ export class PcbAssemblyGeometryBuilder {
         for (let index = 0; index < tracks.length; index += 1) {
             const side = PcbAssemblyGeometryBuilder.#copperSide(tracks[index])
             if (side) {
-                meshes.push(
-                    ...PcbAssemblyMeshUtils.areaPrisms(
-                        'copper-' + side + '-track-' + (index + 1),
-                        openings[side].cut(lines.take(index)),
-                        side === 'bottom' ? -routeZ : routeZ,
-                        COPPER_THICKNESS_MIL + step,
-                        palette[side].tracks
-                    )
+                append(
+                    'copper-' + side + '-track-' + (index + 1),
+                    tracks[index],
+                    side,
+                    'tracks',
+                    lines.take(index),
+                    routeZ,
+                    COPPER_THICKNESS_MIL + step
                 )
             }
             await PcbAssemblyGeometryBuilder.#advanceItem(
@@ -284,15 +309,14 @@ export class PcbAssemblyGeometryBuilder {
             const arc = arcs[index]
             const side = PcbAssemblyGeometryBuilder.#copperSide(arc)
             if (side) {
-                meshes.push(
-                    ...PcbAssemblyGeometryBuilder.#arcMeshes(
-                        'copper-' + side + '-arc-' + (index + 1),
-                        arc,
-                        side === 'bottom' ? -routeZ : routeZ,
-                        COPPER_THICKNESS_MIL + step,
-                        palette[side].tracks,
-                        openings[side]
-                    )
+                append(
+                    'copper-' + side + '-arc-' + (index + 1),
+                    arc,
+                    side,
+                    'tracks',
+                    PcbAssemblyDrilledStrokeOutline.arc(arc),
+                    routeZ,
+                    COPPER_THICKNESS_MIL + step
                 )
             }
             await PcbAssemblyGeometryBuilder.#advanceItem(
@@ -311,17 +335,17 @@ export class PcbAssemblyGeometryBuilder {
         for (let index = 0; index < fills.length; index += 1) {
             const fill = fills[index]
             const side = PcbAssemblyGeometryBuilder.#copperSide(fill)
-            const fillMeshes = side
-                ? PcbAssemblyGeometryBuilder.#fillMeshes(
-                      'copper-' + side + '-fill-' + (index + 1),
-                      fill,
-                      side === 'bottom' ? -topZ : topZ,
-                      COPPER_THICKNESS_MIL,
-                      palette[side].fills,
-                      openings[side]
-                  )
-                : []
-            meshes.push(...fillMeshes)
+            if (side) {
+                append(
+                    'copper-' + side + '-fill-' + (index + 1),
+                    fill,
+                    side,
+                    'fills',
+                    PcbAssemblyFillGeometryResolver.resolveAll(fill),
+                    topZ,
+                    COPPER_THICKNESS_MIL
+                )
+            }
             await PcbAssemblyGeometryBuilder.#advanceItem(
                 progress,
                 'copper-fills',
@@ -331,26 +355,28 @@ export class PcbAssemblyGeometryBuilder {
             )
         }
 
+        // One height for the pieces of tracks and fills lets them join.
+        meshes.push(
+            ...bare.meshes(routeZ, COPPER_THICKNESS_MIL + step, COPPER_COLOR)
+        )
+
         const pads = PcbAssemblyGeometryBuilder.#array(detail.pads)
         for (let index = 0; index < pads.length; index += 1) {
             const pad = pads[index]
-            const topMeshes = PcbAssemblyPadMeshBuilder.buildAll(
-                'pad-top-' + (index + 1),
-                pad,
-                'top',
-                padZ,
-                COPPER_THICKNESS_MIL + 2 * step,
-                COPPER_COLOR,
-                openings.top
-            )
-            const bottomMeshes = PcbAssemblyPadMeshBuilder.buildAll(
-                'pad-bottom-' + (index + 1),
-                pad,
-                'bottom',
-                -padZ,
-                COPPER_THICKNESS_MIL + 2 * step,
-                COPPER_COLOR,
-                openings.bottom
+            const [topMeshes, bottomMeshes] = ['top', 'bottom'].map((side) =>
+                finish
+                    .padParts(pad, side, openings[side])
+                    .flatMap((part) =>
+                        PcbAssemblyPadMeshBuilder.buildAll(
+                            'pad-' + side + '-' + (index + 1) + part.suffix,
+                            pad,
+                            side,
+                            side === 'bottom' ? -padZ : padZ,
+                            COPPER_THICKNESS_MIL + 2 * step,
+                            part.color,
+                            part.openings
+                        )
+                    )
             )
             meshes.push(...topMeshes)
             await PcbAssemblyGeometryBuilder.#advanceItem(
@@ -371,18 +397,22 @@ export class PcbAssemblyGeometryBuilder {
         }
 
         const vias = PcbAssemblyGeometryBuilder.#array(detail.vias)
+        const viaHeight =
+            Number(board.thicknessMil || 63) + COPPER_THICKNESS_MIL
         for (let index = 0; index < vias.length; index += 1) {
-            const via = vias[index]
-            meshes.push(
-                ...PcbAssemblyViaMeshBuilder.build(
-                    'via-' + (index + 1),
-                    via,
-                    Number(board.thicknessMil || 63) + COPPER_THICKNESS_MIL,
-                    COPPER_COLOR,
-                    openings.through,
-                    step
+            for (const part of finish.viaParts(vias[index], viaHeight)) {
+                meshes.push(
+                    ...PcbAssemblyViaMeshBuilder.build(
+                        'via-' + (index + 1) + part.suffix,
+                        vias[index],
+                        part.height,
+                        part.color,
+                        openings.through,
+                        step,
+                        part.z
+                    )
                 )
-            )
+            }
             await PcbAssemblyGeometryBuilder.#advanceItem(
                 progress,
                 'vias',
@@ -399,16 +429,26 @@ export class PcbAssemblyGeometryBuilder {
             const text = copperTexts[index]
             const side = PcbAssemblyGeometryBuilder.#copperSide(text)
             if (side) {
-                meshes.push(
-                    ...PcbAssemblyTextMeshBuilder.build(
-                        'copper-' + side + '-text-' + (index + 1),
-                        text,
-                        side === 'bottom' ? -routeZ : routeZ,
-                        COPPER_THICKNESS_MIL + step,
-                        palette[side].tracks,
-                        openings[side]
+                for (const part of finish.textParts(
+                    text,
+                    side,
+                    openings[side]
+                )) {
+                    meshes.push(
+                        ...PcbAssemblyTextMeshBuilder.build(
+                            'copper-' +
+                                side +
+                                '-text-' +
+                                (index + 1) +
+                                part.suffix,
+                            text,
+                            side === 'bottom' ? -routeZ : routeZ,
+                            COPPER_THICKNESS_MIL + step,
+                            part.color,
+                            part.openings
+                        )
                     )
-                )
+                }
             }
             await PcbAssemblyGeometryBuilder.#advanceItem(
                 progress,

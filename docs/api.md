@@ -422,8 +422,15 @@ for the STEP header.
 
 The builder accepts the same packed sRGB `boardColors` palette as the
 viewer. Without `boardColors.surfaceColor`, every board body has the
-`surfaceColor` of its own contour, or the default green. Copper lettering uses the track color on its face. Pads and vias
-keep their metal finish. Set `separateBoardEdges: true` for a display export
+`surfaceColor` of its own contour, or the default green. Copper under the
+solder mask has the tint that the 3D view gives it on a mask of this color,
+unless `boardColors` states a color for the tracks or pours of its face.
+Copper lettering and tented vias use the track color. Bare pads and vias and
+all copper in openings of the mask keep their metal finish; the pieces of
+tracks and pours there are bodies named `copper-<side>-bare-<number>`. Scenes
+that say nothing on their mask show all copper as metal.
+`PcbScene3dMaskCoveredCopperMaterial.resolveColor(mask)` returns the tint for
+a packed mask color. Set `separateBoardEdges: true` for a display export
 with a separate edge color. Keep it off for a closed CAD substrate.
 
 ### `PcbAssemblyGeometryBuilder.build(sceneDescription, options?)`

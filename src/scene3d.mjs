@@ -37,6 +37,7 @@ export { PcbScene3dExternalModelLoadOrder } from './PcbScene3dExternalModelLoadO
 export { PcbScene3dExternalModels } from './PcbScene3dExternalModels.mjs'
 export { PcbScene3dFallbackVisibility } from './PcbScene3dFallbackVisibility.mjs'
 export { PcbScene3dInteractionHints } from './PcbScene3dInteractionHints.mjs'
+export { PcbScene3dMaskCoveredCopperMaterial } from './PcbScene3dMaskCoveredCopperMaterial.mjs'
 export { PcbScene3dModelMaterialFiles } from './PcbScene3dModelMaterialFiles.mjs'
 export { PcbScene3dMountRig } from './PcbScene3dMountRig.mjs'
 export { PcbScene3dOutlineBuilder } from './PcbScene3dOutlineBuilder.mjs'

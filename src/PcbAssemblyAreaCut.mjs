@@ -12,7 +12,7 @@ import { PcbScene3dHoleUnion } from './PcbScene3dHoleUnion.mjs'
  *
  * @typedef {{ outer: number[][], holes: number[][][] }} Area Outline of an area and of its holes.
  * @typedef {{ ring: number, side: number, isForward: boolean, minX: number, minY: number, maxX: number, maxY: number, x1: number, y1: number, x2: number, y2: number }} Edge Side of a ring from its left to its right end, so that two sides on each other have the same numbers.
- * @typedef {{ x: number, y: number, enters: boolean, opening: PcbAssemblyOpening, openingRing: number, ring: number, side: number, share: number, openingSide: number, openingShare: number, next?: Crossing, corners?: number, last?: Crossing, openingCorners?: number, isUsed?: boolean }} Crossing Place where a side of the area meets a side of an opening.
+ * @typedef {{ x: number, y: number, enters: boolean, opening: PcbAssemblyOpening, openingRing: number, ring: number, side: number, share: number, openingSide: number, openingShare: number, next?: Crossing, corners?: number, last?: Crossing, following?: Crossing, openingCorners?: number, isUsed?: boolean }} Crossing Place where a side of the area meets a side of an opening.
  */
 export class PcbAssemblyAreaCut {
     /**
@@ -47,15 +47,41 @@ export class PcbAssemblyAreaCut {
      * @returns {Area[]} The area itself if it covers none of them.
      */
     static cut(area, openings) {
+        return PcbAssemblyAreaCut.#divided(area, openings, false).outside
+    }
+
+    /**
+     * Divides an area at the edges of openings. Both parts share the points of
+     * these edges, so that together they are as large as the area.
+     * @param {Area} area Area.
+     * @param {PcbAssemblyOpening[]} openings Openings that lie apart from each other.
+     * @returns {{ outside: Area[], inside: Area[] }} Outside is the area itself if it covers none of them.
+     */
+    static split(area, openings) {
+        return PcbAssemblyAreaCut.#divided(area, openings, true)
+    }
+
+    /**
+     * @param {Area} area Area.
+     * @param {PcbAssemblyOpening[]} openings Openings that lie apart from each other.
+     * @param {boolean} keepsInside Whether the parts in the openings are wanted.
+     * @returns {{ outside: Area[], inside: Area[] }}
+     */
+    static #divided(area, openings, keepsInside) {
+        const whole = { outside: [area], inside: [] }
         const [outer, ...holes] = [area.outer, ...area.holes]
             .map(PcbAssemblyAreaCut.#cleaned)
             .filter((ring, index) => index === 0 || ring.length > 2)
-        if (outer.length < 3) return [area]
+        if (outer.length < 3) return whole
 
         const cut = new PcbAssemblyAreaCut([outer, ...holes])
         const covered = openings.filter((opening) => cut.#covers(opening))
-        if (!covered.length) return [area]
-        return cut.#without(covered) || cut.#compared(covered) || [area]
+        if (!covered.length) return whole
+        return (
+            cut.#along(covered, keepsInside) ||
+            cut.#compared(covered, keepsInside) ||
+            whole
+        )
     }
 
     /**
@@ -106,15 +132,17 @@ export class PcbAssemblyAreaCut {
     }
 
     /**
-     * Cuts openings out of the area.
+     * Divides the area along the edges of openings.
      * @param {PcbAssemblyOpening[]} openings Openings.
-     * @returns {Area[] | null} Null if only a general comparison can tell.
+     * @param {boolean} keepsInside Whether the parts in the openings are wanted.
+     * @returns {{ outside: Area[], inside: Area[] } | null} Null if only a general comparison can tell.
      */
-    #without(openings) {
+    #along(openings, keepsInside) {
         const crossings = []
         const isMet = this.#rings.map(() => false)
         const isCovered = this.#rings.map(() => false)
         const loops = []
+        const innerLoops = []
         for (const opening of openings) {
             const edges = this.#edgesNear(opening.bounds)
             const found = opening.rings.map((ring, index) =>
@@ -127,6 +155,7 @@ export class PcbAssemblyAreaCut {
                 if (!list.length) {
                     if (this.#contains(...ring[0])) {
                         loops.push([...opening.outlines[index]].reverse())
+                        innerLoops.push(opening.outlines[index])
                     }
                 } else if (!this.#linkAlongOpening(ring, list)) {
                     return null
@@ -143,15 +172,19 @@ export class PcbAssemblyAreaCut {
 
         if (!this.#linkAlongRings(crossings)) return null
         const parts = this.#walk(crossings)
-        if (!parts) return null
+        const innerParts = keepsInside ? this.#walkInside(crossings) : []
+        if (!parts || !innerParts) return null
 
-        loops.push(
-            ...parts,
-            ...this.#rings.filter(
-                (_, index) => !isMet[index] && !isCovered[index]
-            )
+        const apart = this.#rings.filter((_, index) => !isMet[index])
+        const covered = this.#rings.filter(
+            (_, index) => !isMet[index] && isCovered[index]
         )
-        return PcbAssemblyAreaCut.#areasOf(loops)
+        loops.push(...parts, ...apart.filter((ring) => !covered.includes(ring)))
+        innerLoops.push(...innerParts, ...covered)
+        return {
+            outside: PcbAssemblyAreaCut.#areasOf(loops),
+            inside: keepsInside ? PcbAssemblyAreaCut.#areasOf(innerLoops) : []
+        }
     }
 
     /**
@@ -186,6 +219,46 @@ export class PcbAssemblyAreaCut {
                 leaving = entering.last
             } while (leaving !== start)
             if (PcbAssemblyAreaCut.#isWide(loop, tolerance)) loops.push(loop)
+        }
+        return loops
+    }
+
+    /**
+     * Follows the edges of what lies in the openings: along the area until it
+     * leaves an opening, and on along the opening until the area enters it.
+     * @param {Crossing[]} crossings Linked crossings.
+     * @returns {number[][][] | null} Loops, or null if one does not close.
+     */
+    #walkInside(crossings) {
+        const loops = []
+        const used = new Set()
+        for (const start of crossings) {
+            if (!start.enters || used.has(start)) continue
+
+            const loop = []
+            let entering = start
+            do {
+                if (used.has(entering)) return null
+                used.add(entering)
+                loop.push([entering.x, entering.y])
+                const ring = this.#rings[entering.ring]
+                for (let step = 1; step <= entering.corners; step += 1) {
+                    loop.push(ring[(entering.side + step) % ring.length])
+                }
+
+                const leaving = entering.next
+                loop.push([leaving.x, leaving.y])
+                entering = leaving.following
+                const outline = leaving.opening.outlines[leaving.openingRing]
+                for (let step = 1; step <= entering.openingCorners; step += 1) {
+                    loop.push(
+                        outline[(leaving.openingSide + step) % outline.length]
+                    )
+                }
+            } while (entering !== start)
+            if (PcbAssemblyAreaCut.#isWide(loop, start.opening.tolerance)) {
+                loops.push(loop)
+            }
         }
         return loops
     }
@@ -263,6 +336,7 @@ export class PcbAssemblyAreaCut {
         return list.every((crossing, index) => {
             const last = list.at(index - 1)
             crossing.last = last
+            last.following = crossing
             crossing.openingCorners =
                 crossing.openingSide -
                 last.openingSide +
@@ -272,25 +346,24 @@ export class PcbAssemblyAreaCut {
     }
 
     /**
-     * Cuts openings out of the area with a general comparison of polygons.
+     * Divides the area with a general comparison of polygons.
      * @param {PcbAssemblyOpening[]} openings Openings.
-     * @returns {Area[] | null} Null if the comparison fails.
+     * @param {boolean} keepsInside Whether the parts in the openings are wanted.
+     * @returns {{ outside: Area[], inside: Area[] } | null} Null if the comparison fails.
      */
-    #compared(openings) {
-        const polygons = PcbScene3dHoleUnion.combine('difference', [
-            [this.#rings],
-            ...openings.map(({ rings }) => [rings])
-        ])
+    #compared(openings, keepsInside) {
         const tolerance = Math.max(...openings.map((entry) => entry.tolerance))
-        return (
-            polygons &&
-            polygons
-                .map((rings) => rings.map(PcbAssemblyAreaCut.#cleaned))
+        const polygons = openings.map(({ rings }) => rings)
+        const combine = (operation) =>
+            PcbScene3dHoleUnion.combine(operation, [[this.#rings], polygons])
+                ?.map((rings) => rings.map(PcbAssemblyAreaCut.#cleaned))
                 .filter(([outer]) =>
                     PcbAssemblyAreaCut.#isWide(outer, tolerance)
                 )
                 .map(([outer, ...holes]) => ({ outer, holes }))
-        )
+        const outside = combine('difference')
+        const inside = keepsInside ? combine('intersection') : []
+        return outside && inside ? { outside, inside } : null
     }
 
     /**

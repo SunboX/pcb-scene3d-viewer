@@ -19,9 +19,10 @@ export class PcbAssemblyViaMeshBuilder {
      * @param {number[]} color Mesh color.
      * @param {import('./PcbAssemblyOpenings.mjs').PcbAssemblyOpenings} openings Holes that go through the board.
      * @param {number} [inset] Move the plating towards the drill axis by this many mils.
+     * @param {number} [z] Center Z, for a body that only reaches one face.
      * @returns {object[]}
      */
-    static build(name, via, height, color, openings, inset = 0) {
+    static build(name, via, height, color, openings, inset = 0, z = 0) {
         const x = Number(via?.x || 0)
         const y = Number(via?.y || 0)
         const innerRadius = Math.max(Number(via?.holeDiameter || 0) / 2, 0)
@@ -46,7 +47,7 @@ export class PcbAssemblyViaMeshBuilder {
                       PcbAssemblyMeshUtils.ringCylinder(name, {
                           x,
                           y,
-                          z: 0,
+                          z,
                           outerRadius,
                           innerRadius,
                           height,
@@ -54,7 +55,7 @@ export class PcbAssemblyViaMeshBuilder {
                           color
                       })
                   ]
-                : PcbAssemblyMeshUtils.areaPrisms(name, open, 0, height, color)
+                : PcbAssemblyMeshUtils.areaPrisms(name, open, z, height, color)
 
         // Cut first so the drill does not remove the inset. Even split walls
         // share the original drill axis. Keep very small holes open.
@@ -70,6 +71,23 @@ export class PcbAssemblyViaMeshBuilder {
             }
         }
         return meshes
+    }
+
+    /**
+     * Returns the outline of the copper of a via.
+     * @param {object} via Via primitive.
+     * @returns {number[][]} Loop in board coordinates.
+     */
+    static loop(via) {
+        return PcbAssemblyMeshUtils.circlePoints(
+            Number(via?.x || 0),
+            Number(via?.y || 0),
+            PcbAssemblyViaMeshBuilder.#outerRadius(
+                via,
+                Math.max(Number(via?.holeDiameter || 0) / 2, 0)
+            ),
+            PcbAssemblyViaMeshBuilder.#SEGMENTS
+        )
     }
 
     /**
