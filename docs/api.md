@@ -228,6 +228,23 @@ document assets. Referenced GLTF `buffers[].uri`, OBJ `mtllib`, and WRL
 when their safe project-relative path matches an indexed asset. Parent
 traversal, absolute paths, and URL schemes are never attached implicitly.
 
+### `CircuitJsonLeftoverModelRows`
+
+`find(rows, findModel)` returns the `Set` of `cad_component` rows that remained from an
+earlier version of a footprint because another row of the same part replaces them. The
+adapter never draws them. Hosts that export single parts can leave out the same rows:
+
+```js
+const { modelRowMatcher } =
+    CircuitJsonCadModelAssetResolver.withSessionAssetResolver(
+        { sessionAssets },
+        documentAssets
+    )
+const leftovers = CircuitJsonLeftoverModelRows.find(rows, modelRowMatcher)
+```
+
+See [model formats](model-format.md) for the rules.
+
 ### `PcbScene3dModelMaterialFiles`
 
 `attach(sceneDescription, sessionAssets)` returns the scene with the `.mtl` files of

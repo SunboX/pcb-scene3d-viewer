@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { PcbScene3dCircuitJsonAdapter } from '../src/PcbScene3dCircuitJsonAdapter.mjs'
+import {
+    CircuitJsonCadModelAssetResolver,
+    CircuitJsonLeftoverModelRows,
+    PcbScene3dCircuitJsonAdapter
+} from '../src/scene3d.mjs'
 
 /**
  * Builds a board with one part and its model rows.
@@ -228,4 +232,28 @@ test('a row can name the place of its file beside a download address', () => {
         externalPlacements.map(({ externalModel }) => externalModel.sourceUrl),
         ['https://models.invalid/a1b2']
     )
+})
+
+test('hosts can find the rows that a scene leaves out', () => {
+    const rows = board([
+        'fake-header.step',
+        'models/fake-header.step',
+        'missing.step'
+    ]).filter((row) => row.type === 'cad_component')
+    const matcher = (sessionAssets, documentAssets) =>
+        CircuitJsonCadModelAssetResolver.withSessionAssetResolver(
+            { sessionAssets },
+            documentAssets
+        ).modelRowMatcher
+    const files = [file('models/fake-header.step')]
+
+    for (const findModel of [matcher(files), matcher([], files)]) {
+        assert.deepEqual(
+            [...CircuitJsonLeftoverModelRows.find(rows, findModel)],
+            [rows[0]]
+        )
+    }
+    // Without files, nothing tells the rows apart.
+    assert.equal(CircuitJsonLeftoverModelRows.find(rows, matcher([])).size, 0)
+    assert.equal(CircuitJsonLeftoverModelRows.find(rows).size, 0)
 })

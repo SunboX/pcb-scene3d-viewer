@@ -22,6 +22,7 @@ export { PcbScene3dBoardSolderMaskFactory } from './PcbScene3dBoardSolderMaskFac
 export { PcbScene3dCameraRig } from './PcbScene3dCameraRig.mjs'
 export { PcbScene3dController } from './PcbScene3dController.mjs'
 export { CircuitJsonCadModelAssetResolver } from './CircuitJsonCadModelAssetResolver.mjs'
+export { CircuitJsonLeftoverModelRows } from './CircuitJsonLeftoverModelRows.mjs'
 export { PcbScene3dCircuitJsonAdapter } from './PcbScene3dCircuitJsonAdapter.mjs'
 export { PcbScene3dComponentVisibility } from './PcbScene3dComponentVisibility.mjs'
 export { PcbScene3dCopperDetailFilter } from './PcbScene3dCopperDetailFilter.mjs'

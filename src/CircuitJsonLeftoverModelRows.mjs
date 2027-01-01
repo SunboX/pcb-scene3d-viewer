@@ -25,9 +25,29 @@ export class CircuitJsonLeftoverModelRows {
      */
     static omit(index, findModel) {
         const rows = index.elementsByType.get('cad_component') || []
-        if (typeof findModel !== 'function' || rows.length < 2) return index
+        const leftovers = CircuitJsonLeftoverModelRows.find(rows, findModel)
+        if (!leftovers.size) return index
 
+        const elementsByType = new Map(index.elementsByType)
+        elementsByType.set(
+            'cad_component',
+            rows.filter((row) => !leftovers.has(row))
+        )
+        return { ...index, elementsByType }
+    }
+
+    /**
+     * Finds the leftover rows among the model rows of one or more parts.
+     * @param {object[]} rows CAD component rows.
+     * @param {unknown} findModel Finds the file of one CAD component row. The resolver options of `CircuitJsonCadModelAssetResolver` hold one as `modelRowMatcher`.
+     * @returns {Set<object>} Rows that another row of their part replaces.
+     */
+    static find(rows, findModel) {
         const leftovers = new Set()
+        if (typeof findModel !== 'function' || rows.length < 2) {
+            return leftovers
+        }
+
         for (const partRows of CircuitJsonLeftoverModelRows.#rowsByPart(rows)) {
             if (partRows.length < 2) continue
             const found = partRows
@@ -40,14 +60,7 @@ export class CircuitJsonLeftoverModelRows {
                 if (replaced) leftovers.add(row)
             }
         }
-        if (!leftovers.size) return index
-
-        const elementsByType = new Map(index.elementsByType)
-        elementsByType.set(
-            'cad_component',
-            rows.filter((row) => !leftovers.has(row))
-        )
-        return { ...index, elementsByType }
+        return leftovers
     }
 
     /**
